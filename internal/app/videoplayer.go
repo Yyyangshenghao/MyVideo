@@ -260,7 +260,8 @@ func (vw *videoWindow) report(now bool) {
 }
 
 func (vw *videoWindow) view(c *ui.Context) {
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(ui.RGB(0, 0, 0)).Children(func() {
+	c.SetTheme(appTheme)
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
 			vw.stage(c)
 			vw.controls(c)
@@ -273,21 +274,20 @@ func (vw *videoWindow) view(c *ui.Context) {
 
 // stage is the picture with the danmaku over it, or what keeps it.
 func (vw *videoWindow) stage(c *ui.Context) {
-	white, muted := ui.RGB(255, 255, 255), ui.RGBA(255, 255, 255, 0.6)
 	ui.Box(c.Key("stage")).Grow(1).Center().Clip().Children(func() {
 		pl := vw.player
 		if pl == nil {
 			ui.Column(c).Center().Gap(12).Children(func() {
 				if vw.err != nil {
-					ui.Text(c, vw.err.Error()).TextColor(white).MaxLines(3)
-					if ui.Button(c.Key("vretry"), "重试").Clicked() {
+					ui.Text(c, vw.err.Error()).TextColor(colOnMedia).FontWeight(700).MaxLines(3).TextAlign(ui.Center).MaxWidth(420)
+					if pill(ui.PrimaryButton(c.Key("vretry"), "重试")).Clicked() {
 						vw.detail = nil
 						vw.load(vw.part, 0, -1)
 					}
 					return
 				}
 				ui.Spinner(c)
-				ui.Text(c, vw.status).TextColor(muted)
+				ui.Text(c, vw.status).TextColor(colOnMediaMuted)
 			})
 			return
 		}
@@ -311,9 +311,9 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			if vw.swipe != nil && vw.step(1) {
 				return
 			}
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(10).Background(ui.RGBA(0, 0, 0, 0.62)).Children(func() {
-				ui.Text(c, "播放结束").TextColor(white)
-				if ui.Button(c.Key("replay"), "重新播放").Clicked() {
+			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).Background(colScrim).Children(func() {
+				ui.Text(c, "播放结束").FontSize(17).FontWeight(700).TextColor(colOnMedia)
+				if pill(ui.PrimaryButton(c.Key("replay"), "重新播放")).Clicked() {
 					pl.Seek(0)
 					pl.Play()
 				}
@@ -347,9 +347,8 @@ func (vw *videoWindow) togglePlay() {
 }
 
 func (vw *videoWindow) controls(c *ui.Context) {
-	white, muted := ui.RGB(255, 255, 255), ui.RGBA(255, 255, 255, 0.62)
 	pl := vw.player
-	ui.Column(c).Padding(6, 12, 8).Gap(4).Background(ui.RGB(20, 20, 22)).Children(func() {
+	ui.Column(c).Padding(6, 16, 12).Gap(6).Background(colSidebar).Children(func() {
 		var pos, dur time.Duration
 		if pl != nil {
 			pos, dur = pl.Position(), pl.Duration()
@@ -359,24 +358,20 @@ func (vw *videoWindow) controls(c *ui.Context) {
 		}
 		vw.seek = pos.Seconds()
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))).FontSize(12).TextColor(muted).FontFeatures("tnum")
+			ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))).FontSize(12).TextColor(colOnMediaMuted).FontFeatures("tnum")
 			sl := ui.Slider(c.Key("seek"), &vw.seek, 0, max(dur.Seconds(), 1)).Grow(1).Label("进度").Disabled(pl == nil)
 			if sl.Changed() && pl != nil {
 				pl.Seek(time.Duration(vw.seek * float64(time.Second)))
 			}
-			ui.Text(c, clock(dur)).FontSize(12).TextColor(muted).FontFeatures("tnum")
+			ui.Text(c, clock(dur)).FontSize(12).TextColor(colOnMediaMuted).FontFeatures("tnum")
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			label := "暂停"
-			if pl == nil || pl.Paused() {
-				label = "播放"
-			}
-			if ui.Button(c.Key("play"), label).Width(64).Disabled(pl == nil).Clicked() {
+			if playButton(c.Key("play"), pl != nil && !pl.Paused()).Disabled(pl == nil).Clicked() {
 				vw.togglePlay()
 			}
 			vw.swipeButtons(c)
 			if vw.detail != nil && len(vw.detail.Parts) > 1 {
-				if ui.Button(c.Key("next-part"), "下一P").Disabled(vw.part+1 >= len(vw.detail.Parts)).Clicked() {
+				if pill(ui.Button(c.Key("next-part"), "下一P")).Disabled(vw.part+1 >= len(vw.detail.Parts)).Clicked() {
 					vw.load(vw.part+1, 0, 0)
 				}
 			}
@@ -384,7 +379,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			if vw.detail != nil && len(vw.detail.Parts) > 1 {
 				title = fmt.Sprintf("P%d %s", vw.part+1, vw.detail.Parts[vw.part].Title)
 			}
-			ui.Text(c, title).TextColor(white).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
+			ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).Grow(1).Shrink(1).MarginX(4).SingleLine().Ellipsis("…")
 			if vw.danmaku != nil {
 				ui.Toggle(c.Key("dm"), &vw.danmaku.on, "弹幕")
 				vw.danmakuInput(c)
@@ -394,7 +389,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 				for _, q := range vw.stream.Qualities {
 					names = append(names, q.Name)
 				}
-				if ui.Select(c.Key("vquality"), &vw.quality, names).Label("清晰度").Width(110).Changed() {
+				if ui.Select(c.Key("vquality"), &vw.quality, names).Label("清晰度").Width(110).Radius(pillRadius).Changed() {
 					for _, q := range vw.stream.Qualities {
 						if q.Name == vw.quality {
 							at := time.Duration(0)
@@ -406,14 +401,14 @@ func (vw *videoWindow) controls(c *ui.Context) {
 					}
 				}
 			}
-			if ui.Select(c.Key("speed"), &vw.speed, speeds).Label("倍速").Width(84).Changed() && pl != nil {
+			if ui.Select(c.Key("speed"), &vw.speed, speeds).Label("倍速").Width(84).Radius(pillRadius).Changed() && pl != nil {
 				pl.SetSpeed(speedOf(vw.speed))
 			}
 			ml := "静音"
 			if vw.muted {
 				ml = "取消静音"
 			}
-			if ui.Button(c.Key("vmute"), ml).Clicked() {
+			if pill(ui.Button(c.Key("vmute"), ml)).Clicked() {
 				vw.muted = !vw.muted
 				if pl != nil {
 					pl.SetMuted(vw.muted)
@@ -473,14 +468,14 @@ func (vw *videoWindow) infoView(c *ui.Context) {
 			ui.Spinner(c)
 			return
 		}
-		ui.Text(c, d.Title).Bold().FontSize(15)
+		ui.Text(c, d.Title).FontWeight(700).FontSize(17).Selectable()
 		au := ui.Row(c).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("作者主页")
 		au.OnClick(func() { vw.app.showAuthor(vw.st, d.Author) }).Children(func() {
 			if d.Author.Avatar != "" {
 				netimage.Image(c, d.Author.Avatar, netimage.Options{MaxSide: 96}).Size(36, 36).Radius(18)
 			}
 			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, d.Author.Name).TextColor(t.Accent)
+				ui.Text(c, d.Author.Name).FontWeight(700)
 				ui.Text(c, "点击查看作者的视频").FontSize(11).TextColor(t.TextMuted)
 			})
 		})
@@ -501,7 +496,10 @@ func (vw *videoWindow) infoView(c *ui.Context) {
 		if len(d.Tags) > 0 {
 			ui.Row(c).Wrap().Gap(6).Children(func() {
 				for _, tag := range d.Tags {
-					tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).Padding(3, 8).Radius(10).Background(t.Surface).Cursor(ui.CursorPointer)
+					tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).Padding(4, 10).Radius(pillRadius).Background(t.Surface).Cursor(ui.CursorPointer)
+					if tg.Hovered() {
+						tg.Background(t.SurfaceHover)
+					}
 					tg.OnClick(func() {
 						vw.st.query = tag
 						vw.st.feed = len(vw.st.p.Feeds())
@@ -529,7 +527,7 @@ func (vw *videoWindow) partsView(c *ui.Context) {
 		for i, p := range d.Parts {
 			row := ui.Row(c.Key("part-"+p.ID)).Padding(8, 10).Gap(8).Radius(6).Cursor(ui.CursorPointer)
 			if i == vw.part {
-				row.Background(t.Accent)
+				row.Background(t.Surface)
 			} else if row.Hovered() {
 				row.Background(t.SurfaceHover)
 			}
@@ -538,19 +536,20 @@ func (vw *videoWindow) partsView(c *ui.Context) {
 					vw.load(i, 0, -1)
 				}
 			}).Children(func() {
-				col := t.Text
+				col, w := t.TextMuted, 400
 				if i == vw.part {
-					col = t.AccentText
+					col, w = t.Text, 700
 				}
-				ui.Text(c, fmt.Sprintf("P%d %s", i+1, p.Title)).TextColor(col).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
-				ui.Text(c, clock(p.Duration)).FontSize(12).TextColor(col)
+				ui.Text(c, fmt.Sprintf("P%d %s", i+1, p.Title)).FontWeight(w).TextColor(col).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(c, clock(p.Duration)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted)
 			})
 		}
 		if len(d.SeriesItems) > 0 {
-			ui.Text(c, "合集 · "+d.Series).Bold().Padding(12, 10, 4)
+			ui.Text(c, "合集："+d.Series).FontWeight(700).Padding(16, 10, 6)
 			for _, v := range d.SeriesItems {
 				row := ui.Row(c.Key("series-"+v.ID)).Padding(8, 10).Radius(6).Cursor(ui.CursorPointer)
-				if v.ID == vw.video.ID {
+				cur := v.ID == vw.video.ID
+				if cur {
 					row.Background(t.Surface)
 				} else if row.Hovered() {
 					row.Background(t.SurfaceHover)
@@ -560,7 +559,11 @@ func (vw *videoWindow) partsView(c *ui.Context) {
 						vw.app.openVideo(vw.st, fixedList(d.SeriesItems), v)
 					}
 				}).Children(func() {
-					ui.Text(c, v.Title).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
+					col, w := t.TextMuted, 400
+					if cur {
+						col, w = t.Text, 700
+					}
+					ui.Text(c, v.Title).FontWeight(w).TextColor(col).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
 				})
 			}
 		}
@@ -602,7 +605,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: tg}
 	}
 	ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, fmt.Sprintf("评论 %s", count(cl.total))).Bold().Grow(1)
+		ui.Text(c, fmt.Sprintf("评论 %s", count(cl.total))).FontWeight(700).FontFeatures("tnum").Grow(1)
 		order := 0
 		if cl.newest {
 			order = 1
@@ -629,7 +632,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 			vw.loadComments()
 			ui.Spinner(c)
 		case cl.next != "":
-			if ui.Button(c.Key("cmore"), "加载更多").Clicked() {
+			if pill(ui.Button(c.Key("cmore"), "加载更多")).Clicked() {
 				vw.loadComments()
 			}
 		case cl.limited:
@@ -652,7 +655,7 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 			if cm.Pinned {
 				name = "置顶 · " + name
 			}
-			nm := ui.Text(c, name).FontSize(12).TextColor(t.TextMuted).Cursor(ui.CursorPointer)
+			nm := ui.Text(c, name).FontSize(12).FontWeight(700).TextColor(t.TextMuted).Cursor(ui.CursorPointer)
 			nm.OnClick(func() { vw.app.showAuthor(vw.st, cm.Author) })
 			ui.Text(c, cm.Content).FontSize(13).Selectable()
 			for _, pic := range cm.Pictures {
@@ -665,7 +668,7 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, meta).FontSize(11).TextColor(t.TextMuted)
 				if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
-					rp := ui.Text(c, "回复").FontSize(11).TextColor(t.Accent).Cursor(ui.CursorPointer)
+					rp := ui.Text(c, "回复").FontSize(11).FontWeight(700).TextColor(t.Text).Cursor(ui.CursorPointer)
 					rp.OnClick(func() {
 						r := cm
 						vw.ix.replyTo = &r
@@ -714,14 +717,14 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 				row.Background(t.SurfaceHover)
 			}
 			row.OnClick(func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
-				ui.Box(c).Size(128, 72).Radius(6).Children(func() {
+				ui.Box(c).Size(128, 72).Shrink(0).Radius(6).Background(t.Surface).Children(func() {
 					netimage.Image(c, v.Cover, netimage.Options{MaxSide: 320}).Fill().Radius(6)
 					if v.Duration > 0 {
 						badge(c, clock(v.Duration)).Absolute().Right(4).Bottom(4)
 					}
 				})
 				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-					ui.Text(c, v.Title).FontSize(13).MaxLines(2).Ellipsis("…")
+					ui.Text(c, v.Title).FontSize(13).FontWeight(700).MaxLines(2).Ellipsis("…")
 					ui.Text(c, v.Author.Name).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					ui.Text(c, "▶ "+count(v.Views)).FontSize(11).TextColor(t.TextMuted)
 				})

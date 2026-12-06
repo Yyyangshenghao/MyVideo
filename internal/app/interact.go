@@ -137,7 +137,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			if rel.Liked {
 				like = "已点赞"
 			}
-			if ui.Button(c.Key("like"), like).Clicked() {
+			if pill(ui.Button(c.Key("like"), like)).Clicked() {
 				want := !rel.Liked
 				vw.act(func(ctx context.Context) error { return in.Like(ctx, target, want) }, func(err error) {
 					if err != nil {
@@ -150,7 +150,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 		}
 		if in, ok := capability[vod.Coiner](vw); ok {
 			for _, n := range []int{1, 2} {
-				if ui.Button(c.Key(fmt.Sprint("coin", n)), fmt.Sprintf("投 %d 币", n)).Disabled(rel.Coins+n > 2).Clicked() {
+				if pill(ui.Button(c.Key(fmt.Sprint("coin", n)), fmt.Sprintf("投 %d 币", n))).Disabled(rel.Coins+n > 2).Clicked() {
 					vw.act(func(ctx context.Context) error { return in.Coin(ctx, target, n) }, func(err error) {
 						if err != nil {
 							vw.sayErr("投币", err)
@@ -162,7 +162,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 					})
 				}
 			}
-			if ui.Button(c.Key("triple"), "一键三连").Clicked() {
+			if pill(ui.Button(c.Key("triple"), "一键三连")).Clicked() {
 				var r vod.Relation
 				vw.act(func(ctx context.Context) (err error) {
 					r, err = in.Triple(ctx, target)
@@ -183,7 +183,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			fav = "已收藏"
 		}
 		if in, ok := capability[vod.Folderer](vw); ok {
-			if ui.Button(c.Key("fav"), fav).Clicked() {
+			if pill(ui.Button(c.Key("fav"), fav)).Clicked() {
 				ix.foldersOpen = !ix.foldersOpen
 				if ix.foldersOpen {
 					ix.folders = nil
@@ -202,7 +202,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 				}
 			}
 		} else if in, ok := capability[vod.Saver](vw); ok {
-			if ui.Button(c.Key("fav"), fav).Clicked() {
+			if pill(ui.Button(c.Key("fav"), fav)).Clicked() {
 				want := !rel.Favorited
 				vw.act(func(ctx context.Context) error { return in.Save(ctx, target, want) }, func(err error) {
 					if err != nil {
@@ -218,7 +218,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			if rel.Following {
 				follow = "已关注"
 			}
-			if ui.Button(c.Key("follow"), follow).Clicked() {
+			if pill(ui.Button(c.Key("follow"), follow)).Clicked() {
 				want, author := !rel.Following, vw.detail.Author.ID
 				vw.act(func(ctx context.Context) error { return in.Follow(ctx, author, want) }, func(err error) {
 					if err != nil {
@@ -249,7 +249,7 @@ func (vw *videoWindow) foldersView(c *ui.Context, in vod.Folderer, target vod.Ta
 			f := &ix.folders[i]
 			ui.Checkbox(c.Key("folder-"+f.ID), &f.Contains, fmt.Sprintf("%s（%d）", f.Title, f.Count))
 		}
-		if ui.PrimaryButton(c.Key("folders-save"), "确定").Clicked() {
+		if pill(ui.PrimaryButton(c.Key("folders-save"), "确定")).Clicked() {
 			var add, remove []string
 			for _, f := range ix.folders {
 				if f.Contains {
@@ -287,14 +287,14 @@ func (vw *videoWindow) composer(c *ui.Context) {
 		if r := ix.replyTo; r != nil {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "回复 @"+r.Author.Name).FontSize(12).TextColor(t.TextMuted).Grow(1).SingleLine().Ellipsis("…")
-				if ui.Button(c.Key("reply-cancel"), "取消").Clicked() {
+				if pill(ui.Button(c.Key("reply-cancel"), "取消")).Clicked() {
 					ix.replyTo = nil
 				}
 			})
 		}
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			submitted := ui.TextInput(c.Key("comment-draft"), &ix.draft).Placeholder("发一条友善的评论").Grow(1).Submitted()
-			if (ui.Button(c.Key("comment-send"), "发送").Disabled(strings.TrimSpace(ix.draft) == "").Clicked() || submitted) && strings.TrimSpace(ix.draft) != "" {
+			if (pill(ui.Button(c.Key("comment-send"), "发送")).Disabled(strings.TrimSpace(ix.draft) == "").Clicked() || submitted) && strings.TrimSpace(ix.draft) != "" {
 				text, target := strings.TrimSpace(ix.draft), vw.target()
 				var root, parent string
 				if r := ix.replyTo; r != nil {

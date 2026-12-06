@@ -175,13 +175,13 @@ func (a *App) loginSheet(c *ui.Context) {
 	if l.page != nil && l.page.View() != nil {
 		view = l.page.View()
 	}
-	ui.Column(c.Key("login-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(0, 0, 0, 0.55)).ZIndex(50).Children(func() {
+	ui.Column(c.Key("login-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).ZIndex(50).Children(func() {
 		if l.verify && view != nil {
 			w, h := c.Size()
-			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Children(func() {
+			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 				ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "请在下方完成登录或身份验证").Bold().Grow(1)
-					if ui.Button(c.Key("login-close"), "取消").Clicked() {
+					if pill(ui.Button(c.Key("login-close"), "取消")).Clicked() {
 						a.closeLogin()
 					}
 				})
@@ -189,7 +189,7 @@ func (a *App) loginSheet(c *ui.Context) {
 			})
 			return
 		}
-		ui.Box(c.Key("login-card")).Size(320, 400).Radius(14).Clip().Children(func() {
+		ui.Box(c.Key("login-card")).Size(320, 400).Radius(14).Clip().Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 			if view != nil { // the platform's page, laid out for its code to show, under what covers it
 				ui.WebView(c, view).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 			}
@@ -206,16 +206,16 @@ func (a *App) loginSheet(c *ui.Context) {
 				ui.Text(c, l.status).TextColor(t.TextMuted).FontSize(13)
 				ui.Row(c).Gap(8).Children(func() {
 					if l.qr == nil && l.status == "二维码已过期" {
-						if ui.Button(c.Key("login-again"), "刷新二维码").Clicked() {
+						if pill(ui.Button(c.Key("login-again"), "刷新二维码")).Clicked() {
 							a.openLogin(l.st)
 						}
 					}
 					if view != nil { // also the way on when the page shows no code
-						if ui.Button(c.Key("login-web"), "网页登录").Clicked() {
+						if pill(ui.Button(c.Key("login-web"), "网页登录")).Clicked() {
 							l.verify = true
 						}
 					}
-					if ui.Button(c.Key("login-close"), "取消").Clicked() {
+					if pill(ui.Button(c.Key("login-close"), "取消")).Clicked() {
 						a.closeLogin()
 					}
 				})

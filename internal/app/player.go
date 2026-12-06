@@ -177,9 +177,8 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 }
 
 func (pw *playerWindow) view(c *ui.Context) {
-	white := ui.RGB(255, 255, 255)
-	muted := ui.RGBA(255, 255, 255, 0.6)
-	ui.Column(c).Fill().Background(ui.RGB(0, 0, 0)).Children(func() {
+	c.SetTheme(appTheme)
+	ui.Column(c).Fill().Background(colSidebar).Children(func() {
 		ui.Box(c).Grow(1).Center().Children(func() {
 			if p := pw.player; p != nil {
 				p.view(c)
@@ -197,14 +196,14 @@ func (pw *playerWindow) view(c *ui.Context) {
 			ui.Column(c).Center().Gap(12).Children(func() {
 				switch {
 				case pw.err != nil:
-					ui.Text(c, pw.err.Error()).TextColor(white).FontSize(15)
-					if ui.Button(c.Key("retry"), "重试").Clicked() {
+					ui.Text(c, pw.err.Error()).TextColor(colOnMedia).FontSize(15).FontWeight(700)
+					if pill(ui.PrimaryButton(c.Key("retry"), "重试")).Clicked() {
 						pw.detail = nil
 						pw.load(-1)
 					}
 				default:
 					ui.Spinner(c)
-					ui.Text(c, pw.status).TextColor(muted)
+					ui.Text(c, pw.status).TextColor(colOnMediaMuted)
 				}
 			})
 		})
@@ -213,32 +212,38 @@ func (pw *playerWindow) view(c *ui.Context) {
 }
 
 func (pw *playerWindow) controls(c *ui.Context) {
-	white := ui.RGB(255, 255, 255)
-	muted := ui.RGBA(255, 255, 255, 0.6)
-	ui.Row(c).Height(44).Padding(0, 12).Gap(10).AlignItems(ui.Center).Background(ui.RGB(20, 20, 22)).Children(func() {
+	ui.Row(c).Height(56).Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(colSidebar).Children(func() {
 		title := pw.room.Title
 		if pw.detail != nil && pw.detail.Title != "" {
 			title = pw.detail.Title
 		}
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			ui.Text(c, title).TextColor(white).SingleLine().Ellipsis("…")
-			info := pw.site.Name()
-			if pw.detail != nil {
-				info = fmt.Sprintf("%s · %s · 热度 %s", pw.site.Name(), pw.detail.User, count(pw.detail.Online))
-			}
-			ui.Text(c, info).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…")
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).MarginRight(8).Children(func() {
+			ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).SingleLine().Ellipsis("…")
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				user := pw.site.Name()
+				if pw.detail != nil && pw.detail.User != "" {
+					user = pw.detail.User + "　" + pw.site.Name()
+				}
+				ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
+				if pw.detail != nil && pw.player != nil {
+					ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
+						ui.Box(c).Size(6, 6).Radius(3).Background(colLive)
+						ui.Text(c, "热度 "+count(pw.detail.Online)).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted)
+					})
+				}
+			})
 		})
 		if len(pw.qualities) > 1 {
 			names := make([]string, len(pw.qualities))
 			for i, q := range pw.qualities {
 				names[i] = q.Name
 			}
-			if ui.Select(c.Key("quality"), &pw.quality, names).Label("清晰度").Width(110).Changed() {
+			if ui.Select(c.Key("quality"), &pw.quality, names).Label("清晰度").Width(110).Radius(pillRadius).Changed() {
 				pw.load(-1)
 			}
 		}
 		if n := len(pw.stream.URLs); n > 1 {
-			if ui.Button(c.Key("line"), fmt.Sprintf("线路 %d/%d", pw.line+1, n)).Clicked() {
+			if pill(ui.Button(c.Key("line"), fmt.Sprintf("线路 %d/%d", pw.line+1, n))).FontFeatures("tnum").Tooltip("换一条线路").Clicked() {
 				pw.load((pw.line + 1) % n)
 			}
 		}
@@ -246,7 +251,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		if pw.muted {
 			label = "取消静音"
 		}
-		if ui.Button(c.Key("mute"), label).Clicked() {
+		if pill(ui.Button(c.Key("mute"), label)).Clicked() {
 			pw.muted = !pw.muted
 			if pw.player != nil {
 				pw.player.SetMuted(pw.muted)
@@ -255,7 +260,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		if ui.Slider(c.Key("volume"), &pw.volume, 0, 1).Width(90).Label("音量").Changed() && pw.player != nil {
 			pw.player.SetVolume(pw.volume)
 		}
-		if ui.Button(c.Key("reload"), "刷新").Clicked() {
+		if pill(ui.Button(c.Key("reload"), "刷新")).Tooltip("重新读取直播流").Clicked() {
 			pw.load(-1)
 		}
 		top := pw.win.IsAlwaysOnTop()

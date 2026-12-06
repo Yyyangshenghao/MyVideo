@@ -88,9 +88,11 @@ func Run() error {
 	} else {
 		a.vods = append(a.vods, &vodState{p: dv, auth: dv, feeds: map[string]*videoList{}})
 	}
+	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:                "MyVideo",
+			BackgroundColor:      "#121212",
 			Width:                1180,
 			Height:               780,
 			MinWidth:             720,

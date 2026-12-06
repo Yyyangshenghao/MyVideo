@@ -138,31 +138,28 @@ func (a *App) showAuthor(st *vodState, author vod.Author) {
 }
 
 func (a *App) vodView(c *ui.Context, st *vodState) {
-	t := c.Theme()
 	if ap := st.author; ap != nil {
 		a.authorView(c, st, ap)
 		return
 	}
 	feeds := st.p.Feeds()
-	ui.Row(c).Padding(10, 12).Gap(10).AlignItems(ui.Center).Children(func() {
-		names := make([]string, len(feeds)+1)
-		for i, f := range feeds {
-			names[i] = f.Name
-		}
-		names[len(feeds)] = "搜索"
-		ui.Segmented(c.Key("feed-"+st.p.ID()), &st.feed, names...).Label("列表")
-		ui.Spacer(c)
-		a.accountButton(c, st)
+	names := make([]string, len(feeds)+1)
+	for i, f := range feeds {
+		names[i] = f.Name
+	}
+	names[len(feeds)] = "搜索"
+	ui.Row(c).Wrap().Padding(4, 24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+		chips(c, "feed-"+st.p.ID(), &st.feed, names...)
 	})
 	if st.feed >= len(feeds) {
-		ui.Row(c).Padding(0, 12, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.SearchField(c.Key("vq-"+st.p.ID()), &st.query).Placeholder("搜索" + st.p.Name() + "视频、番剧，或粘贴链接").Width(360).Submitted() {
+		ui.Row(c).Padding(0, 24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+			if ui.SearchField(c.Key("vq-"+st.p.ID()), &st.query).Placeholder("搜索" + st.p.Name() + "视频、番剧，或粘贴链接").Width(400).Radius(pillRadius).Submitted() {
 				a.submitSearch(st)
 			}
 		})
 		if st.search == nil {
 			ui.Column(c).Grow(1).Center().Children(func() {
-				ui.Text(c, "输入关键词后按回车搜索；粘贴视频或番剧链接直接打开").TextColor(t.TextMuted)
+				emptyNote(c, "输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
 			})
 			return
 		}
@@ -173,8 +170,8 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 	if f.NeedsLogin && st.auth != nil {
 		if _, ok := st.auth.Account(); !ok {
 			ui.Column(c.Key("need-login")).Grow(1).Center().Gap(10).Children(func() {
-				ui.Text(c, f.Name+"需要登录").TextColor(t.TextMuted)
-				if ui.PrimaryButton(c.Key("login-"+f.ID), "扫码登录").Clicked() {
+				emptyNote(c, "登录"+st.p.Name()+"后才能看「"+f.Name+"」")
+				if pill(ui.PrimaryButton(c.Key("login-"+f.ID), "扫码登录")).Clicked() {
 					a.openLogin(st)
 				}
 			})
@@ -207,7 +204,7 @@ func (a *App) accountButton(c *ui.Context, st *vodState) {
 	}
 	acct, ok := st.auth.Account()
 	if !ok {
-		if ui.Button(c.Key("login-"+st.p.ID()), "登录"+st.p.Name()).Clicked() {
+		if pill(ui.PrimaryButton(c.Key("login-"+st.p.ID()), "登录"+st.p.Name())).Clicked() {
 			a.openLogin(st)
 		}
 		return
@@ -216,8 +213,8 @@ func (a *App) accountButton(c *ui.Context, st *vodState) {
 		if acct.Avatar != "" {
 			netimage.Image(c, acct.Avatar, netimage.Options{MaxSide: 64}).Size(24, 24).Radius(12)
 		}
-		ui.Text(c, acct.Name).FontSize(13)
-		if ui.Button(c.Key("logout-"+st.p.ID()), "退出").Clicked() {
+		ui.Text(c, acct.Name).FontWeight(700)
+		if pill(ui.Button(c.Key("logout-"+st.p.ID()), "退出登录")).Clicked() {
 			a.logout(st.auth)
 		}
 	})
@@ -233,7 +230,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 				if errors.Is(l.err, vod.ErrLoginRequired) {
 					msg = "需要登录"
 				}
-				ui.Text(c, msg).TextColor(t.TextMuted).MaxLines(3)
+				emptyNote(c, msg).MaxLines(3)
 				a.retryButton(c, st, "vempty", l.err, func() {
 					if l.next != "" {
 						l.err = nil // the page that failed, again
@@ -245,7 +242,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 				a.loadVideos(l)
 				ui.Spinner(c)
 			default:
-				ui.Text(c, "没有视频").TextColor(t.TextMuted)
+				emptyNote(c, "这里还没有视频")
 			}
 		})
 		return
@@ -260,7 +257,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		}
 		return "tail"
 	}
-	ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, 240, 230, func(i int) {
+	ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, 232, 248, func(i int) {
 		if i >= len(l.videos) {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if l.err != nil {
@@ -274,18 +271,18 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 			return
 		}
 		a.videoCard(c, st, l, l.videos[i])
-	}).Grow(1).Padding(12).Gap(12)
+	}).Grow(1).Padding(0, 16, 24).Gap(8)
 }
 
 func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
 	t := c.Theme()
-	card := ui.Column(c).Grow(1).Gap(5).Padding(6).Radius(10).Cursor(ui.CursorPointer).Label(v.Title)
+	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(v.Title)
 	if card.Hovered() {
 		card.Background(t.SurfaceHover)
 	}
 	card.OnClick(func() { a.openVideo(st, l, v) }).Children(func() {
-		ui.Box(c).AspectRatio(16.0 / 9).Radius(8).Children(func() {
-			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 480}).Fill().Radius(8)
+		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(6).Children(func() {
+			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 480}).Fill().Radius(6)
 			if v.Duration > 0 {
 				badge(c, clock(v.Duration)).Absolute().Right(6).Bottom(6)
 			}
@@ -293,20 +290,18 @@ func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) 
 				badge(c, "▶ "+count(v.Views)).Absolute().Left(6).Bottom(6)
 			}
 		})
-		ui.Text(c, v.Title).MaxLines(2).Ellipsis("…")
-		meta := v.Author.Name
-		if meta == "" {
-			meta = v.Reason // a season: its score and episodes
+		ui.Text(c, v.Title).FontSize(14).FontWeight(700).MaxLines(2).Ellipsis("…")
+		by := v.Author.Name
+		if by == "" {
+			by = v.Reason // a season: its score and episodes
 		}
-		if when := published(v); when != "" {
-			meta += " · " + when
-		}
-		ui.Text(c, meta).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Text(c, by).FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
+			if when := published(v); when != "" {
+				ui.Text(c, when).FontSize(12).TextColor(t.TextMuted).Shrink(0).SingleLine()
+			}
+		})
 	})
-}
-
-func badge(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(11).TextColor(ui.RGB(255, 255, 255)).Padding(2, 6).Radius(4).Background(ui.RGBA(0, 0, 0, 0.6))
 }
 
 func published(v vod.Video) string {
@@ -337,16 +332,16 @@ func clock(d time.Duration) string {
 func (a *App) authorView(c *ui.Context, st *vodState, ap *authorPage) {
 	t := c.Theme()
 	pr := ap.profile
-	ui.Row(c).Padding(12).Gap(12).AlignItems(ui.Center).Children(func() {
-		if ui.Button(c.Key("author-back"), "‹ 返回").Clicked() {
+	ui.Row(c).Padding(4, 24, 20).Gap(16).AlignItems(ui.Center).Children(func() {
+		if pill(ui.Button(c.Key("author-back"), "‹ 返回")).Clicked() {
 			st.author = nil
 		}
 		if pr.Avatar != "" {
-			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 128}).Size(48, 48).Radius(24)
+			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 192}).Size(72, 72).Radius(36)
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
-			ui.Text(c, pr.Name).Bold().FontSize(16)
-			info := fmt.Sprintf("粉丝 %s · 关注 %s · 获赞 %s · 视频 %d", count(pr.Fans), count(pr.Following), count(pr.Likes), pr.Videos)
+		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+			pageTitle(c, pr.Name)
+			info := fmt.Sprintf("粉丝 %s　关注 %s　获赞 %s　视频 %d", count(pr.Fans), count(pr.Following), count(pr.Likes), pr.Videos)
 			if ap.err != nil {
 				info = ap.err.Error()
 			}
@@ -356,6 +351,5 @@ func (a *App) authorView(c *ui.Context, st *vodState, ap *authorPage) {
 			}
 		})
 	})
-	ui.Divider(c)
 	a.videoGrid(c, st, ap.videos)
 }

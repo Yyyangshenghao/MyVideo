@@ -78,12 +78,12 @@ func (a *App) verifyView(c *ui.Context) {
 	}
 	t := c.Theme()
 	view := vs.st.page.View()
-	ui.Column(c.Key("verify-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(0, 0, 0, 0.55)).ZIndex(50).Children(func() {
+	ui.Column(c.Key("verify-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).ZIndex(50).Children(func() {
 		w, h := c.Size()
-		ui.Column(c.Key("verify-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Children(func() {
+		ui.Column(c.Key("verify-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 			ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "请在下方完成"+vs.st.p.Name()+"的验证，完成后会自动继续").Bold().Grow(1)
-				if ui.Button(c.Key("verify-close"), "取消").Clicked() {
+				if pill(ui.Button(c.Key("verify-close"), "取消")).Clicked() {
 					a.closeVerify()
 				}
 			})
@@ -100,7 +100,7 @@ func (a *App) verifyView(c *ui.Context) {
 // platform's check when it asks one, else 重试.
 func (a *App) retryButton(c *ui.Context, st *vodState, key string, err error, retry func(), label string) {
 	if k, ok := verifyKey(st, err); ok {
-		if ui.PrimaryButton(c.Key(key+"-verify"), "去验证").Clicked() {
+		if pill(ui.PrimaryButton(c.Key(key+"-verify"), "去验证")).Clicked() {
 			a.openVerify(st, k, func(err error) {
 				if err == nil {
 					retry()
@@ -109,7 +109,7 @@ func (a *App) retryButton(c *ui.Context, st *vodState, key string, err error, re
 		}
 		return
 	}
-	if ui.Button(c.Key(key+"-retry"), label).Clicked() {
+	if pill(ui.Button(c.Key(key+"-retry"), label)).Clicked() {
 		retry()
 	}
 }
