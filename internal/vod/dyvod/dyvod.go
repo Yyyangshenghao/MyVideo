@@ -2,10 +2,9 @@
 // only package that imports dy: when dy is copied again from MyDouyin, what
 // no longer compiles is here.
 //
-// Douyin is read signed out for now: its sign-in and its writes go through
-// a WebKit page of Douyin's own (MyDouyin's web.go), which MyVideo does not
-// have yet. Without it Douyin refuses search, an author's posts and a video
-// read by ID.
+// Signing in and writing go through a WebKit page of Douyin's own (see
+// auth.go), which the app gives with UsePage. Signed out, Douyin refuses
+// search, an author's posts and a video read by ID.
 package dyvod
 
 import (
@@ -21,6 +20,7 @@ import (
 	"myvideo/internal/dy"
 	"myvideo/internal/media"
 	"myvideo/internal/vod"
+	"myvideo/internal/webpage"
 )
 
 // client is what the adapter uses of *dy.Client, so that tests can stand
@@ -37,6 +37,22 @@ type client interface {
 	Danmaku(videoID string, length, from, to time.Duration) ([]dy.Danmaku, error)
 	Profile(secUID string) (dy.User, error)
 	Posts(secUID string) dy.Pager[dy.Video]
+	FollowFeed() dy.Pager[dy.Video]
+
+	SetWeb(w dy.Web)
+	CheckLogin(cs []dy.Cookie) (bool, error)
+	SaveCookies(cs []dy.Cookie) error
+	Logout() error
+	Self() (dy.User, error)
+	RefreshGuard() error
+	SyncCookies()
+	KeepReplyPage()
+
+	SetLiked(id string, on bool) error
+	SetSaved(id string, awemeType int, on bool) error
+	SetFollowed(uid, secUID string, on bool) (int, error)
+	PublishComment(req dy.PublishCommentReq) (dy.Comment, error)
+	SendDanmaku(id, uid string, at time.Duration, text string) error
 }
 
 var _ client = (*dy.Client)(nil)
@@ -50,6 +66,13 @@ type Provider struct {
 	order  []string            // videos' IDs, oldest first, to forget the oldest
 	pagers map[string]any      // cursor → the dy.Pager that reads the next page
 	nextID int
+
+	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
+	signed     bool          // a login Douyin accepted
+	self       *dy.User      // the account signed in, once read
+	loggingIn  bool          // a login is under way on the page
+	oldSession string        // the session cookie before the login began
+	verifying  bool          // the login asked to verify more than the scan
 }
 
 var (
@@ -81,6 +104,7 @@ func (*Provider) Swipe()       {}
 
 const (
 	feedRecommend = "recommend"
+	feedFollowing = "following"
 	feedPicks     = "picks:" // + the 精选 tab's ID
 	keepVideos    = 3000
 	keepPagers    = 64
@@ -91,7 +115,7 @@ const (
 var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
 
 func (*Provider) Feeds() []vod.Feed {
-	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐"}}
+	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐"}, {ID: feedFollowing, Name: "关注", NeedsLogin: true}}
 	for _, name := range picksTabs {
 		for _, t := range dy.Tabs {
 			if t.Name != name {
@@ -120,6 +144,12 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		}
 		return vod.Page{Videos: out, Next: next}, nil
 	}
+	if feedID == feedFollowing {
+		if _, err := p.signedIn(); err != nil {
+			return vod.Page{}, err
+		}
+		return p.videoPage(cursor, p.c.FollowFeed)
+	}
 	if tab, ok := strings.CutPrefix(feedID, feedPicks); ok {
 		id, err := strconv.Atoi(tab)
 		if err != nil {
@@ -131,7 +161,17 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 }
 
 func (p *Provider) Search(ctx context.Context, keyword, cursor string) (vod.Page, error) {
-	return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Search(keyword) })
+	pg, err := p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Search(keyword) })
+	return pg, verify(err, dy.SearchVerifyPath(keyword))
+}
+
+// verify tells Douyin's holding a read back for its check as
+// vod.VerifyRequired, whose key is the path the page asks once it passed.
+func verify(err error, path string) error {
+	if errors.Is(err, dy.ErrVerify) {
+		return &vod.VerifyRequired{Key: path}
+	}
+	return err
 }
 
 func (p *Provider) Related(ctx context.Context, videoID string) ([]vod.Video, error) {
@@ -141,7 +181,7 @@ func (p *Provider) Related(ctx context.Context, videoID string) ([]vod.Video, er
 
 func (p *Provider) AuthorVideos(ctx context.Context, authorID, cursor string) (vod.Page, error) {
 	pg, err := p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Posts(authorID) })
-	if err != nil && !errors.Is(err, vod.ErrLoginRequired) {
+	if _, signedOut := p.signedIn(); err != nil && signedOut != nil && !errors.Is(err, vod.ErrLoginRequired) {
 		err = fmt.Errorf("抖音未登录时常常不给作者的作品列表：%w", err)
 	}
 	return pg, err
@@ -173,8 +213,16 @@ func nextPage[T any](p *Provider, cursor string, start func() dy.Pager[T]) ([]T,
 		}
 	}
 	items, err := pg()
-	if err != nil || len(items) == 0 {
-		return items, "", err // an empty page is the end
+	if err != nil {
+		if cursor != "" { // the same page may be asked again, as after a verification
+			p.mu.Lock()
+			p.pagers[cursor] = pg
+			p.mu.Unlock()
+		}
+		return nil, "", err
+	}
+	if len(items) == 0 {
+		return nil, "", nil // an empty page is the end
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -342,7 +390,8 @@ func (p *Provider) DanmakuSegment(ctx context.Context, partID string, index int)
 func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, newest bool) (vod.CommentPage, error) {
 	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Comments(t.VideoID) })
 	if err != nil {
-		return vod.CommentPage{}, wrap(err)
+		return vod.CommentPage{}, verify(wrap(err), "/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id="+t.VideoID+
+			"&cursor=0&count=20&item_type=0&insert_ids=&whale_cut_token=&cut_version=1&rcFT=")
 	}
 	cp := vod.CommentPage{Comments: comments(cs), Next: next}
 	p.mu.Lock()

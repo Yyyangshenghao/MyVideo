@@ -620,6 +620,11 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		switch {
 		case cl.err != nil:
 			ui.Text(c, cl.err.Error()).TextColor(t.TextMuted).MaxLines(3)
+			vw.app.retryButton(c, vw.st, "comments", cl.err, func() {
+				vw.win.Update(func() { // the check ends over the browser: redraw this window
+					*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: cl.target}
+				})
+			}, "重试")
 		case cl.loading || !cl.started:
 			vw.loadComments()
 			ui.Spinner(c)
@@ -659,7 +664,7 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 			}
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, meta).FontSize(11).TextColor(t.TextMuted)
-				if vw.interactor() != nil && vw.signedIn() {
+				if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
 					rp := ui.Text(c, "回复").FontSize(11).TextColor(t.Accent).Cursor(ui.CursorPointer)
 					rp.OnClick(func() {
 						r := cm

@@ -135,6 +135,7 @@ func (a *App) view(c *ui.Context) {
 		}
 	})
 	a.loginSheet(c)
+	a.verifyView(c)
 }
 
 // rooms shows l as a grid of covers, loading pages as it scrolls.

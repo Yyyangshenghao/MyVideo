@@ -12,6 +12,7 @@ import (
 
 // fake stands in for *dy.Client.
 type fake struct {
+	signedOut
 	feed      []dy.Video
 	pages     [][]dy.Video // what each call of a Pager gives, then nothing
 	comments  [][]dy.Comment
@@ -21,6 +22,26 @@ type fake struct {
 	byID      map[string]dy.Video
 	searchErr error
 }
+
+// signedOut is the part of the client a signed-out test does not reach.
+type signedOut struct{ liked map[string]bool }
+
+func (signedOut) FollowFeed() dy.Pager[dy.Video]                { return pagerOf[dy.Video](nil) }
+func (signedOut) SetWeb(dy.Web)                                 {}
+func (signedOut) CheckLogin([]dy.Cookie) (bool, error)          { return false, nil }
+func (signedOut) SaveCookies([]dy.Cookie) error                 { return nil }
+func (signedOut) Logout() error                                 { return nil }
+func (signedOut) Self() (dy.User, error)                        { return dy.User{}, dy.ErrNeedLogin }
+func (signedOut) RefreshGuard() error                           { return nil }
+func (signedOut) SyncCookies()                                  {}
+func (signedOut) KeepReplyPage()                                {}
+func (s signedOut) SetLiked(id string, on bool) error           { s.liked[id] = on; return nil }
+func (signedOut) SetSaved(string, int, bool) error              { return nil }
+func (signedOut) SetFollowed(string, string, bool) (int, error) { return 1, nil }
+func (signedOut) PublishComment(r dy.PublishCommentReq) (dy.Comment, error) {
+	return dy.Comment{ID: "new", Text: r.Text}, nil
+}
+func (signedOut) SendDanmaku(string, string, time.Duration, string) error { return nil }
 
 func pagerOf[T any](pages [][]T) dy.Pager[T] {
 	i := 0
@@ -91,7 +112,7 @@ func TestListsLeaveOutWhatDoesNotPlay(t *testing.T) {
 func TestPagersByCursor(t *testing.T) {
 	p := newProvider(&fake{pages: [][]dy.Video{{clip("1")}, {clip("2")}}})
 	ctx := context.Background()
-	feed := p.Feeds()[1].ID // 精选
+	feed := p.Feeds()[2].ID // 精选
 	a, err := p.Feed(ctx, feed, "")
 	if err != nil || len(a.Videos) != 1 || a.Next == "" {
 		t.Fatalf("first %+v %v", a, err)
@@ -181,7 +202,72 @@ func TestLoginRequired(t *testing.T) {
 
 func TestFeedsAreKnownTabs(t *testing.T) {
 	fs := (&Provider{}).Feeds()
-	if len(fs) != 1+len(picksTabs) || fs[1].Name != "精选" {
+	if len(fs) != 2+len(picksTabs) || fs[2].Name != "精选" || !fs[1].NeedsLogin {
 		t.Errorf("feeds %+v", fs)
+	}
+}
+
+func TestActionsNeedLogin(t *testing.T) {
+	f := &fake{feed: []dy.Video{clip("1")}}
+	f.liked = map[string]bool{}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	tg := vod.Target{VideoID: "1", PartID: "1"}
+	if err := p.Like(ctx, tg, true); !errors.Is(err, vod.ErrLoginRequired) {
+		t.Fatalf("signed out: %v", err)
+	}
+	if _, err := p.Feed(ctx, feedFollowing, ""); !errors.Is(err, vod.ErrLoginRequired) {
+		t.Errorf("关注 signed out: %v", err)
+	}
+	p.signed, p.self = true, &dy.User{ID: "me", UID: "42"}
+	if err := p.Like(ctx, tg, true); err != nil || !f.liked["1"] {
+		t.Fatalf("like: %v %v", err, f.liked)
+	}
+	rel, err := p.Relation(ctx, tg)
+	if err != nil || !rel.Liked {
+		t.Errorf("relation after like: %+v %v", rel, err)
+	}
+	if err := p.Follow(ctx, "sec-1", true); err != nil {
+		t.Fatal(err)
+	}
+	if rel, _ := p.Relation(ctx, tg); !rel.Following {
+		t.Errorf("relation after follow: %+v", rel)
+	}
+	c, err := p.PostComment(ctx, tg, "", "", "好")
+	if err != nil || c.ID != "new" {
+		t.Errorf("comment %+v %v", c, err)
+	}
+	if _, err := p.SendDanmaku(ctx, tg, time.Second, "好"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestVerifyKeepsThePage(t *testing.T) {
+	calls := 0
+	f := &fake{}
+	p := newProvider(f)
+	pager := func() ([]dy.Video, error) {
+		calls++
+		switch calls {
+		case 1:
+			return []dy.Video{clip("1")}, nil
+		case 2:
+			return nil, dy.ErrVerify
+		}
+		return []dy.Video{clip("2")}, nil
+	}
+	a, err := p.videoPage("", func() dy.Pager[dy.Video] { return pager })
+	if err != nil || a.Next == "" {
+		t.Fatal(a, err)
+	}
+	_, err = p.videoPage(a.Next, nil)
+	var vr *vod.VerifyRequired
+	if !errors.As(verify(err, "/path"), &vr) || vr.Key != "/path" {
+		t.Fatalf("not a VerifyRequired: %v", verify(err, "/path"))
+	}
+	b, err := p.videoPage(a.Next, nil) // after the check: the same page again
+	if err != nil || len(b.Videos) != 1 || b.Videos[0].ID != "2" {
+		t.Fatalf("again: %+v %v", b, err)
 	}
 }

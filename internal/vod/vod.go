@@ -152,8 +152,9 @@ type Account struct {
 
 // QR is a code to scan with the platform's phone app.
 type QR struct {
-	URL string // what the code encodes
-	Key string // what to poll with
+	URL   string // what the code encodes, for the UI to draw
+	Image []byte // or the code drawn already, as PNG, when the platform gives a picture
+	Key   string // what to poll with
 }
 
 // QRState is how far a QR login has come.
@@ -164,6 +165,9 @@ const (
 	QRScanned
 	QRExpired
 	QRConfirmed
+	// QRVerify: the platform asks more than the scan (a captcha, a code by
+	// SMS), on a page of its own the UI shows; polling goes on meanwhile.
+	QRVerify
 )
 
 // ErrLoginRequired is returned for what only a signed-in user may do.
@@ -223,21 +227,54 @@ type Folder struct {
 	Contains bool // the video is in it
 }
 
-// Interactor is a platform's actions on videos, which need a signed-in
-// account. A Provider that has them implements it too; the UI asks with a
-// type assertion and leaves out what is missing.
-type Interactor interface {
+// A platform's actions on videos need a signed-in account. Each is an
+// interface of its own, which a Provider implements when the platform has
+// that action; the UI asks with a type assertion and shows only what there
+// is. They return ErrLoginRequired signed out.
+
+// Relator reads what the account did to a video, for the buttons to show.
+type Relator interface {
 	Relation(ctx context.Context, t Target) (Relation, error)
+}
+
+// Liker likes a video, or takes the like back.
+type Liker interface {
 	Like(ctx context.Context, t Target, like bool) error
+}
+
+// Coiner gives a video coins (Bilibili's 投币), and its 一键三连.
+type Coiner interface {
 	// Coin gives n coins, and likes the video too.
 	Coin(ctx context.Context, t Target, n int) error
 	// Triple likes, gives coins to and favorites the video at once.
 	Triple(ctx context.Context, t Target) (Relation, error)
+}
+
+// Folderer keeps a video in the account's favorite folders.
+type Folderer interface {
 	Folders(ctx context.Context, t Target) ([]Folder, error)
 	SetFolders(ctx context.Context, t Target, add, remove []string) error
+}
+
+// Saver keeps a video in the account's one list of favorites (收藏), for a
+// platform without folders to choose.
+type Saver interface {
+	Save(ctx context.Context, t Target, save bool) error
+}
+
+// Follower follows an author.
+type Follower interface {
 	Follow(ctx context.Context, authorID string, follow bool) error
+}
+
+// Commenter comments on a video.
+type Commenter interface {
 	// PostComment comments on t, or replies to a comment when rootID is set.
 	PostComment(ctx context.Context, t Target, rootID, parentID, text string) (Comment, error)
+}
+
+// DanmakuSender flies danmaku over a video.
+type DanmakuSender interface {
 	// SendDanmaku flies text at the part's at.
 	SendDanmaku(ctx context.Context, t Target, at time.Duration, text string) (Danmaku, error)
 }
@@ -246,6 +283,27 @@ type Interactor interface {
 // video the Provider can open. The UI tries it before searching.
 type LinkResolver interface {
 	Resolve(input string) (videoID string, ok bool)
+}
+
+// VerifyRequired is a read the platform held back until the user passes
+// its check (a captcha) on the platform's own page. Key says what to
+// verify, for Verifier.
+type VerifyRequired struct {
+	Key string
+}
+
+func (*VerifyRequired) Error() string { return "需要先完成平台的验证" }
+
+// Verifier passes a check a VerifyRequired asks: Verify brings the check
+// up on the platform's page, which the UI shows meanwhile, and returns once
+// the user passed it (nil) or not. The read held back can then be retried.
+type Verifier interface {
+	Verify(ctx context.Context, key string) error
+}
+
+// LoginCanceler is an Auth told when the user closes its login unfinished.
+type LoginCanceler interface {
+	CancelLogin()
 }
 
 // Swiper is a platform of short videos watched one after another, as

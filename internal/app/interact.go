@@ -14,8 +14,8 @@ import (
 )
 
 // What a signed-in account does to a video: like, coins, favorites,
-// following its uploader, comments and danmaku. Shown only for a platform
-// whose Provider is also a vod.Interactor.
+// following its author, comments and danmaku. Each shows only for a
+// platform whose Provider has that action (vod.Liker, vod.Coiner…).
 
 type interactState struct {
 	rel         *vod.Relation
@@ -30,9 +30,21 @@ type interactState struct {
 	noticeAt    time.Time
 }
 
-func (vw *videoWindow) interactor() vod.Interactor {
-	i, _ := vw.st.p.(vod.Interactor)
-	return i
+// capability is the platform's Provider as T, if it has that action.
+func capability[T any](vw *videoWindow) (T, bool) {
+	x, ok := vw.st.p.(T)
+	return x, ok
+}
+
+// hasActions says whether the platform has any action the 简介 lists.
+func (vw *videoWindow) hasActions() bool {
+	p := vw.st.p
+	_, l := p.(vod.Liker)
+	_, c := p.(vod.Coiner)
+	_, f := p.(vod.Folderer)
+	_, s := p.(vod.Saver)
+	_, w := p.(vod.Follower)
+	return l || c || f || s || w
 }
 
 func (vw *videoWindow) signedIn() bool {
@@ -73,9 +85,16 @@ func (vw *videoWindow) act(fn func(ctx context.Context) error, done func(err err
 
 // loadRelation reads what the account did to the target, once per target.
 func (vw *videoWindow) loadRelation() {
-	ix, in := &vw.ix, vw.interactor()
+	ix := &vw.ix
+	in, ok := capability[vod.Relator](vw)
 	t := vw.target()
-	if in == nil || !vw.signedIn() || ix.relBusy || ix.rel != nil && ix.relTarget == t || t.PartID == "" {
+	if !ok {
+		if ix.rel == nil || ix.relTarget != t { // nothing to read: the buttons start off
+			ix.rel, ix.relTarget = &vod.Relation{}, t
+		}
+		return
+	}
+	if !vw.signedIn() || ix.relBusy || ix.rel != nil && ix.relTarget == t || t.PartID == "" {
 		return
 	}
 	ix.relBusy = true
@@ -94,16 +113,15 @@ func (vw *videoWindow) loadRelation() {
 	})
 }
 
-// actions is the row of 点赞 投币 三连 收藏 关注.
+// actions is the row of 点赞 投币 三连 收藏 关注, of what the platform has.
 func (vw *videoWindow) actions(c *ui.Context) {
-	in := vw.interactor()
-	if in == nil {
+	if !vw.hasActions() {
 		return
 	}
 	t := c.Theme()
 	ix := &vw.ix
 	if !vw.signedIn() {
-		ui.Text(c, "登录后可以点赞、投币、收藏和关注").FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, "登录后可以点赞、收藏和关注").FontSize(12).TextColor(t.TextMuted)
 		return
 	}
 	vw.loadRelation()
@@ -114,72 +132,89 @@ func (vw *videoWindow) actions(c *ui.Context) {
 	}
 	target := ix.relTarget
 	ui.Row(c).Wrap().Gap(6).Children(func() {
-		like := "点赞"
-		if rel.Liked {
-			like = "已点赞"
-		}
-		if ui.Button(c.Key("like"), like).Clicked() {
-			want := !rel.Liked
-			vw.act(func(ctx context.Context) error { return in.Like(ctx, target, want) }, func(err error) {
-				if err != nil {
-					vw.sayErr("点赞", err)
-					return
-				}
-				rel.Liked = want
-			})
-		}
-		for _, n := range []int{1, 2} {
-			if ui.Button(c.Key(fmt.Sprint("coin", n)), fmt.Sprintf("投 %d 币", n)).Disabled(rel.Coins+n > 2).Clicked() {
-				vw.act(func(ctx context.Context) error { return in.Coin(ctx, target, n) }, func(err error) {
+		if in, ok := capability[vod.Liker](vw); ok {
+			like := "点赞"
+			if rel.Liked {
+				like = "已点赞"
+			}
+			if ui.Button(c.Key("like"), like).Clicked() {
+				want := !rel.Liked
+				vw.act(func(ctx context.Context) error { return in.Like(ctx, target, want) }, func(err error) {
 					if err != nil {
-						vw.sayErr("投币", err)
+						vw.sayErr("点赞", err)
 						return
 					}
-					rel.Coins += n
-					rel.Liked = true
-					vw.say(fmt.Sprintf("投了 %d 个币", n))
+					rel.Liked = want
 				})
 			}
 		}
-		if ui.Button(c.Key("triple"), "一键三连").Clicked() {
-			var r vod.Relation
-			vw.act(func(ctx context.Context) (err error) {
-				r, err = in.Triple(ctx, target)
-				return err
-			}, func(err error) {
-				if err != nil {
-					vw.sayErr("三连", err)
-					return
+		if in, ok := capability[vod.Coiner](vw); ok {
+			for _, n := range []int{1, 2} {
+				if ui.Button(c.Key(fmt.Sprint("coin", n)), fmt.Sprintf("投 %d 币", n)).Disabled(rel.Coins+n > 2).Clicked() {
+					vw.act(func(ctx context.Context) error { return in.Coin(ctx, target, n) }, func(err error) {
+						if err != nil {
+							vw.sayErr("投币", err)
+							return
+						}
+						rel.Coins += n
+						rel.Liked = true
+						vw.say(fmt.Sprintf("投了 %d 个币", n))
+					})
 				}
-				r.Following = rel.Following
-				*rel = r
-				vw.say("三连成功")
-			})
+			}
+			if ui.Button(c.Key("triple"), "一键三连").Clicked() {
+				var r vod.Relation
+				vw.act(func(ctx context.Context) (err error) {
+					r, err = in.Triple(ctx, target)
+					return err
+				}, func(err error) {
+					if err != nil {
+						vw.sayErr("三连", err)
+						return
+					}
+					r.Following = rel.Following
+					*rel = r
+					vw.say("三连成功")
+				})
+			}
 		}
 		fav := "收藏"
 		if rel.Favorited {
 			fav = "已收藏"
 		}
-		if ui.Button(c.Key("fav"), fav).Clicked() {
-			ix.foldersOpen = !ix.foldersOpen
-			if ix.foldersOpen {
-				ix.folders = nil
-				var fs []vod.Folder
-				vw.act(func(ctx context.Context) (err error) {
-					fs, err = in.Folders(ctx, target)
-					return err
-				}, func(err error) {
+		if in, ok := capability[vod.Folderer](vw); ok {
+			if ui.Button(c.Key("fav"), fav).Clicked() {
+				ix.foldersOpen = !ix.foldersOpen
+				if ix.foldersOpen {
+					ix.folders = nil
+					var fs []vod.Folder
+					vw.act(func(ctx context.Context) (err error) {
+						fs, err = in.Folders(ctx, target)
+						return err
+					}, func(err error) {
+						if err != nil {
+							vw.sayErr("读取收藏夹", err)
+							ix.foldersOpen = false
+							return
+						}
+						ix.folders = fs
+					})
+				}
+			}
+		} else if in, ok := capability[vod.Saver](vw); ok {
+			if ui.Button(c.Key("fav"), fav).Clicked() {
+				want := !rel.Favorited
+				vw.act(func(ctx context.Context) error { return in.Save(ctx, target, want) }, func(err error) {
 					if err != nil {
-						vw.sayErr("读取收藏夹", err)
-						ix.foldersOpen = false
+						vw.sayErr("收藏", err)
 						return
 					}
-					ix.folders = fs
+					rel.Favorited = want
 				})
 			}
 		}
-		if vw.detail != nil && vw.detail.Author.ID != "" {
-			follow := "关注 UP 主"
+		if in, ok := capability[vod.Follower](vw); ok && vw.detail != nil && vw.detail.Author.ID != "" {
+			follow := "关注作者"
 			if rel.Following {
 				follow = "已关注"
 			}
@@ -195,14 +230,14 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			}
 		}
 	})
-	if ix.foldersOpen {
+	if in, ok := capability[vod.Folderer](vw); ok && ix.foldersOpen {
 		vw.foldersView(c, in, target, rel)
 	}
 }
 
 // foldersView lists the account's folders, each checked if it holds the
 // video; 确定 saves what changed.
-func (vw *videoWindow) foldersView(c *ui.Context, in vod.Interactor, target vod.Target, rel *vod.Relation) {
+func (vw *videoWindow) foldersView(c *ui.Context, in vod.Folderer, target vod.Target, rel *vod.Relation) {
 	t := c.Theme()
 	ix := &vw.ix
 	ui.Column(c.Key("folders")).Gap(4).Padding(10).Radius(8).Background(t.Surface).Children(func() {
@@ -238,8 +273,8 @@ func (vw *videoWindow) foldersView(c *ui.Context, in vod.Interactor, target vod.
 
 // composer writes a comment, or a reply to the comment chosen.
 func (vw *videoWindow) composer(c *ui.Context) {
-	in := vw.interactor()
-	if in == nil {
+	in, ok := capability[vod.Commenter](vw)
+	if !ok {
 		return
 	}
 	t := c.Theme()
@@ -287,8 +322,8 @@ func (vw *videoWindow) composer(c *ui.Context) {
 
 // danmakuInput sends a danmaku at the picture's position.
 func (vw *videoWindow) danmakuInput(c *ui.Context) {
-	in := vw.interactor()
-	if in == nil || !vw.signedIn() || vw.player == nil {
+	in, ok := capability[vod.DanmakuSender](vw)
+	if !ok || !vw.signedIn() || vw.player == nil {
 		return
 	}
 	ix := &vw.ix

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/netimage"
 
 	"myvideo/internal/vod"
+	"myvideo/internal/webpage"
 )
 
 // videoList is a list of videos read a page at a time by cursor.
@@ -52,7 +53,7 @@ func (a *App) loadVideos(l *videoList) {
 			}
 			l.loading, l.started = false, true
 			if err != nil {
-				l.err, l.next = err, ""
+				l.err = err // l.next stays the page that failed, to ask again
 				return
 			}
 			added := 0
@@ -75,7 +76,8 @@ func (a *App) loadVideos(l *videoList) {
 // vodState is what the browser shows of one platform's videos.
 type vodState struct {
 	p        vod.Provider
-	auth     vod.Auth // nil for a platform without sign-in
+	auth     vod.Auth      // nil for a platform without sign-in
+	page     *webpage.Page // the platform's own page its sign-in and writes go through, if it has one
 	feed     int
 	feeds    map[string]*videoList
 	query    string
@@ -173,7 +175,7 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 			ui.Column(c.Key("need-login")).Grow(1).Center().Gap(10).Children(func() {
 				ui.Text(c, f.Name+"需要登录").TextColor(t.TextMuted)
 				if ui.PrimaryButton(c.Key("login-"+f.ID), "扫码登录").Clicked() {
-					a.openLogin(st.p.Name(), st.auth)
+					a.openLogin(st)
 				}
 			})
 			return
@@ -206,7 +208,7 @@ func (a *App) accountButton(c *ui.Context, st *vodState) {
 	acct, ok := st.auth.Account()
 	if !ok {
 		if ui.Button(c.Key("login-"+st.p.ID()), "登录"+st.p.Name()).Clicked() {
-			a.openLogin(st.p.Name(), st.auth)
+			a.openLogin(st)
 		}
 		return
 	}
@@ -232,9 +234,13 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 					msg = "需要登录"
 				}
 				ui.Text(c, msg).TextColor(t.TextMuted).MaxLines(3)
-				if ui.Button(c.Key("vretry"), "重试").Clicked() {
-					l.reset()
-				}
+				a.retryButton(c, st, "vempty", l.err, func() {
+					if l.next != "" {
+						l.err = nil // the page that failed, again
+					} else {
+						l.reset()
+					}
+				}, "重试")
 			case l.more():
 				a.loadVideos(l)
 				ui.Spinner(c)
@@ -258,12 +264,8 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		if i >= len(l.videos) {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if l.err != nil {
-					if ui.Button(c.Key("vmore-retry"), "加载失败，重试").Clicked() {
-						l.err = nil
-						l.started = false
-						l.next = ""
-						l.reset()
-					}
+					ui.Text(c, l.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
+					a.retryButton(c, st, "vmore", l.err, func() { l.err = nil }, "加载失败，重试")
 					return
 				}
 				a.loadVideos(l)

@@ -9,7 +9,15 @@ import (
 	"myvideo/internal/vod"
 )
 
-var _ vod.Interactor = (*Provider)(nil)
+var (
+	_ vod.Relator       = (*Provider)(nil)
+	_ vod.Liker         = (*Provider)(nil)
+	_ vod.Coiner        = (*Provider)(nil)
+	_ vod.Folderer      = (*Provider)(nil)
+	_ vod.Follower      = (*Provider)(nil)
+	_ vod.Commenter     = (*Provider)(nil)
+	_ vod.DanmakuSender = (*Provider)(nil)
+)
 
 func (p *Provider) loggedIn() error {
 	if !p.c.LoggedIn() {

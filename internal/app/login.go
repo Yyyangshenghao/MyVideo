@@ -8,77 +8,144 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"myvideo/internal/vod"
+	"myvideo/internal/webpage"
 )
 
 // login is a QR sign-in shown over the browser window.
 type login struct {
 	name   string // the platform's, as 哔哩哔哩
-	auth   vod.Auth
+	st     *vodState
+	page   *webpage.Page // the platform's own page the login is on, if any (Douyin)
 	qr     *ui.Bitmap
 	status string
+	verify bool // the platform asks more than the scan, on its page, which shows
 	cancel context.CancelFunc
 }
 
-// openLogin shows a QR code for auth and polls it until it is scanned and
-// confirmed, it expires, or the sheet closes.
-func (a *App) openLogin(name string, auth vod.Auth) {
+// openLogin shows a QR code for st's sign-in and polls it until it is
+// scanned and confirmed, it expires, or the sheet closes.
+func (a *App) openLogin(st *vodState) {
 	a.closeLogin()
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &login{name: name, auth: auth, status: "正在生成二维码…", cancel: cancel}
+	l := &login{name: st.p.Name(), st: st, page: st.page, status: "正在生成二维码…", cancel: cancel}
 	a.login = l
-	go func() {
-		qr, err := auth.LoginQR(ctx)
-		if err != nil {
-			a.win.Update(func() { l.status = "二维码生成失败：" + err.Error() })
+	if l.page != nil {
+		// Its code shows only on a page laid out: make it now, for this
+		// frame to lay it out under the sheet; LoginQR goes on from there.
+		if err := l.page.Open(""); err != nil {
+			l.status = "登录页打不开：" + err.Error()
 			return
 		}
-		png, err := qrcode.Encode(qr.URL, qrcode.Medium, 512)
-		var bmp *ui.Bitmap
-		if err == nil {
-			bmp, err = ui.DecodeBitmap(png)
-		}
-		if err != nil {
-			a.win.Update(func() { l.status = "二维码生成失败：" + err.Error() })
+		l.page.SetShown(true)
+	}
+	go a.pollLogin(ctx, l)
+}
+
+// pollLogin reads the code, and how its scan goes, until the login ends.
+func (a *App) pollLogin(ctx context.Context, l *login) {
+	set := func(fn func()) {
+		a.win.Update(func() {
+			if a.login == l {
+				fn()
+			}
+		})
+	}
+	for {
+		qr, err := l.st.auth.LoginQR(ctx)
+		if ctx.Err() != nil {
 			return
 		}
-		a.win.Update(func() { l.qr, l.status = bmp, "用"+name+"手机 App 扫码登录" })
-		tick := time.NewTicker(2 * time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-			state, err := auth.PollQR(ctx, qr.Key)
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				continue // a missed poll: ask again
-			}
-			switch state {
-			case vod.QRScanned:
-				a.win.Update(func() { l.status = "已扫码，请在手机上确认" })
-			case vod.QRExpired:
-				a.win.Update(func() { l.qr, l.status = nil, "二维码已过期" })
-				return
-			case vod.QRConfirmed:
-				a.win.Update(func() {
-					if a.login == l {
-						a.login = nil
-					}
-					a.signedIn()
-				})
-				return
-			}
+		if err != nil {
+			set(func() { l.status = "二维码生成失败：" + err.Error() })
+			return
 		}
-	}()
+		bmp, err := qrBitmap(qr)
+		if err != nil {
+			set(func() { l.status = "二维码生成失败：" + err.Error() })
+			return
+		}
+		set(func() {
+			if bmp != nil {
+				l.qr, l.status = bmp, "用"+l.name+"手机 App 扫码登录"
+			}
+		})
+		if a.pollQR(ctx, l, qr, set) {
+			return
+		}
+		// The platform's page put up a new code: read it.
+	}
+}
+
+// qrBitmap draws qr: its picture, or its URL as a code; nil for neither, as
+// when the platform's page asks to verify instead.
+func qrBitmap(qr vod.QR) (*ui.Bitmap, error) {
+	png := qr.Image
+	if png == nil && qr.URL != "" {
+		var err error
+		if png, err = qrcode.Encode(qr.URL, qrcode.Medium, 512); err != nil {
+			return nil, err
+		}
+	}
+	if png == nil {
+		return nil, nil
+	}
+	return ui.DecodeBitmap(png)
+}
+
+// pollQR polls qr until the login ends (true), or until a code the
+// platform's page drew expires, which says to read its next one (false).
+func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func())) bool {
+	every := 2 * time.Second
+	if l.page != nil {
+		every = 600 * time.Millisecond // the page renews its code itself
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return true
+		case <-tick.C:
+		}
+		state, err := l.st.auth.PollQR(ctx, qr.Key)
+		if ctx.Err() != nil {
+			return true
+		}
+		if err != nil {
+			continue // a missed poll: ask again
+		}
+		switch state {
+		case vod.QRScanned:
+			set(func() { l.status = "已扫码，请在手机上确认" })
+		case vod.QRVerify:
+			set(func() { l.verify = true })
+		case vod.QRExpired:
+			if l.page != nil {
+				return false
+			}
+			set(func() { l.qr, l.status = nil, "二维码已过期" })
+			return true
+		case vod.QRConfirmed:
+			a.win.Update(func() {
+				if a.login == l {
+					a.closeLogin()
+				}
+				a.signedIn()
+			})
+			return true
+		}
+	}
 }
 
 func (a *App) closeLogin() {
-	if a.login != nil {
-		a.login.cancel()
+	if l := a.login; l != nil {
+		l.cancel()
+		if c, ok := l.st.auth.(vod.LoginCanceler); ok {
+			c.CancelLogin()
+		}
+		if l.page != nil {
+			l.page.SetShown(false)
+		}
 		a.login = nil
 	}
 }
@@ -104,26 +171,54 @@ func (a *App) loginSheet(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	var view ui.NativeWebView
+	if l.page != nil && l.page.View() != nil {
+		view = l.page.View()
+	}
 	ui.Column(c.Key("login-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(0, 0, 0, 0.55)).ZIndex(50).Children(func() {
-		ui.Column(c).Width(320).Padding(24).Gap(14).Radius(14).Background(t.Surface).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "登录"+l.name).Bold().FontSize(17)
-			ui.Box(c).Size(220, 220).Radius(8).Background(ui.RGB(255, 255, 255)).Center().Children(func() {
-				if l.qr != nil {
-					ui.Image(c, l.qr).Size(208, 208)
-				} else {
-					ui.Spinner(c)
-				}
-			})
-			ui.Text(c, l.status).TextColor(t.TextMuted).FontSize(13)
-			ui.Row(c).Gap(8).Children(func() {
-				if l.qr == nil && l.status == "二维码已过期" {
-					if ui.Button(c.Key("login-again"), "刷新二维码").Clicked() {
-						a.openLogin(l.name, l.auth)
+		if l.verify && view != nil {
+			w, h := c.Size()
+			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Children(func() {
+				ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "请在下方完成登录或身份验证").Bold().Grow(1)
+					if ui.Button(c.Key("login-close"), "取消").Clicked() {
+						a.closeLogin()
 					}
-				}
-				if ui.Button(c.Key("login-close"), "取消").Clicked() {
-					a.closeLogin()
-				}
+				})
+				ui.WebView(c, view).Grow(1)
+			})
+			return
+		}
+		ui.Box(c.Key("login-card")).Size(320, 400).Radius(14).Clip().Children(func() {
+			if view != nil { // the platform's page, laid out for its code to show, under what covers it
+				ui.WebView(c, view).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			}
+			// Absolute too, to paint after the page: a positioned element paints over one in the flow.
+			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(24).Gap(14).Background(t.Surface).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "登录"+l.name).Bold().FontSize(17)
+				ui.Box(c).Size(220, 220).Radius(8).Background(ui.RGB(255, 255, 255)).Center().Children(func() {
+					if l.qr != nil {
+						ui.Image(c, l.qr).Size(208, 208)
+					} else {
+						ui.Spinner(c)
+					}
+				})
+				ui.Text(c, l.status).TextColor(t.TextMuted).FontSize(13)
+				ui.Row(c).Gap(8).Children(func() {
+					if l.qr == nil && l.status == "二维码已过期" {
+						if ui.Button(c.Key("login-again"), "刷新二维码").Clicked() {
+							a.openLogin(l.st)
+						}
+					}
+					if view != nil { // also the way on when the page shows no code
+						if ui.Button(c.Key("login-web"), "网页登录").Clicked() {
+							l.verify = true
+						}
+					}
+					if ui.Button(c.Key("login-close"), "取消").Clicked() {
+						a.closeLogin()
+					}
+				})
 			})
 		})
 	})

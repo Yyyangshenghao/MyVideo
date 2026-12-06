@@ -15,6 +15,7 @@ import (
 	"myvideo/internal/sites"
 	"myvideo/internal/vod/bilivod"
 	"myvideo/internal/vod/dyvod"
+	"myvideo/internal/webpage"
 )
 
 // App is the state of the browser window and the players it opened.
@@ -31,6 +32,7 @@ type App struct {
 	content int // contentLive or contentVideo
 	videos  map[string]*videoWindow
 	login   *login
+	verify  *verifySheet
 }
 
 const (
@@ -80,10 +82,11 @@ func Run() error {
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
 	bv := bilivod.New(dataDir("bilibili"))
 	a.vods = []*vodState{{p: bv, auth: bv, feeds: map[string]*videoList{}}}
-	if dv, err := dyvod.New(dataDir("douyin")); err != nil {
+	dv, err := dyvod.New(dataDir("douyin"))
+	if err != nil {
 		log.Printf("douyin videos: %v", err)
 	} else {
-		a.vods = append(a.vods, &vodState{p: dv, feeds: map[string]*videoList{}})
+		a.vods = append(a.vods, &vodState{p: dv, auth: dv, feeds: map[string]*videoList{}})
 	}
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
@@ -100,6 +103,13 @@ func Run() error {
 		})
 		// Closing the browser quits, players included.
 		a.win.OnClosed(func() { mygo.App.Quit() })
+		if dv != nil {
+			// Douyin's own page, hidden under the browser: its login and writes go through it.
+			st := a.vodFor(dv.ID())
+			st.page = webpage.New(a.win, dyvod.PageOptions())
+			dv.UsePage(st.page)
+			dv.Start(func() { a.win.Update(a.signedIn) })
+		}
 	})
 	return mygo.App.Run()
 }
