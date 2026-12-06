@@ -357,6 +357,12 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			dur = vw.stream.Duration
 		}
 		vw.seek = pos.Seconds()
+		// The title has a line of its own: the buttons below leave it no room.
+		title := vw.video.Title
+		if vw.detail != nil && len(vw.detail.Parts) > 1 {
+			title = fmt.Sprintf("P%d %s", vw.part+1, vw.detail.Parts[vw.part].Title)
+		}
+		ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).PaddingTop(2).SingleLine().Ellipsis("…")
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))).FontSize(12).TextColor(colOnMediaMuted).FontFeatures("tnum")
 			sl := ui.Slider(c.Key("seek"), &vw.seek, 0, max(dur.Seconds(), 1)).Grow(1).Label("进度").Disabled(pl == nil)
@@ -375,11 +381,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 					vw.load(vw.part+1, 0, 0)
 				}
 			}
-			title := vw.video.Title
-			if vw.detail != nil && len(vw.detail.Parts) > 1 {
-				title = fmt.Sprintf("P%d %s", vw.part+1, vw.detail.Parts[vw.part].Title)
-			}
-			ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).Grow(1).Shrink(1).MarginX(4).SingleLine().Ellipsis("…")
+			ui.Spacer(c)
 			if vw.danmaku != nil {
 				ui.Toggle(c.Key("dm"), &vw.danmaku.on, "弹幕")
 				vw.danmakuInput(c)
