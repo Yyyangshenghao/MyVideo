@@ -1,0 +1,189 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"myvideo/internal/media"
+)
+
+// streamPlayer shows a media.Live in the view. Adapted from MyDouyin's
+// internal/app/stream.go (Apache-2.0): on macOS the decoder hands pixels
+// to a Bitmap each frame; on Windows media.Live holds a ui.VideoPlayer
+// that Media Foundation draws on the GPU.
+type streamPlayer struct {
+	live   *media.Live
+	engine *ui.VideoPlayer
+	bitmap *ui.Bitmap
+	vod    bool // seekable, and ends
+	ended  bool
+	paused bool
+	closed bool
+	err    error
+	// waitFrom is since when the playing stream has shown no new picture.
+	waitFrom, lastUpdate time.Time
+	lastPos              time.Duration
+	hasPos               bool
+}
+
+// stallAfter is how long a playing live stream may show no new picture
+// before the window tries its next line; a video on demand, which may be
+// buffering, waits vodStallAfter (MyDouyin's noPictureFor).
+const (
+	stallAfter    = 10 * time.Second
+	vodStallAfter = 20 * time.Second
+)
+
+var errStalled = errors.New("画面长时间没有更新")
+
+// openStream opens a live stream and waits for its first picture.
+func openStream(ctx context.Context, rawURL string, headers map[string]string) (*streamPlayer, error) {
+	return openMedia(ctx, rawURL, media.StreamOptions{Headers: headers}, false)
+}
+
+// openMedia opens rawURL, a video on demand when vod, and waits for its
+// first picture.
+func openMedia(ctx context.Context, rawURL string, opts media.StreamOptions, vod bool) (*streamPlayer, error) {
+	var live *media.Live
+	var err error
+	if vod {
+		live, err = media.OpenVideoWithOptions(ctx, rawURL, opts)
+	} else {
+		live, err = media.OpenLiveWithOptions(ctx, rawURL, opts)
+	}
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { live.Close() })
+	defer stop()
+	if vp := live.Player(); vp != nil {
+		return &streamPlayer{live: live, engine: vp, vod: vod, waitFrom: time.Now()}, nil
+	}
+	f, err := live.Next()
+	if err != nil {
+		live.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
+	}
+	return &streamPlayer{live: live, bitmap: ui.NewBitmap(f.Image), vod: vod, waitFrom: time.Now()}, nil
+}
+
+func (p *streamPlayer) Position() time.Duration { return p.live.Position() }
+func (p *streamPlayer) Duration() time.Duration { return p.live.Duration() }
+func (p *streamPlayer) Seeking() bool           { return p.live.Seeking() }
+func (p *streamPlayer) SetSpeed(s float64)      { p.live.SetSpeed(s) }
+func (p *streamPlayer) Ended() bool             { return p.ended }
+func (p *streamPlayer) Paused() bool            { return p.paused }
+
+// Seek moves a video on demand to at, and plays on from it if it ended.
+func (p *streamPlayer) Seek(at time.Duration) {
+	if !p.vod {
+		return
+	}
+	p.ended = false
+	p.waitFrom = time.Now()
+	p.live.Seek(at)
+}
+
+func (p *streamPlayer) Err() error {
+	if p.err != nil {
+		return p.err
+	}
+	if p.engine != nil {
+		return p.engine.Err()
+	}
+	return nil
+}
+
+func (p *streamPlayer) Close() {
+	if p.closed {
+		return
+	}
+	p.closed = true
+	p.bitmap = nil
+	p.live.Close()
+}
+
+func (p *streamPlayer) SetMuted(m bool)     { p.live.SetMuted(m) }
+func (p *streamPlayer) SetVolume(v float64) { p.live.SetVolume(v) }
+func (p *streamPlayer) Play()               { p.paused = false; p.lastUpdate = time.Time{}; p.live.Play() }
+func (p *streamPlayer) Pause()              { p.paused = true; p.live.Pause() }
+func (p *streamPlayer) Size() (w, h int) {
+	if p.engine != nil {
+		return p.engine.Size()
+	}
+	if p.bitmap != nil {
+		return p.bitmap.Size()
+	}
+	return 0, 0
+}
+
+// update takes the decoder's newest picture and notes a stall.
+func (p *streamPlayer) update(now time.Time) {
+	if p.closed || p.err != nil || p.ended {
+		return
+	}
+	if p.paused || p.live.Seeking() || now.Sub(p.lastUpdate) > time.Second {
+		p.waitFrom = now // not shown, paused or seeking: nothing was due
+	}
+	p.lastUpdate = now
+	if p.engine != nil {
+		p.live.Sync()
+		if vp := p.live.Player(); vp != nil && vp != p.engine {
+			p.engine, p.hasPos = vp, false
+		}
+		pos := p.engine.Position()
+		if p.hasPos && pos != p.lastPos || !p.engine.Ready() && !p.hasPos {
+			p.waitFrom = now
+		}
+		p.lastPos, p.hasPos = pos, true
+		if p.vod && !p.engine.Playing() && p.engine.Ready() && !p.paused && p.Duration() > 0 && p.Duration()-pos < time.Second {
+			p.ended = true
+		}
+	} else {
+		f, err := p.live.Frame()
+		if err == io.EOF && p.vod {
+			p.ended = true
+			return
+		}
+		if err != nil {
+			p.err = err
+			return
+		}
+		if f.Image != nil {
+			p.bitmap.Update(f.Image)
+			p.waitFrom = now
+		}
+	}
+	limit := stallAfter
+	if p.vod {
+		limit = vodStallAfter
+	}
+	if !p.paused && now.Sub(p.waitFrom) > limit {
+		p.err = errStalled
+	}
+}
+
+// view shows the picture, fitted into what it is given.
+func (p *streamPlayer) view(c *ui.Context) ui.Element {
+	p.update(c.Now())
+	if p.engine != nil {
+		if !p.paused {
+			c.After(500 * time.Millisecond) // Media Foundation can stop waking the window on a stall.
+		}
+		return ui.Video(c, p.engine).Fill().Fit(ui.Contain)
+	}
+	if !p.paused {
+		c.AnimationFrame()
+	}
+	if p.bitmap == nil {
+		return ui.Box(c).Fill()
+	}
+	return ui.Image(c, p.bitmap).Fill().Fit(ui.Contain)
+}

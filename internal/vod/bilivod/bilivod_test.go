@@ -1,0 +1,269 @@
+package bilivod
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"myvideo/internal/bili"
+	"myvideo/internal/vod"
+)
+
+// fake stands in for *bili.Client: the embedded interface panics on any
+// method a test did not expect.
+type fake struct {
+	client
+	loggedIn   bool
+	detail     bili.VideoDetail
+	details    int
+	playback   bili.Playback
+	info       bili.PlayerInfo
+	segIndex   int
+	sortMode   int
+	commentAID int64
+	poll       bili.QRStatus
+	season     bili.PGCSeason
+	pgcEP      int64
+	pgcCID     int64
+	liked      string
+	coins      int
+	favAdd     []int64
+}
+
+func (f *fake) PGCSeasonDetail(context.Context, int64, int64) (bili.PGCSeason, error) {
+	return f.season, nil
+}
+func (f *fake) PGCPlayURL(_ context.Context, epID, cid int64, qn int) (bili.Playback, error) {
+	f.pgcEP, f.pgcCID = epID, cid
+	return bili.Playback{DurlURL: "ep.mp4", Quality: 80}, nil
+}
+func (f *fake) LikeVideo(_ context.Context, bvid string, like bool) error {
+	f.liked = bvid
+	return nil
+}
+func (f *fake) CoinVideo(_ context.Context, bvid string, n int, also bool) error {
+	f.coins = n
+	return nil
+}
+func (f *fake) FavoriteVideo(_ context.Context, aid int64, add, del []int64) error {
+	f.commentAID, f.favAdd = aid, add
+	return nil
+}
+
+func (f *fake) LoggedIn() bool { return f.loggedIn }
+func (f *fake) VideoDetail(_ context.Context, bvid string) (bili.VideoDetail, error) {
+	f.details++
+	return f.detail, nil
+}
+func (f *fake) PlayURL(context.Context, string, int64, int) (bili.Playback, error) {
+	return f.playback, nil
+}
+func (f *fake) PlayerInfo(context.Context, string, int64) (bili.PlayerInfo, error) {
+	return f.info, nil
+}
+func (f *fake) MediaClient() *http.Client { return nil }
+func (f *fake) DanmakuSegment(_ context.Context, cid int64, index int) ([]bili.Danmaku, error) {
+	f.segIndex = index
+	return []bili.Danmaku{{At: time.Second, Text: "hi", Color: 0xffffff, Mode: 1}}, nil
+}
+func (f *fake) Comments(_ context.Context, aid int64, offset string, sortMode int) (bili.CommentPage, error) {
+	f.commentAID, f.sortMode = aid, sortMode
+	return bili.CommentPage{
+		Items:      []bili.Comment{{RPID: 7, MID: 9, Author: "a", Content: "c", PreviewReplies: []bili.Comment{{RPID: 8}}}},
+		NextOffset: "next", HasMore: true, Total: 1,
+	}, nil
+}
+func (f *fake) QRPoll(context.Context, string) (bili.QRPollResult, error) {
+	return bili.QRPollResult{Status: f.poll}, nil
+}
+
+func TestStreamOrdersCandidates(t *testing.T) {
+	dash := func(url string, id int) *bili.DASHStream {
+		return &bili.DASHStream{Video: bili.DASHMedia{ID: id, URLs: []string{url}}, Audio: &bili.DASHMedia{URLs: []string{url + ".a"}}}
+	}
+	f := &fake{loggedIn: true, info: bili.PlayerInfo{LastPlayTime: 42 * time.Second}, playback: bili.Playback{
+		Quality: 80, AcceptQualities: []bili.QualityOption{{QN: 80, Label: "1080P"}, {QN: 112, Label: "1080P+", NeedVIP: true}},
+		DASH: dash("hevc", 80), FallbackDASH: []*bili.DASHStream{dash("avc", 80), {}},
+		DurlURL: "mp4", DurlBackupURLs: []string{"mp4b"}, Duration: time.Minute,
+	}}
+	s, err := newProvider(f).Stream(context.Background(), "BV1", "100", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var urls []string
+	for _, c := range s.Candidates {
+		urls = append(urls, c.URL)
+	}
+	want := []string{"hevc", "avc", "mp4", "mp4b"}
+	if len(urls) != len(want) {
+		t.Fatalf("candidates %v, want %v", urls, want)
+	}
+	for i := range want {
+		if urls[i] != want[i] {
+			t.Fatalf("candidates %v, want %v", urls, want)
+		}
+	}
+	if s.Candidates[0].Options.DASH == nil || s.Candidates[0].Options.DASH.Audio == nil || s.Candidates[0].Options.DASH.Duration != time.Minute {
+		t.Errorf("DASH source not carried: %+v", s.Candidates[0].Options.DASH)
+	}
+	if s.Candidates[2].Options.DASH != nil {
+		t.Error("single-file fallback should not be DASH")
+	}
+	if s.Quality.Name != "1080P" && s.Quality.Name != bili.QualityLabel(80) {
+		t.Errorf("quality name %q", s.Quality.Name)
+	}
+	if len(s.Qualities) != 2 || !s.Qualities[1].NeedsVIP {
+		t.Errorf("qualities %+v", s.Qualities)
+	}
+	if s.Resume != 42*time.Second {
+		t.Errorf("resume %v", s.Resume)
+	}
+}
+
+func TestDanmakuSegmentCountsFromOneUpstream(t *testing.T) {
+	f := &fake{}
+	ds, err := newProvider(f).DanmakuSegment(context.Background(), "100", 0)
+	if err != nil || len(ds) != 1 || ds[0].Text != "hi" {
+		t.Fatalf("got %v %v", ds, err)
+	}
+	if f.segIndex != 1 {
+		t.Errorf("asked for segment %d, want 1", f.segIndex)
+	}
+}
+
+func TestCommentsResolveAidOnce(t *testing.T) {
+	f := &fake{detail: bili.VideoDetail{Video: bili.Video{AID: 55, BVID: "BV1"}}}
+	p := newProvider(f)
+	for range 2 {
+		cp, err := p.Comments(context.Background(), vod.Target{VideoID: "BV1"}, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cp.Next != "next" || len(cp.Comments) != 1 || cp.Comments[0].ID != "7" || len(cp.Comments[0].Replies) != 1 {
+			t.Fatalf("page %+v", cp)
+		}
+	}
+	if f.commentAID != 55 || f.sortMode != 2 {
+		t.Errorf("aid %d sort %d", f.commentAID, f.sortMode)
+	}
+	if f.details != 1 {
+		t.Errorf("read detail %d times, want once", f.details)
+	}
+}
+
+func TestLoginOnlyFeeds(t *testing.T) {
+	p := newProvider(&fake{})
+	for _, id := range []string{feedDynamic, feedWatchLater} {
+		if _, err := p.Feed(context.Background(), id, ""); !errors.Is(err, vod.ErrLoginRequired) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+}
+
+func TestPollQR(t *testing.T) {
+	cases := map[bili.QRStatus]vod.QRState{bili.QRWaiting: vod.QRWaiting, bili.QRScanned: vod.QRScanned, bili.QRExpired: vod.QRExpired, bili.QRSuccess: vod.QRConfirmed}
+	for in, want := range cases {
+		got, err := newProvider(&fake{poll: in}).PollQR(context.Background(), "k")
+		if err != nil || got != want {
+			t.Errorf("%v: got %v %v, want %v", in, got, err, want)
+		}
+	}
+}
+
+func TestDetailParts(t *testing.T) {
+	f := &fake{detail: bili.VideoDetail{Video: bili.Video{AID: 1, BVID: "BV1", CID: 3, Title: "t"}, Pages: []bili.Page{{CID: 3, Index: 1}, {CID: 4, Index: 2, Part: "二"}}}}
+	d, err := newProvider(f).Detail(context.Background(), "BV1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Parts) != 2 || d.Parts[0].ID != "3" || d.Parts[0].Title != "P1" || d.Parts[1].Title != "二" {
+		t.Errorf("parts %+v", d.Parts)
+	}
+}
+
+// TestRealClientFits fails to compile, not to run, when bili changes a
+// method the adapter uses.
+var _ client = (*bili.Client)(nil)
+
+func season() bili.PGCSeason {
+	return bili.PGCSeason{SeasonID: 33, Title: "番", Episodes: []bili.PGCEpisode{
+		{EPID: 101, AID: 1001, CID: 2001, BVID: "BVep1", Title: "1"},
+		{EPID: 102, AID: 1002, CID: 2002, BVID: "BVep2", Title: "2", LongTitle: "第二话"},
+	}}
+}
+
+func TestSeasonPlaysEpisodes(t *testing.T) {
+	f := &fake{season: season()}
+	p := newProvider(f)
+	d, err := p.Detail(context.Background(), "ss33")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Parts) != 2 || d.Parts[1].ID != "ep102:2002" || d.Parts[0].Title != "1" || d.Parts[1].Title != "第二话" {
+		t.Fatalf("parts %+v", d.Parts)
+	}
+	s, err := p.Stream(context.Background(), "ss33", d.Parts[1].ID, 0)
+	if err != nil || len(s.Candidates) != 1 {
+		t.Fatalf("stream %+v %v", s, err)
+	}
+	if f.pgcEP != 102 || f.pgcCID != 2002 {
+		t.Errorf("played ep %d cid %d", f.pgcEP, f.pgcCID)
+	}
+}
+
+func TestInteractionsTargetTheEpisode(t *testing.T) {
+	f := &fake{loggedIn: true, season: season()}
+	p := newProvider(f)
+	target := vod.Target{VideoID: "ss33", PartID: "ep102:2002"}
+	if err := p.Like(context.Background(), target, true); err != nil || f.liked != "BVep2" {
+		t.Errorf("liked %q %v", f.liked, err)
+	}
+	if err := p.SetFolders(context.Background(), target, []string{"7"}, nil); err != nil || f.commentAID != 1002 || len(f.favAdd) != 1 || f.favAdd[0] != 7 {
+		t.Errorf("favorited aid %d add %v %v", f.commentAID, f.favAdd, err)
+	}
+	if err := p.Coin(context.Background(), target, 3); err == nil {
+		t.Error("3 coins should be refused")
+	}
+}
+
+func TestInteractionsNeedLogin(t *testing.T) {
+	p := newProvider(&fake{})
+	if err := p.Like(context.Background(), vod.Target{VideoID: "BV1"}, true); !errors.Is(err, vod.ErrLoginRequired) {
+		t.Errorf("like signed out: %v", err)
+	}
+}
+
+func TestPartIDs(t *testing.T) {
+	for in, want := range map[string][2]int64{"25954616": {0, 25954616}, "ep67890:25954616": {67890, 25954616}} {
+		ep, cid, err := part(in)
+		if err != nil || ep != want[0] || cid != want[1] {
+			t.Errorf("%q: %d %d %v", in, ep, cid, err)
+		}
+	}
+	for _, bad := range []string{"", "ep1", "epx:2", "0", "abc"} {
+		if _, _, err := part(bad); err == nil {
+			t.Errorf("%q should not parse", bad)
+		}
+	}
+}
+
+func TestResolve(t *testing.T) {
+	p := newProvider(&fake{})
+	for in, want := range map[string]string{
+		"BV1aVkxzmEEW": "BV1aVkxzmEEW",
+		"https://www.bilibili.com/video/BV1aVkxzmEEW/?spm_id_from=x": "BV1aVkxzmEEW",
+		"ss47836": "ss47836",
+		"https://www.bilibili.com/bangumi/play/ss47836": "ss47836",
+	} {
+		if got, ok := p.Resolve(in); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"英雄联盟", "class", "BV1short"} {
+		if got, ok := p.Resolve(in); ok {
+			t.Errorf("%q resolved to %q", in, got)
+		}
+	}
+}

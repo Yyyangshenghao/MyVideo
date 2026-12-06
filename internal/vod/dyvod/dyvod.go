@@ -1,0 +1,399 @@
+// Package dyvod adapts package dy, copied from MyDouyin, to vod. It is the
+// only package that imports dy: when dy is copied again from MyDouyin, what
+// no longer compiles is here.
+//
+// Douyin is read signed out for now: its sign-in and its writes go through
+// a WebKit page of Douyin's own (MyDouyin's web.go), which MyVideo does not
+// have yet. Without it Douyin refuses search, an author's posts and a video
+// read by ID.
+package dyvod
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"myvideo/internal/dy"
+	"myvideo/internal/media"
+	"myvideo/internal/vod"
+)
+
+// client is what the adapter uses of *dy.Client, so that tests can stand
+// in for it.
+type client interface {
+	Feed() ([]dy.Video, error)
+	Picks(tab int) dy.Pager[dy.Video]
+	Search(keyword string) dy.Pager[dy.Video]
+	Related(videoID string) dy.Pager[dy.Video]
+	MixVideos(mixID string) dy.Pager[dy.Video]
+	Video(id string) (dy.Video, error)
+	Comments(videoID string) dy.Pager[dy.Comment]
+	Replies(videoID, commentID string) dy.Pager[dy.Comment]
+	Danmaku(videoID string, length, from, to time.Duration) ([]dy.Danmaku, error)
+	Profile(secUID string) (dy.User, error)
+	Posts(secUID string) dy.Pager[dy.Video]
+}
+
+var _ client = (*dy.Client)(nil)
+
+// Provider is 抖音's videos.
+type Provider struct {
+	c client
+
+	mu     sync.Mutex
+	videos map[string]dy.Video // every video a list brought, by ID: Douyin will not read one by ID signed out
+	order  []string            // videos' IDs, oldest first, to forget the oldest
+	pagers map[string]any      // cursor → the dy.Pager that reads the next page
+	nextID int
+}
+
+var (
+	_ vod.Provider = (*Provider)(nil)
+	_ vod.Swiper   = (*Provider)(nil)
+)
+
+// New is a Provider keeping its device under dir.
+func New(dir string) (*Provider, error) {
+	tr := &http.Transport{}
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr = dt.Clone()
+	}
+	tr.Proxy = nil // like the other sites: Douyin is reached directly
+	c, err := dy.NewAt(dir, tr)
+	if err != nil {
+		return nil, err
+	}
+	return newProvider(c), nil
+}
+
+func newProvider(c client) *Provider {
+	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}}
+}
+
+func (*Provider) ID() string   { return "douyin" }
+func (*Provider) Name() string { return "抖音" }
+func (*Provider) Swipe()       {}
+
+const (
+	feedRecommend = "recommend"
+	feedPicks     = "picks:" // + the 精选 tab's ID
+	keepVideos    = 3000
+	keepPagers    = 64
+	danmakuWindow = 32 * time.Second // what Douyin's page asks at a time
+)
+
+// picksTabs are the 精选 tabs the browser lists, of dy.Tabs.
+var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
+
+func (*Provider) Feeds() []vod.Feed {
+	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐"}}
+	for _, name := range picksTabs {
+		for _, t := range dy.Tabs {
+			if t.Name != name {
+				continue
+			}
+			if name == "全部" {
+				name = "精选"
+			}
+			feeds = append(feeds, vod.Feed{ID: feedPicks + strconv.Itoa(t.ID), Name: name})
+		}
+	}
+	return feeds
+}
+
+func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, error) {
+	if feedID == feedRecommend {
+		// The recommend feed has no cursor: each call is the next page.
+		vs, err := p.c.Feed()
+		if err != nil {
+			return vod.Page{}, wrap(err)
+		}
+		out := p.keep(vs)
+		next := ""
+		if len(vs) > 0 {
+			next = "more"
+		}
+		return vod.Page{Videos: out, Next: next}, nil
+	}
+	if tab, ok := strings.CutPrefix(feedID, feedPicks); ok {
+		id, err := strconv.Atoi(tab)
+		if err != nil {
+			return vod.Page{}, fmt.Errorf("dyvod: bad feed %q", feedID)
+		}
+		return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Picks(id) })
+	}
+	return vod.Page{}, fmt.Errorf("dyvod: no feed %q", feedID)
+}
+
+func (p *Provider) Search(ctx context.Context, keyword, cursor string) (vod.Page, error) {
+	return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Search(keyword) })
+}
+
+func (p *Provider) Related(ctx context.Context, videoID string) ([]vod.Video, error) {
+	vs, err := p.c.Related(videoID)()
+	return p.keep(vs), wrap(err)
+}
+
+func (p *Provider) AuthorVideos(ctx context.Context, authorID, cursor string) (vod.Page, error) {
+	pg, err := p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Posts(authorID) })
+	if err != nil && !errors.Is(err, vod.ErrLoginRequired) {
+		err = fmt.Errorf("抖音未登录时常常不给作者的作品列表：%w", err)
+	}
+	return pg, err
+}
+
+// videoPage reads the next page of the Pager cursor names, or of a new one
+// start makes when cursor is "".
+func (p *Provider) videoPage(cursor string, start func() dy.Pager[dy.Video]) (vod.Page, error) {
+	vs, next, err := nextPage(p, cursor, start)
+	if err != nil {
+		return vod.Page{}, wrap(err)
+	}
+	return vod.Page{Videos: p.keep(vs), Next: next}, nil
+}
+
+// nextPage reads a page of the Pager cursor names, or of start's when
+// cursor is "", and names the Pager by a new cursor for the page after.
+func nextPage[T any](p *Provider, cursor string, start func() dy.Pager[T]) ([]T, string, error) {
+	var pg dy.Pager[T]
+	if cursor == "" {
+		pg = start()
+	} else {
+		p.mu.Lock()
+		x, ok := p.pagers[cursor]
+		delete(p.pagers, cursor)
+		p.mu.Unlock()
+		if pg, ok = x.(dy.Pager[T]); !ok {
+			return nil, "", errors.New("列表已过期，请刷新")
+		}
+	}
+	items, err := pg()
+	if err != nil || len(items) == 0 {
+		return items, "", err // an empty page is the end
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.nextID++
+	next := "p" + strconv.Itoa(p.nextID)
+	p.pagers[next] = pg
+	if old := "p" + strconv.Itoa(p.nextID-keepPagers); p.pagers[old] != nil {
+		delete(p.pagers, old) // a list nobody read on
+	}
+	return items, next, nil
+}
+
+// keep remembers the videos that play and lists them as vod sees them;
+// live rooms, 图文 posts and ads are left out.
+func (p *Provider) keep(vs []dy.Video) []vod.Video {
+	out := make([]vod.Video, 0, len(vs))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, v := range vs {
+		if v.ID == "" || v.Live != nil || v.IsAlbum() || v.Ad || v.PlayURL == "" {
+			continue
+		}
+		if _, ok := p.videos[v.ID]; !ok {
+			p.order = append(p.order, v.ID)
+		}
+		p.videos[v.ID] = v
+		out = append(out, video(v))
+	}
+	for len(p.order) > keepVideos {
+		delete(p.videos, p.order[0])
+		p.order = p.order[1:]
+	}
+	return out
+}
+
+// get is the video with id: as a list brought it, or read by its ID.
+func (p *Provider) get(id string) (dy.Video, error) {
+	p.mu.Lock()
+	v, ok := p.videos[id]
+	p.mu.Unlock()
+	if ok {
+		return v, nil
+	}
+	v, err := p.c.Video(id)
+	if err != nil {
+		return v, wrap(err)
+	}
+	p.keep([]dy.Video{v})
+	return v, nil
+}
+
+func video(v dy.Video) vod.Video {
+	return vod.Video{
+		ID:        v.ID,
+		Title:     title(v.Desc),
+		Cover:     v.Cover,
+		Duration:  v.Duration,
+		Published: v.Created,
+		Author:    vod.Author{ID: v.AuthorID, Name: v.Author, Avatar: v.Avatar},
+		Reason:    likes(v.Likes),
+	}
+}
+
+// title is a description's first line, or 无标题.
+func title(desc string) string {
+	s, _, _ := strings.Cut(strings.TrimSpace(desc), "\n")
+	if s = strings.TrimSpace(s); s == "" {
+		return "无标题"
+	}
+	return s
+}
+
+func likes(n int) string {
+	if n >= 10000 {
+		return fmt.Sprintf("%.1f万赞", float64(n)/10000)
+	}
+	return strconv.Itoa(n) + "赞"
+}
+
+// wrap tells a refusal for want of login as vod.ErrLoginRequired.
+func wrap(err error) error {
+	if errors.Is(err, dy.ErrNeedLogin) {
+		return vod.ErrLoginRequired
+	}
+	return err
+}
+
+// A video has one part, named by the video's ID.
+func (p *Provider) Detail(ctx context.Context, videoID string) (*vod.Detail, error) {
+	v, err := p.get(videoID)
+	if err != nil {
+		return nil, err
+	}
+	d := &vod.Detail{
+		Video: video(v),
+		Desc:  strings.TrimSpace(v.Desc),
+		Stats: vod.Stats{Comments: int64(v.Comments), Likes: int64(v.Likes), Favorites: int64(v.Collects), Shares: int64(v.Shares)},
+		Parts: []vod.Part{{ID: v.ID, Title: title(v.Desc), Duration: v.Duration}},
+	}
+	if v.Mix.ID != "" {
+		d.Series = v.Mix.Name
+		if vs, err := p.c.MixVideos(v.Mix.ID)(); err == nil { // the series is extra: without it the video still plays
+			d.SeriesItems = p.keep(vs)
+		}
+	}
+	return d, nil
+}
+
+// headers are what Douyin's video CDN wants.
+var headers = map[string]string{
+	"Referer":    "https://www.douyin.com/",
+	"User-Agent": "Mozilla/5.0",
+}
+
+// Quality 0 is Douyin's own pick (智能); the others count its definitions
+// from 1, finest first.
+func (p *Provider) Stream(ctx context.Context, videoID, partID string, quality int) (vod.Stream, error) {
+	v, err := p.get(videoID)
+	if err != nil {
+		return vod.Stream{}, err
+	}
+	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: true}
+	s := vod.Stream{Duration: v.Duration, Quality: vod.Quality{Name: "智能"}}
+	s.Qualities = append(s.Qualities, s.Quality)
+	for i, q := range v.Qualities {
+		vq := vod.Quality{ID: i + 1, Name: q.Name}
+		s.Qualities = append(s.Qualities, vq)
+		if vq.ID == quality && q.URL != "" {
+			s.Quality = vq
+			s.Candidates = append(s.Candidates, vod.Candidate{URL: q.URL, Options: opts})
+		}
+	}
+	if v.PlayURL != "" && (len(s.Candidates) == 0 || s.Candidates[0].URL != v.PlayURL) {
+		s.Candidates = append(s.Candidates, vod.Candidate{URL: v.PlayURL, Options: opts}) // 智能, or what to fall back to
+	}
+	if len(s.Candidates) == 0 {
+		return s, errors.New("这个视频没有可播放的地址")
+	}
+	return s, nil
+}
+
+// ReportProgress does nothing: Douyin keeps no place in a video.
+func (*Provider) ReportProgress(context.Context, string, string, time.Duration) error { return nil }
+
+func (*Provider) DanmakuSegmentLength() time.Duration { return danmakuWindow }
+
+func (p *Provider) DanmakuSegment(ctx context.Context, partID string, index int) ([]vod.Danmaku, error) {
+	v, err := p.get(partID)
+	if err != nil {
+		return nil, err
+	}
+	from := time.Duration(index) * danmakuWindow
+	if v.Duration > 0 && from >= v.Duration {
+		return nil, nil
+	}
+	ds, err := p.c.Danmaku(v.ID, v.Duration, from, from+danmakuWindow)
+	out := make([]vod.Danmaku, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, vod.Danmaku{At: d.At, Text: d.Text, Color: 0xFFFFFF, Mode: 1})
+	}
+	return out, wrap(err)
+}
+
+// Comments come hottest first only: Douyin's web list has no other order.
+func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, newest bool) (vod.CommentPage, error) {
+	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Comments(t.VideoID) })
+	if err != nil {
+		return vod.CommentPage{}, wrap(err)
+	}
+	cp := vod.CommentPage{Comments: comments(cs), Next: next}
+	p.mu.Lock()
+	if v, ok := p.videos[t.VideoID]; ok {
+		cp.Total = int64(v.Comments)
+	}
+	p.mu.Unlock()
+	return cp, nil
+}
+
+func (p *Provider) Replies(ctx context.Context, t vod.Target, commentID, cursor string) (vod.CommentPage, error) {
+	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Replies(t.VideoID, commentID) })
+	if err != nil {
+		return vod.CommentPage{}, wrap(err)
+	}
+	return vod.CommentPage{Comments: comments(cs), Next: next}, nil
+}
+
+func comments(cs []dy.Comment) []vod.Comment {
+	out := make([]vod.Comment, 0, len(cs))
+	for _, c := range cs {
+		vc := vod.Comment{
+			ID:         c.ID,
+			Author:     vod.Author{ID: c.AuthorID, Name: c.Author, Avatar: c.Avatar},
+			Content:    c.Text,
+			Likes:      int64(c.Likes),
+			ReplyCount: int64(c.Replies),
+			Created:    c.Time,
+			Location:   c.Place,
+			ReplyTo:    c.ReplyTo,
+		}
+		for _, pic := range c.Pics {
+			vc.Pictures = append(vc.Pictures, pic.Thumb)
+		}
+		out = append(out, vc)
+	}
+	return out
+}
+
+func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, error) {
+	u, err := p.c.Profile(authorID)
+	if err != nil {
+		return vod.Profile{}, wrap(err)
+	}
+	return vod.Profile{
+		Author:    vod.Author{ID: u.ID, Name: u.Name, Avatar: u.Avatar},
+		Sign:      u.Signature,
+		Fans:      int64(u.Followers),
+		Following: int64(u.Following),
+		Likes:     int64(u.Liked),
+		Videos:    int64(u.Works),
+		Followed:  u.FollowStatus != 0,
+	}, nil
+}

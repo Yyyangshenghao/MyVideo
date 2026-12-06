@@ -1,0 +1,264 @@
+// Package vod is what MyVideo knows of an on-demand video platform: its
+// feeds, search, a video and its parts, streams, danmaku, comments and
+// uploaders, and signing in.
+//
+// The UI depends on this package only. Each platform plugs in through an
+// adapter (as package bilivod) that translates a client copied from
+// MyDouyin into these types, so that updating the copied client touches its
+// adapter and nothing else.
+package vod
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"myvideo/internal/media"
+)
+
+// Video is a video as a list shows it.
+type Video struct {
+	ID        string // the platform's stable key, as a BV id
+	Title     string
+	Cover     string
+	Duration  time.Duration
+	Published time.Time
+	PubText   string // the platform's own wording, when Published is zero
+	Author    Author
+	Views     int64
+	Danmaku   int64
+	Reason    string // why a feed recommends it, as 百万播放
+}
+
+// Author is an uploader.
+type Author struct {
+	ID     string
+	Name   string
+	Avatar string
+}
+
+// Part is one part of a multi-part video, or the only one.
+type Part struct {
+	ID       string
+	Title    string
+	Duration time.Duration
+}
+
+// Stats are a video's counts.
+type Stats struct {
+	Views, Danmaku, Comments, Likes, Coins, Favorites, Shares int64
+}
+
+// Detail is a video as its player needs it.
+type Detail struct {
+	Video
+	Desc  string
+	Stats Stats
+	Parts []Part
+	Tags  []string
+	// Series is the other videos of the collection it belongs to, if any.
+	Series      string
+	SeriesItems []Video
+}
+
+// Feed is one of a platform's lists, as 推荐 or 热门.
+type Feed struct {
+	ID         string
+	Name       string
+	NeedsLogin bool
+}
+
+// Page is one page of a list. Next is the cursor of the next page, ""
+// when there is none.
+type Page struct {
+	Videos []Video
+	Next   string
+}
+
+// Quality is one of a stream's qualities.
+type Quality struct {
+	ID         int
+	Name       string
+	NeedsLogin bool
+	NeedsVIP   bool
+}
+
+// Candidate is one way to play a stream; the player tries them in order.
+type Candidate struct {
+	URL     string
+	Options media.StreamOptions
+}
+
+// Stream is a part at one quality.
+type Stream struct {
+	Quality    Quality   // the quality it plays at
+	Qualities  []Quality // all the platform offers for the part
+	Candidates []Candidate
+	Duration   time.Duration
+	// Resume is where the signed-in account last left the part, or 0.
+	Resume time.Duration
+}
+
+// Danmaku is one comment flying over the picture.
+type Danmaku struct {
+	At    time.Duration
+	Text  string
+	Color uint32 // 0xRRGGBB
+	Mode  int    // 1 scrolls, 4 bottom, 5 top
+}
+
+// Comment is one comment, with a few of its replies.
+type Comment struct {
+	ID         string
+	Author     Author
+	Content    string
+	Pictures   []string
+	Likes      int64
+	ReplyCount int64
+	Created    time.Time
+	Location   string
+	Pinned     bool
+	ReplyTo    string
+	Replies    []Comment
+}
+
+// CommentPage is one page of comments.
+type CommentPage struct {
+	Comments []Comment
+	Next     string
+	Total    int64
+	// Limited says the platform shows a signed-out visitor only a few.
+	Limited bool
+}
+
+// Profile is an uploader's page.
+type Profile struct {
+	Author
+	Sign      string
+	Fans      int64
+	Following int64
+	Likes     int64
+	Videos    int64
+	Followed  bool
+}
+
+// Account is the signed-in user.
+type Account struct {
+	ID     string
+	Name   string
+	Avatar string
+	VIP    bool
+}
+
+// QR is a code to scan with the platform's phone app.
+type QR struct {
+	URL string // what the code encodes
+	Key string // what to poll with
+}
+
+// QRState is how far a QR login has come.
+type QRState int
+
+const (
+	QRWaiting QRState = iota
+	QRScanned
+	QRExpired
+	QRConfirmed
+)
+
+// ErrLoginRequired is returned for what only a signed-in user may do.
+var ErrLoginRequired = errors.New("vod: 需要登录")
+
+// Provider is one platform's on-demand videos.
+type Provider interface {
+	ID() string
+	Name() string
+
+	Feeds() []Feed
+	Feed(ctx context.Context, feedID, cursor string) (Page, error)
+	Search(ctx context.Context, keyword, cursor string) (Page, error)
+	Related(ctx context.Context, videoID string) ([]Video, error)
+
+	Detail(ctx context.Context, videoID string) (*Detail, error)
+	// Stream plays part of the video at quality, or the best the account
+	// may watch when quality is 0.
+	Stream(ctx context.Context, videoID, partID string, quality int) (Stream, error)
+	// ReportProgress tells the platform where the account left the part.
+	ReportProgress(ctx context.Context, videoID, partID string, at time.Duration) error
+
+	// DanmakuSegment is the index-th (from 0) DanmakuSegmentLength of
+	// the part's danmaku.
+	DanmakuSegment(ctx context.Context, partID string, index int) ([]Danmaku, error)
+	DanmakuSegmentLength() time.Duration
+
+	// Comments lists the comments on t, hottest first or newest first.
+	Comments(ctx context.Context, t Target, cursor string, newest bool) (CommentPage, error)
+	Replies(ctx context.Context, t Target, commentID, cursor string) (CommentPage, error)
+
+	Profile(ctx context.Context, authorID string) (Profile, error)
+	AuthorVideos(ctx context.Context, authorID, cursor string) (Page, error)
+}
+
+// Target is what an action is on: a video, and the part of it playing.
+// For a series whose episodes are parts (as a Bilibili season), the part
+// is the episode, which has comments and likes of its own.
+type Target struct {
+	VideoID string
+	PartID  string
+}
+
+// Relation is what the signed-in account did to a video.
+type Relation struct {
+	Liked     bool
+	Coins     int
+	Favorited bool
+	Following bool // the uploader
+}
+
+// Folder is one of the account's favorite folders.
+type Folder struct {
+	ID       string
+	Title    string
+	Count    int
+	Contains bool // the video is in it
+}
+
+// Interactor is a platform's actions on videos, which need a signed-in
+// account. A Provider that has them implements it too; the UI asks with a
+// type assertion and leaves out what is missing.
+type Interactor interface {
+	Relation(ctx context.Context, t Target) (Relation, error)
+	Like(ctx context.Context, t Target, like bool) error
+	// Coin gives n coins, and likes the video too.
+	Coin(ctx context.Context, t Target, n int) error
+	// Triple likes, gives coins to and favorites the video at once.
+	Triple(ctx context.Context, t Target) (Relation, error)
+	Folders(ctx context.Context, t Target) ([]Folder, error)
+	SetFolders(ctx context.Context, t Target, add, remove []string) error
+	Follow(ctx context.Context, authorID string, follow bool) error
+	// PostComment comments on t, or replies to a comment when rootID is set.
+	PostComment(ctx context.Context, t Target, rootID, parentID, text string) (Comment, error)
+	// SendDanmaku flies text at the part's at.
+	SendDanmaku(ctx context.Context, t Target, at time.Duration, text string) (Danmaku, error)
+}
+
+// LinkResolver reads a pasted link or ID, as a BV id or a share link, as a
+// video the Provider can open. The UI tries it before searching.
+type LinkResolver interface {
+	Resolve(input string) (videoID string, ok bool)
+}
+
+// Swiper is a platform of short videos watched one after another, as
+// Douyin's: the UI plays a list in one window that steps through it, rather
+// than a window for each video.
+type Swiper interface {
+	Swipe()
+}
+
+// Auth is a platform's sign-in by QR code. Its session lasts across runs.
+type Auth interface {
+	Account() (Account, bool)
+	LoginQR(ctx context.Context) (QR, error)
+	PollQR(ctx context.Context, key string) (QRState, error)
+	Logout(ctx context.Context) error
+}

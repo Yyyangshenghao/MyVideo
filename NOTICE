@@ -1,0 +1,16 @@
+MyVideo
+Copyright (C) 2026 MyVideo contributors
+Licensed under the GNU General Public License v3.0 (see LICENSE).
+
+This project includes or adapts code from:
+
+- MyDouyin (https://github.com/margbug01/MyDouyin), Apache License 2.0.
+  internal/media and internal/netproxy are copied from it, and the player
+  glue adapts its internal/app stream code.
+
+- Simple Live (https://github.com/xiaoyaocz/dart_simple_live), GPL-3.0.
+  The site implementations under internal/site port its simple_live_core
+  site parsing to Go.
+
+- MyGo (https://github.com/egoist/mygo), MIT License, used as the UI and
+  application framework.

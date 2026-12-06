@@ -1,0 +1,187 @@
+package dyvod
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"myvideo/internal/dy"
+	"myvideo/internal/vod"
+)
+
+// fake stands in for *dy.Client.
+type fake struct {
+	feed      []dy.Video
+	pages     [][]dy.Video // what each call of a Pager gives, then nothing
+	comments  [][]dy.Comment
+	danmaku   []dy.Danmaku
+	dmFrom    time.Duration
+	dmLength  time.Duration
+	byID      map[string]dy.Video
+	searchErr error
+}
+
+func pagerOf[T any](pages [][]T) dy.Pager[T] {
+	i := 0
+	return func() ([]T, error) {
+		if i >= len(pages) {
+			return nil, nil
+		}
+		i++
+		return pages[i-1], nil
+	}
+}
+
+func (f *fake) Feed() ([]dy.Video, error)                { return f.feed, nil }
+func (f *fake) Picks(int) dy.Pager[dy.Video]             { return pagerOf(f.pages) }
+func (f *fake) Related(string) dy.Pager[dy.Video]        { return pagerOf(f.pages) }
+func (f *fake) MixVideos(string) dy.Pager[dy.Video]      { return pagerOf(f.pages) }
+func (f *fake) Posts(string) dy.Pager[dy.Video]          { return pagerOf(f.pages) }
+func (f *fake) Comments(string) dy.Pager[dy.Comment]     { return pagerOf(f.comments) }
+func (f *fake) Replies(_, _ string) dy.Pager[dy.Comment] { return pagerOf(f.comments) }
+func (f *fake) Profile(id string) (dy.User, error) {
+	return dy.User{ID: id, Name: "作者", Followers: 12, Works: 3}, nil
+}
+
+func (f *fake) Search(string) dy.Pager[dy.Video] {
+	if f.searchErr != nil {
+		return func() ([]dy.Video, error) { return nil, f.searchErr }
+	}
+	return pagerOf(f.pages)
+}
+
+func (f *fake) Video(id string) (dy.Video, error) {
+	if v, ok := f.byID[id]; ok {
+		return v, nil
+	}
+	return dy.Video{}, errors.New("403")
+}
+
+func (f *fake) Danmaku(_ string, length, from, to time.Duration) ([]dy.Danmaku, error) {
+	f.dmLength, f.dmFrom = length, from
+	return f.danmaku, nil
+}
+
+func clip(id string) dy.Video {
+	return dy.Video{ID: id, Desc: "标题 " + id + "\n第二行 #话题", Author: "作者", AuthorID: "sec-" + id,
+		PlayURL: "https://v/" + id, Duration: 70 * time.Second, Likes: 23456, Comments: 9,
+		Qualities: []dy.Quality{{Name: "1080P", URL: "https://v/" + id + "/1080"}, {Name: "720P", URL: "https://v/" + id + "/720"}}}
+}
+
+func TestListsLeaveOutWhatDoesNotPlay(t *testing.T) {
+	live, album, ad := clip("live"), clip("album"), clip("ad")
+	live.Live = &dy.Live{}
+	album.Album = &dy.PhotoAlbum{Photos: []dy.Photo{{}}}
+	ad.Ad = true
+	p := newProvider(&fake{feed: []dy.Video{clip("1"), live, album, ad, clip("2")}})
+	pg, err := p.Feed(context.Background(), feedRecommend, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Videos) != 2 || pg.Next == "" {
+		t.Fatalf("page %+v", pg)
+	}
+	v := pg.Videos[0]
+	if v.Title != "标题 1" || v.Author.ID != "sec-1" || v.Reason != "2.3万赞" || v.Duration != 70*time.Second {
+		t.Errorf("video %+v", v)
+	}
+}
+
+func TestPagersByCursor(t *testing.T) {
+	p := newProvider(&fake{pages: [][]dy.Video{{clip("1")}, {clip("2")}}})
+	ctx := context.Background()
+	feed := p.Feeds()[1].ID // 精选
+	a, err := p.Feed(ctx, feed, "")
+	if err != nil || len(a.Videos) != 1 || a.Next == "" {
+		t.Fatalf("first %+v %v", a, err)
+	}
+	b, err := p.Feed(ctx, feed, a.Next)
+	if err != nil || len(b.Videos) != 1 || b.Videos[0].ID != "2" || b.Next == "" {
+		t.Fatalf("second %+v %v", b, err)
+	}
+	c, err := p.Feed(ctx, feed, b.Next)
+	if err != nil || len(c.Videos) != 0 || c.Next != "" {
+		t.Fatalf("end %+v %v", c, err)
+	}
+	if _, err := p.Feed(ctx, feed, a.Next); err == nil {
+		t.Error("a cursor read twice")
+	}
+}
+
+func TestDetailAndStreamFromTheList(t *testing.T) {
+	p := newProvider(&fake{feed: []dy.Video{clip("1")}})
+	ctx := context.Background()
+	if _, err := p.Feed(ctx, feedRecommend, ""); err != nil {
+		t.Fatal(err)
+	}
+	d, err := p.Detail(ctx, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Parts) != 1 || d.Parts[0].ID != "1" || d.Stats.Likes != 23456 || d.Desc != "标题 1\n第二行 #话题" {
+		t.Errorf("detail %+v", d)
+	}
+	s, err := p.Stream(ctx, "1", "1", 0)
+	if err != nil || s.Quality.Name != "智能" || len(s.Candidates) != 1 || s.Candidates[0].URL != "https://v/1" {
+		t.Fatalf("smart %+v %v", s, err)
+	}
+	if len(s.Qualities) != 3 || s.Qualities[2].Name != "720P" || s.Candidates[0].Options.Headers["Referer"] == "" {
+		t.Errorf("qualities %+v", s)
+	}
+	s, err = p.Stream(ctx, "1", "1", 2)
+	if err != nil || s.Quality.Name != "720P" || len(s.Candidates) != 2 || s.Candidates[0].URL != "https://v/1/720" || s.Candidates[1].URL != "https://v/1" {
+		t.Errorf("720P %+v %v", s, err)
+	}
+	if _, err := p.Detail(ctx, "unknown"); err == nil {
+		t.Error("a video no list brought")
+	}
+}
+
+func TestDanmakuWindows(t *testing.T) {
+	f := &fake{feed: []dy.Video{clip("1")}, danmaku: []dy.Danmaku{{At: 40 * time.Second, Text: "好"}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	ds, err := p.DanmakuSegment(ctx, "1", 1)
+	if err != nil || len(ds) != 1 || ds[0].Text != "好" || ds[0].Mode != 1 {
+		t.Fatalf("danmaku %+v %v", ds, err)
+	}
+	if f.dmFrom != danmakuWindow || f.dmLength != 70*time.Second {
+		t.Errorf("asked from %v of %v", f.dmFrom, f.dmLength)
+	}
+	if ds, _ := p.DanmakuSegment(ctx, "1", 3); ds != nil {
+		t.Errorf("past the end: %+v", ds)
+	}
+}
+
+func TestComments(t *testing.T) {
+	when := time.Unix(1700000000, 0)
+	f := &fake{feed: []dy.Video{clip("1")}, comments: [][]dy.Comment{{{ID: "c1", Author: "甲", AuthorID: "sec-a", Text: "好看",
+		Likes: 5, Replies: 2, Time: when, Place: "广东", Pics: []dy.CommentPic{{Thumb: "t", Origin: "o"}}}}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	cp, err := p.Comments(ctx, vod.Target{VideoID: "1", PartID: "1"}, "", false)
+	if err != nil || len(cp.Comments) != 1 || cp.Total != 9 || cp.Next == "" {
+		t.Fatalf("comments %+v %v", cp, err)
+	}
+	c := cp.Comments[0]
+	if c.Author.ID != "sec-a" || c.ReplyCount != 2 || c.Location != "广东" || len(c.Pictures) != 1 || c.Pictures[0] != "t" || !c.Created.Equal(when) {
+		t.Errorf("comment %+v", c)
+	}
+}
+
+func TestLoginRequired(t *testing.T) {
+	p := newProvider(&fake{searchErr: dy.ErrNeedLogin})
+	if _, err := p.Search(context.Background(), "猫", ""); !errors.Is(err, vod.ErrLoginRequired) {
+		t.Errorf("search: %v", err)
+	}
+}
+
+func TestFeedsAreKnownTabs(t *testing.T) {
+	fs := (&Provider{}).Feeds()
+	if len(fs) != 1+len(picksTabs) || fs[1].Name != "精选" {
+		t.Errorf("feeds %+v", fs)
+	}
+}
