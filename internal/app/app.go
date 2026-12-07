@@ -129,6 +129,13 @@ func Run() error {
 				st.page = webpage.New(a.win, dyvod.PageOptions())
 				dv.UsePage(st.page)
 				dv.Start(func() { a.win.Update(a.signedIn) })
+				// Its recommend feed takes a while a page: read the first
+				// before the page is opened.
+				for _, f := range dv.Feeds() {
+					if f.Swipe {
+						a.loadVideos(st.list(f))
+					}
+				}
 			}
 		}
 		for _, p := range a.platforms {

@@ -24,8 +24,13 @@ type videoList struct {
 	loading bool
 	err     error
 	gen     int
+	empty   int // pages in a row that brought nothing new
 	grid    ui.GridState
 }
+
+// maxEmptyPages is how many pages in a row may bring nothing new before a
+// list ends (MyDouyin's maxEmptySkipBatches).
+const maxEmptyPages = 3
 
 func newVideoList(fetch func(ctx context.Context, cursor string) (vod.Page, error)) *videoList {
 	return &videoList{fetch: fetch, seen: map[string]bool{}}
@@ -35,7 +40,7 @@ func (l *videoList) more() bool { return !l.started || l.next != "" }
 
 func (l *videoList) reset() {
 	l.gen++
-	l.videos, l.seen, l.next, l.started, l.loading, l.err = nil, map[string]bool{}, "", false, false, nil
+	l.videos, l.seen, l.next, l.started, l.loading, l.err, l.empty = nil, map[string]bool{}, "", false, false, nil, 0
 }
 
 // load reads l's next page.
@@ -66,8 +71,12 @@ func (a *App) loadVideos(l *videoList) {
 				added++
 			}
 			l.next = p.Next
-			if added == 0 {
-				l.next = "" // a page of only videos already shown would load forever
+			// A page of only videos already shown, or of ads, as a recommend
+			// feed often brings, is no end; three in a row would load forever.
+			if added > 0 {
+				l.empty = 0
+			} else if l.empty++; l.empty >= maxEmptyPages {
+				l.next = ""
 			}
 		})
 	}()

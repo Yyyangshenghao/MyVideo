@@ -90,8 +90,10 @@ func (vw *videoWindow) preloadNext() {
 	}()
 }
 
-// swipeAhead is how near its end a list reads its next page.
-const swipeAhead = 3
+// swipeAhead is how near its end a list reads its next page. Douyin's
+// recommend feed takes 2 s and more a page and brings 3 to 5 videos that
+// play: kept this far ahead, a quick swiper does not catch it up.
+const swipeAhead = 8
 
 // fixedList is a list of vs that reads no more.
 func fixedList(vs []vod.Video) *videoList {
@@ -391,6 +393,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 						return
 					}
 					ui.Spinner(c) // readAhead reads it: built off sight, the page must not
+					ui.Text(c, "正在加载更多推荐…").TextColor(colOnMediaMuted)
 				})
 			}
 		})
