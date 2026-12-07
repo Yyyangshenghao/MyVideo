@@ -320,19 +320,23 @@ func (vw *videoWindow) composer(c *ui.Context) {
 	})
 }
 
-// danmakuInput sends a danmaku at the picture's position.
-func (vw *videoWindow) danmakuInput(c *ui.Context) {
+// danmakuInput sends a danmaku at the picture's position. It reports
+// whether one is being typed.
+func (vw *videoWindow) danmakuInput(c *ui.Context) (typing bool) {
 	in, ok := capability[vod.DanmakuSender](vw)
 	if !ok || !vw.signedIn() || vw.player == nil {
-		return
+		return false
 	}
 	ix := &vw.ix
-	if !ui.TextInput(c.Key("dm-draft"), &ix.dmDraft).Placeholder("发个弹幕，回车发送").Width(180).Submitted() {
-		return
+	field := ui.TextInput(c.Key("dm-draft"), &ix.dmDraft).Placeholder("发个弹幕，回车发送").Width(180).
+		Radius(pillRadius).PaddingX(14).Background(ui.RGBA(255, 255, 255, 0.12)).BorderColor(ui.Transparent)
+	typing = field.Focused() || ix.dmDraft != ""
+	if !field.Submitted() {
+		return typing
 	}
 	text := strings.TrimSpace(ix.dmDraft)
 	if text == "" {
-		return
+		return typing
 	}
 	target, at := vw.target(), vw.player.Position()
 	var sent vod.Danmaku
@@ -349,6 +353,7 @@ func (vw *videoWindow) danmakuInput(c *ui.Context) {
 			vw.danmaku.add(sent)
 		}
 	})
+	return typing
 }
 
 // noticeView shows the last message for a few seconds.
@@ -364,7 +369,7 @@ func (vw *videoWindow) noticeView(c *ui.Context) {
 	}
 	c.After(left)
 	ui.Text(c.Key("notice"), ix.notice).TextColor(ui.RGB(255, 255, 255)).Padding(8, 14).Radius(8).
-		Background(ui.RGBA(0, 0, 0, 0.7)).Absolute().Top(16).ZIndex(20)
+		Background(colScrim).Absolute().Top(72).ZIndex(20)
 }
 
 // add shows a danmaku just sent, at once.

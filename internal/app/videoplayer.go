@@ -53,6 +53,8 @@ type videoWindow struct {
 	relLoaded bool
 	ix        interactState
 	swipe     *swipeQueue // the list the window steps through, for a Swiper; nil: one video
+	hud       hud
+	hudHeld   bool // the pointer is on the controls, or a danmaku is being typed
 }
 
 type commentList struct {
@@ -86,7 +88,7 @@ func (a *App) openVideo(st *vodState, l *videoList, v vod.Video) {
 func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipeQueue) *videoWindow {
 	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: 1, speed: "1.0x", sidebar: true, status: "正在读取视频…", swipe: swipe}
 	a.videos[key] = vw
-	vw.win = mygo.NewWindow(mygo.WindowOptions{
+	vw.win = mygo.NewWindow(framed(mygo.WindowOptions{
 		Title:           v.Title,
 		Width:           1240,
 		Height:          720,
@@ -94,7 +96,8 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 		MinHeight:       400,
 		BackgroundColor: "#000000",
 		Content:         ui.View(vw.view),
-	})
+	}, 48)) // the picture runs to the top: the title bar is the HUD's
+	watchFrame(vw.win)
 	vw.win.OnClosed(func() {
 		vw.report(true)
 		vw.stop()
@@ -262,75 +265,119 @@ func (vw *videoWindow) report(now bool) {
 func (vw *videoWindow) view(c *ui.Context) {
 	c.SetTheme(appTheme)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			vw.stage(c)
-			vw.controls(c)
-		})
+		vw.stage(c)
 		if vw.sidebar {
 			vw.side_(c)
 		}
 	})
+	c.OnShortcut(0, ui.KeySpace, vw.togglePlay)
+	c.OnShortcut(0, ui.KeyLeft, func() { vw.nudge(-5 * time.Second) })
+	c.OnShortcut(0, ui.KeyRight, func() { vw.nudge(5 * time.Second) })
+	if vw.swipe != nil {
+		c.OnShortcut(0, ui.KeyUp, func() { vw.step(-1) })
+		c.OnShortcut(0, ui.KeyDown, func() { vw.step(1) })
+	}
 }
 
-// stage is the picture with the danmaku over it, or what keeps it.
+// stage is the picture filling what the side panel leaves, with the title
+// and the controls over it while the pointer moves.
 func (vw *videoWindow) stage(c *ui.Context) {
-	ui.Box(c.Key("stage")).Grow(1).Center().Clip().Children(func() {
-		pl := vw.player
-		if pl == nil {
-			ui.Column(c).Center().Gap(12).Children(func() {
-				if vw.err != nil {
-					ui.Text(c, vw.err.Error()).TextColor(colOnMedia).FontWeight(700).MaxLines(3).TextAlign(ui.Center).MaxWidth(420)
-					if pill(ui.PrimaryButton(c.Key("vretry"), "重试")).Clicked() {
-						vw.detail = nil
-						vw.load(vw.part, 0, -1)
-					}
-					return
+	pl := vw.player
+	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).Center().Clip()
+	hold := pl == nil || pl.Paused() || pl.Ended() || vw.hudHeld
+	shown := vw.hud.show(c, stage, hold)
+	if !shown {
+		stage.Cursor(ui.CursorNone)
+	}
+	stage.Children(func() {
+		vw.picture(c)
+		// With the side panel open, the window's buttons are at its top.
+		var win *mygo.Window
+		if !vw.sidebar {
+			win = vw.win
+		}
+		hudTop(c, shown, win, func() {
+			title := vw.video.Title
+			if vw.detail != nil && vw.detail.Title != "" {
+				title = vw.detail.Title
+			}
+			hudTitle(c, title)
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				if vw.detail != nil && vw.detail.Author.Name != "" {
+					ui.Text(c, vw.detail.Author.Name).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
-				ui.Spinner(c)
-				ui.Text(c, vw.status).TextColor(colOnMediaMuted)
-			})
-			return
-		}
-		pl.view(c).OnClick(vw.togglePlay)
-		if err := pl.Err(); err != nil {
-			// This line failed: go on from the next at the same place.
-			log.Printf("%s candidate %d: %v", vw.key, vw.cand+1, err)
-			if vw.cand+1 < len(vw.stream.Candidates) {
-				vw.loadFrom(vw.part, 0, pl.Position(), vw.cand+1, true)
-			} else {
-				vw.stop()
-				vw.err = fmt.Errorf("播放中断：%v", err)
-			}
-			return
-		}
-		if pl.Ended() {
-			if vw.detail != nil && vw.part+1 < len(vw.detail.Parts) {
-				vw.load(vw.part+1, 0, 0)
-				return
-			}
-			if vw.swipe != nil && vw.step(1) {
-				return
-			}
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).Background(colScrim).Children(func() {
-				ui.Text(c, "播放结束").FontSize(17).FontWeight(700).TextColor(colOnMedia)
-				if pill(ui.PrimaryButton(c.Key("replay"), "重新播放")).Clicked() {
-					pl.Seek(0)
-					pl.Play()
+				if vw.detail != nil && len(vw.detail.Parts) > 1 {
+					p := vw.detail.Parts[vw.part]
+					ui.Text(c, fmt.Sprintf("P%d %s", vw.part+1, p.Title)).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
+				}
+				if q := vw.swipe; q != nil && len(q.list.videos) > 0 {
+					ui.Text(c, fmt.Sprintf("%d / %d", q.idx+1, len(q.list.videos))).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).Shrink(0)
 				}
 			})
-			return
-		}
-		if vw.danmaku != nil {
-			vw.danmaku.view(c, pl.Position(), !pl.Paused())
-		}
-		if pl.Seeking() {
-			ui.Spinner(c).Absolute()
-		}
+		})
+		bottom := fade(hudBottom(c), shown)
+		vw.hudHeld = bottom.Hovered()
+		bottom.Children(func() { vw.controls(c) })
 		vw.noticeView(c)
-		if !pl.Paused() {
-			vw.report(false)
-		}
 	})
+}
+
+// picture is the video with the danmaku over it, or what keeps it.
+func (vw *videoWindow) picture(c *ui.Context) {
+	pl := vw.player
+	if pl == nil {
+		ui.Column(c).Center().Gap(12).Children(func() {
+			if vw.err != nil {
+				ui.Text(c, vw.err.Error()).TextColor(colOnMedia).FontWeight(700).MaxLines(3).TextAlign(ui.Center).MaxWidth(420)
+				if pill(ui.PrimaryButton(c.Key("vretry"), "重试")).Clicked() {
+					vw.detail = nil
+					vw.load(vw.part, 0, -1)
+				}
+				return
+			}
+			ui.Spinner(c)
+			ui.Text(c, vw.status).TextColor(colOnMediaMuted)
+		})
+		return
+	}
+	pl.view(c).OnClick(vw.togglePlay)
+	if err := pl.Err(); err != nil {
+		// This line failed: go on from the next at the same place.
+		log.Printf("%s candidate %d: %v", vw.key, vw.cand+1, err)
+		if vw.cand+1 < len(vw.stream.Candidates) {
+			vw.loadFrom(vw.part, 0, pl.Position(), vw.cand+1, true)
+		} else {
+			vw.stop()
+			vw.err = fmt.Errorf("播放中断：%v", err)
+		}
+		return
+	}
+	if pl.Ended() {
+		if vw.detail != nil && vw.part+1 < len(vw.detail.Parts) {
+			vw.load(vw.part+1, 0, 0)
+			return
+		}
+		if vw.swipe != nil && vw.step(1) {
+			return
+		}
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).Background(colScrim).Children(func() {
+			ui.Text(c, "播放结束").FontSize(17).FontWeight(700).TextColor(colOnMedia)
+			if pill(ui.PrimaryButton(c.Key("replay"), "重新播放")).Clicked() {
+				pl.Seek(0)
+				pl.Play()
+			}
+		})
+		return
+	}
+	if vw.danmaku != nil {
+		vw.danmaku.view(c, pl.Position(), !pl.Paused())
+	}
+	if pl.Seeking() {
+		ui.Spinner(c).Absolute()
+	}
+	if !pl.Paused() {
+		vw.report(false)
+	}
 }
 
 func (vw *videoWindow) togglePlay() {
@@ -346,96 +393,87 @@ func (vw *videoWindow) togglePlay() {
 	}
 }
 
+// controls are the progress and the buttons over the bottom of the picture.
 func (vw *videoWindow) controls(c *ui.Context) {
 	pl := vw.player
-	ui.Column(c).Padding(6, 16, 12).Gap(6).Background(colSidebar).Children(func() {
-		var pos, dur time.Duration
-		if pl != nil {
-			pos, dur = pl.Position(), pl.Duration()
+	var pos, dur time.Duration
+	if pl != nil {
+		pos, dur = pl.Position(), pl.Duration()
+	}
+	if dur <= 0 {
+		dur = vw.stream.Duration
+	}
+	vw.seek = pos.Seconds()
+	sl := ui.Slider(c.Key("seek"), &vw.seek, 0, max(dur.Seconds(), 1)).Label("进度").Disabled(pl == nil)
+	if sl.Changed() && pl != nil {
+		pl.Seek(time.Duration(vw.seek * float64(time.Second)))
+	}
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		if playButton(c.Key("play"), pl != nil && !pl.Paused()).Disabled(pl == nil).MarginRight(6).Clicked() {
+			vw.togglePlay()
 		}
-		if dur <= 0 {
-			dur = vw.stream.Duration
-		}
-		vw.seek = pos.Seconds()
-		// The title has a line of its own: the buttons below leave it no room.
-		title := vw.video.Title
+		vw.swipeButtons(c)
 		if vw.detail != nil && len(vw.detail.Parts) > 1 {
-			title = fmt.Sprintf("P%d %s", vw.part+1, vw.detail.Parts[vw.part].Title)
+			if iconButton(c.Key("next-part"), iconNext, "下一P", nil).Disabled(vw.part+1 >= len(vw.detail.Parts)).Clicked() {
+				vw.load(vw.part+1, 0, 0)
+			}
 		}
-		ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).PaddingTop(2).SingleLine().Ellipsis("…")
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))).FontSize(12).TextColor(colOnMediaMuted).FontFeatures("tnum")
-			sl := ui.Slider(c.Key("seek"), &vw.seek, 0, max(dur.Seconds(), 1)).Grow(1).Label("进度").Disabled(pl == nil)
-			if sl.Changed() && pl != nil {
-				pl.Seek(time.Duration(vw.seek * float64(time.Second)))
+		ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))+" / "+clock(dur)).
+			FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).MarginLeft(8).Shrink(0)
+		ui.Spacer(c)
+		if vw.danmaku != nil {
+			on := vw.danmaku.on
+			if glyphButton(c.Key("dm"), "弹", "弹幕", &on).Clicked() {
+				vw.danmaku.on = !vw.danmaku.on
 			}
-			ui.Text(c, clock(dur)).FontSize(12).TextColor(colOnMediaMuted).FontFeatures("tnum")
-		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if playButton(c.Key("play"), pl != nil && !pl.Paused()).Disabled(pl == nil).Clicked() {
-				vw.togglePlay()
+			if vw.danmakuInput(c) {
+				vw.hudHeld = true // typing: keep the controls
 			}
-			vw.swipeButtons(c)
-			if vw.detail != nil && len(vw.detail.Parts) > 1 {
-				if pill(ui.Button(c.Key("next-part"), "下一P")).Disabled(vw.part+1 >= len(vw.detail.Parts)).Clicked() {
-					vw.load(vw.part+1, 0, 0)
-				}
+		}
+		if n := len(vw.stream.Qualities); n > 0 {
+			names := make([]string, 0, n)
+			for _, q := range vw.stream.Qualities {
+				names = append(names, q.Name)
 			}
-			ui.Spacer(c)
-			if vw.danmaku != nil {
-				ui.Toggle(c.Key("dm"), &vw.danmaku.on, "弹幕")
-				vw.danmakuInput(c)
-			}
-			if n := len(vw.stream.Qualities); n > 0 {
-				names := make([]string, 0, n)
+			if hudSelect(c.Key("vquality"), &vw.quality, names, "清晰度", 104).Changed() {
 				for _, q := range vw.stream.Qualities {
-					names = append(names, q.Name)
-				}
-				if ui.Select(c.Key("vquality"), &vw.quality, names).Label("清晰度").Width(110).Radius(pillRadius).Changed() {
-					for _, q := range vw.stream.Qualities {
-						if q.Name == vw.quality {
-							at := time.Duration(0)
-							if pl != nil {
-								at = pl.Position()
-							}
-							vw.load(vw.part, q.ID, at)
+					if q.Name == vw.quality {
+						at := time.Duration(0)
+						if pl != nil {
+							at = pl.Position()
 						}
+						vw.load(vw.part, q.ID, at)
 					}
 				}
 			}
-			if ui.Select(c.Key("speed"), &vw.speed, speeds).Label("倍速").Width(84).Radius(pillRadius).Changed() && pl != nil {
-				pl.SetSpeed(speedOf(vw.speed))
+		}
+		if hudSelect(c.Key("speed"), &vw.speed, speeds, "倍速", 76).Changed() && pl != nil {
+			pl.SetSpeed(speedOf(vw.speed))
+		}
+		volumeControl(c, &vw.muted, &vw.volume, func(m bool) {
+			if pl != nil {
+				pl.SetMuted(m)
 			}
-			ml := "静音"
-			if vw.muted {
-				ml = "取消静音"
-			}
-			if pill(ui.Button(c.Key("vmute"), ml)).Clicked() {
-				vw.muted = !vw.muted
-				if pl != nil {
-					pl.SetMuted(vw.muted)
-				}
-			}
-			if ui.Slider(c.Key("vvol"), &vw.volume, 0, 1).Width(80).Label("音量").Changed() && pl != nil {
-				pl.SetVolume(vw.volume)
-			}
-			ui.Toggle(c.Key("sidebar"), &vw.sidebar, "侧栏")
-			top := vw.win.IsAlwaysOnTop()
-			if ui.Toggle(c.Key("vtop"), &top, "置顶").Changed() {
-				vw.win.SetAlwaysOnTop(top)
+		}, func(v float64) {
+			if pl != nil {
+				pl.SetVolume(v)
 			}
 		})
+		if iconButton(c.Key("sidebar"), iconSidebar, "侧栏", &vw.sidebar).Clicked() {
+			vw.sidebar = !vw.sidebar
+		}
+		top := vw.win.IsAlwaysOnTop()
+		if iconButton(c.Key("vtop"), iconPin, "置顶", &top).Clicked() {
+			vw.win.SetAlwaysOnTop(!top)
+		}
+		if iconButton(c.Key("full"), iconFullScreen, "全屏", nil).Clicked() {
+			vw.win.ToggleFullScreen()
+		}
 	})
-	c.OnShortcut(0, ui.KeySpace, vw.togglePlay)
-	c.OnShortcut(0, ui.KeyLeft, func() { vw.nudge(-5 * time.Second) })
-	c.OnShortcut(0, ui.KeyRight, func() { vw.nudge(5 * time.Second) })
-	if vw.swipe != nil {
-		c.OnShortcut(0, ui.KeyUp, func() { vw.step(-1) })
-		c.OnShortcut(0, ui.KeyDown, func() { vw.step(1) })
-	}
 }
 
 func (vw *videoWindow) nudge(d time.Duration) {
+	vw.hud.poke(time.Now())
 	if pl := vw.player; pl != nil {
 		pl.Seek(max(0, pl.Position()+d))
 	}
@@ -445,7 +483,14 @@ func (vw *videoWindow) nudge(d time.Duration) {
 func (vw *videoWindow) side_(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c.Key("side")).Width(340).Background(t.Background).Children(func() {
-		ui.Row(c).Padding(10).Children(func() {
+		if ownControls && !vw.win.IsFullScreen() {
+			// The window's buttons take the title bar; the tabs go under it.
+			ui.Row(c).Height(44).Shrink(0).Padding(0, 8).AlignItems(ui.Center).DragWindow().Children(func() {
+				ui.Spacer(c)
+				windowControls(c, vw.win)
+			})
+		}
+		ui.Row(c).Height(48).Shrink(0).Padding(0, 12).AlignItems(ui.Center).DragWindow().Children(func() {
 			ui.Segmented(c.Key("side-tab"), &vw.side, "简介", "选集", "评论", "相关").FillEqually().Label("侧栏").Grow(1)
 		})
 		ui.Divider(c)

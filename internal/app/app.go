@@ -90,19 +90,17 @@ func Run() error {
 	}
 	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
-		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:                "MyVideo",
-			BackgroundColor:      "#121212",
-			Width:                1180,
-			Height:               780,
-			MinWidth:             720,
-			MinHeight:            480,
-			StateKey:             "browser",
-			TitleBarStyle:        mygo.TitleBarHidden,
-			TitleBarHeight:       52,
-			TrafficLightPosition: &mygo.Point{X: 18, Y: 18},
-			Content:              ui.View(a.view),
-		})
+		a.win = mygo.NewWindow(framed(mygo.WindowOptions{
+			Title:           "MyVideo",
+			BackgroundColor: "#121212",
+			Width:           1180,
+			Height:          780,
+			MinWidth:        720,
+			MinHeight:       480,
+			StateKey:        "browser",
+			Content:         ui.View(a.view),
+		}, 52))
+		watchFrame(a.win)
 		// Closing the browser quits, players included.
 		a.win.OnClosed(func() { mygo.App.Quit() })
 		if dv != nil {

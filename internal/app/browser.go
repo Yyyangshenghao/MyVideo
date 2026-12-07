@@ -108,7 +108,11 @@ func (a *App) view(c *ui.Context) {
 		a.sidebar(c, videos)
 		ui.Column(c).Grow(1).Shrink(1).Children(func() {
 			// The title bar is hidden: this row is where the window drags.
-			ui.Row(c).Height(52).Padding(0, 24).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
+			right := float32(24)
+			if ownControls {
+				right = 8 // the window's buttons sit at the corner
+			}
+			ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, 24).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
 				if !videos {
 					chips(c, "tab", &a.tab, "推荐", "分区", "搜索")
 				}
@@ -116,6 +120,7 @@ func (a *App) view(c *ui.Context) {
 				if videos {
 					a.accountButton(c, vs)
 				}
+				windowControls(c, a.win)
 			})
 			if videos {
 				a.vodView(c, vs)
@@ -138,8 +143,15 @@ func (a *App) view(c *ui.Context) {
 // sidebar lists the platforms, their live rooms and then their videos.
 func (a *App) sidebar(c *ui.Context, videos bool) {
 	ui.Column(c.Key("sidebar")).Width(200).Shrink(0).Background(colSidebar).Padding(0, 12, 16).Gap(2).Children(func() {
-		ui.Box(c).Height(52).Shrink(0).DragWindow() // under the window buttons
-		ui.Text(c, "MyVideo").FontSize(18).FontWeight(700).Padding(0, 12, 18)
+		if ownControls {
+			// The window's buttons are at the right: the name takes the title bar.
+			ui.Row(c).Height(52).Shrink(0).Padding(0, 12).MarginBottom(8).AlignItems(ui.Center).DragWindow().Children(func() {
+				ui.Text(c, "MyVideo").FontSize(18).FontWeight(700)
+			})
+		} else {
+			ui.Box(c).Height(52).Shrink(0).DragWindow() // under the traffic lights
+			ui.Text(c, "MyVideo").FontSize(18).FontWeight(700).Padding(0, 12, 18)
+		}
 		navGroup(c, "直播")
 		for i, s := range a.sites2 {
 			if navItem(c, "live-"+s.ID(), s.Name(), !videos && a.siteIdx == i).Clicked() {

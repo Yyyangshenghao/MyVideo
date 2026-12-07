@@ -107,10 +107,10 @@ func (vw *videoWindow) swipeButtons(c *ui.Context) {
 	if q == nil {
 		return
 	}
-	if pill(ui.Button(c.Key("swipe-prev"), "上一条")).Disabled(q.idx <= 0).Clicked() {
+	if iconButton(c.Key("swipe-prev"), iconPrev, "上一条（↑）", nil).Disabled(q.idx <= 0).Clicked() {
 		vw.step(-1)
 	}
-	if pill(ui.Button(c.Key("swipe-next"), "下一条")).Clicked() {
+	if iconButton(c.Key("swipe-next"), iconNext, "下一条（↓）", nil).Clicked() {
 		vw.step(1)
 	}
 }

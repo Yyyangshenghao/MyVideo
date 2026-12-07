@@ -36,6 +36,8 @@ type playerWindow struct {
 	err       error
 	muted     bool
 	volume    float64
+	hud       hud
+	hudHeld   bool // the pointer is on the controls
 
 	cancel context.CancelFunc // the load in flight
 }
@@ -48,7 +50,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 	}
 	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…"}
 	a.players[key] = pw
-	pw.win = mygo.NewWindow(mygo.WindowOptions{
+	pw.win = mygo.NewWindow(framed(mygo.WindowOptions{
 		Title:           pw.title(),
 		Width:           960,
 		Height:          600,
@@ -56,7 +58,8 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		MinHeight:       300,
 		BackgroundColor: "#000000",
 		Content:         ui.View(pw.view),
-	})
+	}, 48)) // the picture runs to the top: the title bar is the HUD's
+	watchFrame(pw.win)
 	pw.win.OnClosed(func() {
 		pw.stop()
 		if a.players[key] == pw {
@@ -178,94 +181,117 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 
 func (pw *playerWindow) view(c *ui.Context) {
 	c.SetTheme(appTheme)
-	ui.Column(c).Fill().Background(colSidebar).Children(func() {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			if p := pw.player; p != nil {
-				p.view(c)
-				if err := p.Err(); err != nil {
-					// The line stopped: try the next one, then from the first.
-					log.Printf("%s line %d: %v", pw.key, pw.line+1, err)
-					next := pw.line + 1
-					if next >= len(pw.stream.URLs) {
-						next = -1 // ask for fresh, newly signed lines
-					}
-					pw.load(next)
-				}
-				return
+	stage := ui.Box(c.Key("stage")).Fill().Center().Clip().Background(colSidebar)
+	shown := pw.hud.show(c, stage, pw.player == nil || pw.hudHeld)
+	if !shown {
+		stage.Cursor(ui.CursorNone)
+	}
+	stage.Children(func() {
+		pw.picture(c)
+		hudTop(c, shown, pw.win, func() {
+			title := pw.room.Title
+			if pw.detail != nil && pw.detail.Title != "" {
+				title = pw.detail.Title
 			}
-			ui.Column(c).Center().Gap(12).Children(func() {
-				switch {
-				case pw.err != nil:
-					ui.Text(c, pw.err.Error()).TextColor(colOnMedia).FontSize(15).FontWeight(700)
-					if pill(ui.PrimaryButton(c.Key("retry"), "重试")).Clicked() {
-						pw.detail = nil
-						pw.load(-1)
-					}
-				default:
-					ui.Spinner(c)
-					ui.Text(c, pw.status).TextColor(colOnMediaMuted)
+			hudTitle(c, title)
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				user := pw.room.User
+				if pw.detail != nil && pw.detail.User != "" {
+					user = pw.detail.User
+				}
+				ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(c, pw.site.Name()).FontSize(12).TextColor(colOnMediaMuted).Shrink(0)
+				if pw.detail != nil {
+					liveDot(c, "热度 "+count(pw.detail.Online))
 				}
 			})
 		})
-		pw.controls(c)
+		bottom := fade(hudBottom(c), shown)
+		pw.hudHeld = bottom.Hovered()
+		bottom.Children(func() { pw.controls(c) })
 	})
 }
 
-func (pw *playerWindow) controls(c *ui.Context) {
-	ui.Row(c).Height(56).Padding(0, 16).Gap(8).AlignItems(ui.Center).Background(colSidebar).Children(func() {
-		title := pw.room.Title
-		if pw.detail != nil && pw.detail.Title != "" {
-			title = pw.detail.Title
+// picture is the stream, or what keeps it.
+func (pw *playerWindow) picture(c *ui.Context) {
+	if p := pw.player; p != nil {
+		p.view(c)
+		if err := p.Err(); err != nil {
+			// The line stopped: try the next one, then from the first.
+			log.Printf("%s line %d: %v", pw.key, pw.line+1, err)
+			next := pw.line + 1
+			if next >= len(pw.stream.URLs) {
+				next = -1 // ask for fresh, newly signed lines
+			}
+			pw.load(next)
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).MarginRight(8).Children(func() {
-			ui.Text(c, title).FontWeight(700).TextColor(colOnMedia).SingleLine().Ellipsis("…")
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				user := pw.site.Name()
-				if pw.detail != nil && pw.detail.User != "" {
-					user = pw.detail.User + "　" + pw.site.Name()
-				}
-				ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
-				if pw.detail != nil && pw.player != nil {
-					ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Box(c).Size(6, 6).Radius(3).Background(colLive)
-						ui.Text(c, "热度 "+count(pw.detail.Online)).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted)
-					})
-				}
+		return
+	}
+	ui.Column(c).Center().Gap(12).Children(func() {
+		switch {
+		case pw.err != nil:
+			ui.Text(c, pw.err.Error()).TextColor(colOnMedia).FontSize(15).FontWeight(700)
+			if pill(ui.PrimaryButton(c.Key("retry"), "重试")).Clicked() {
+				pw.detail = nil
+				pw.load(-1)
+			}
+		default:
+			ui.Spinner(c)
+			ui.Text(c, pw.status).TextColor(colOnMediaMuted)
+		}
+	})
+}
+
+// controls are the buttons over the bottom of the picture.
+func (pw *playerWindow) controls(c *ui.Context) {
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		if pw.player != nil {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(5, 10).Radius(pillRadius).Background(ui.RGBA(255, 255, 255, 0.12)).MarginRight(8).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(4).Background(colLive)
+				ui.Text(c, "直播中").FontSize(12).FontWeight(700).TextColor(colOnMedia)
 			})
-		})
+		}
 		if len(pw.qualities) > 1 {
 			names := make([]string, len(pw.qualities))
 			for i, q := range pw.qualities {
 				names[i] = q.Name
 			}
-			if ui.Select(c.Key("quality"), &pw.quality, names).Label("清晰度").Width(110).Radius(pillRadius).Changed() {
+			if hudSelect(c.Key("quality"), &pw.quality, names, "清晰度", 104).Changed() {
 				pw.load(-1)
 			}
 		}
 		if n := len(pw.stream.URLs); n > 1 {
-			if pill(ui.Button(c.Key("line"), fmt.Sprintf("线路 %d/%d", pw.line+1, n))).FontFeatures("tnum").Tooltip("换一条线路").Clicked() {
+			b := ui.ButtonBase(c.Key("line")).Height(34).Padding(0, 12, 0, 8).Gap(6).Radius(pillRadius).Cursor(ui.CursorPointer).
+				Label("换一条线路").Tooltip("换一条线路")
+			if b.Hovered() {
+				b.Background(ui.RGBA(255, 255, 255, 0.24))
+			}
+			if b.TextColor(colOnMedia).Children(func() {
+				ui.Icon(c, iconLine).Size(18, 18)
+				ui.Text(c, fmt.Sprintf("线路 %d/%d", pw.line+1, n)).FontSize(12).FontFeatures("tnum").TextColor(colOnMedia)
+			}).Clicked() {
 				pw.load((pw.line + 1) % n)
 			}
 		}
-		label := "静音"
-		if pw.muted {
-			label = "取消静音"
-		}
-		if pill(ui.Button(c.Key("mute"), label)).Clicked() {
-			pw.muted = !pw.muted
+		ui.Spacer(c)
+		volumeControl(c, &pw.muted, &pw.volume, func(m bool) {
 			if pw.player != nil {
-				pw.player.SetMuted(pw.muted)
+				pw.player.SetMuted(m)
 			}
-		}
-		if ui.Slider(c.Key("volume"), &pw.volume, 0, 1).Width(90).Label("音量").Changed() && pw.player != nil {
-			pw.player.SetVolume(pw.volume)
-		}
-		if pill(ui.Button(c.Key("reload"), "刷新")).Tooltip("重新读取直播流").Clicked() {
+		}, func(v float64) {
+			if pw.player != nil {
+				pw.player.SetVolume(v)
+			}
+		})
+		if iconButton(c.Key("reload"), iconReload, "重新读取直播流", nil).Clicked() {
 			pw.load(-1)
 		}
 		top := pw.win.IsAlwaysOnTop()
-		if ui.Toggle(c.Key("top"), &top, "置顶").Changed() {
-			pw.win.SetAlwaysOnTop(top)
+		if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
+			pw.win.SetAlwaysOnTop(!top)
+		}
+		if iconButton(c.Key("full"), iconFullScreen, "全屏", nil).Clicked() {
+			pw.win.ToggleFullScreen()
 		}
 	})
 }
