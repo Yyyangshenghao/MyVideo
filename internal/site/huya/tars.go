@@ -82,6 +82,15 @@ func (w *tarsWriter) structure(tag int, fields func(*tarsWriter)) {
 	w.head(tStructEnd, 0)
 }
 
+// stringList writes a vector<string>.
+func (w *tarsWriter) stringList(l []string, tag int) {
+	w.head(tList, tag)
+	w.int(int64(len(l)), 0)
+	for _, s := range l {
+		w.string(s, 0)
+	}
+}
+
 // stringMap writes a map<string,string>.
 func (w *tarsWriter) stringMap(m map[string]string, tag int) {
 	w.head(tMap, tag)

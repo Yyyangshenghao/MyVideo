@@ -217,12 +217,33 @@ func parseLiveCommand(body []byte) (LiveEvent, bool) {
 // connection (op=7 auth with buvid3+token, 30s op=2 heartbeat, zlib+brotli
 // decoding) and invokes onEvent for each received event until closed.
 func (c *Client) LiveConnect(ctx context.Context, roomID int64, onEvent func(LiveEvent)) (func(), error) {
+	stop, _, err := c.liveConnect(ctx, roomID, onEvent)
+	return stop, err
+}
+
+// LiveListen is LiveConnect until ctx ends or the connection drops: it
+// returns why it stopped.
+func (c *Client) LiveListen(ctx context.Context, roomID int64, onEvent func(LiveEvent)) error {
+	stop, done, err := c.liveConnect(ctx, roomID, onEvent)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return errors.New("bili: live chat closed")
+	}
+}
+
+func (c *Client) liveConnect(ctx context.Context, roomID int64, onEvent func(LiveEvent)) (func(), <-chan struct{}, error) {
 	if roomID <= 0 {
-		return nil, errors.New("bili: invalid live room id")
+		return nil, nil, errors.New("bili: invalid live room id")
 	}
 	info, err := c.LiveDanmuInfo(ctx, roomID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	buvid3, _ := c.ensureBuvid(ctx)
 	uid := c.CurrentAccount().MID
@@ -256,7 +277,7 @@ func (c *Client) LiveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 	}
 	if dialErr != nil {
 		stop()
-		return nil, dialErr
+		return nil, nil, dialErr
 	}
 	conn.SetReadLimit(liveMaxDecompressBytes)
 
@@ -272,14 +293,16 @@ func (c *Client) LiveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 	if err := conn.Write(ctx, websocket.MessageBinary, encodeLivePacket(liveProtoInt, liveOpAuth, authBody)); err != nil {
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 		stop()
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Background heartbeat + read loop.
+	done := make(chan struct{})
 	go func() {
 		defer func() {
 			_ = conn.Close(websocket.StatusNormalClosure, "")
 			stop()
+			close(done)
 		}()
 
 		hbDone := make(chan struct{})
@@ -329,5 +352,5 @@ func (c *Client) LiveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 		}
 	}()
 
-	return stop, nil
+	return stop, done, nil
 }

@@ -4,6 +4,7 @@
 //	go run ./cmd/sitecheck huya             # categories and recommended rooms
 //	go run ./cmd/sitecheck huya search 英雄联盟
 //	go run ./cmd/sitecheck huya room 660000  # detail, qualities, stream
+//	go run ./cmd/sitecheck huya danmaku 660000  # the room's chat for 20s
 package main
 
 import (
@@ -18,7 +19,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sitecheck <site> [search <keyword> | room <id>]")
+		fmt.Fprintln(os.Stderr, "usage: sitecheck <site> [search <keyword> | room <id> | danmaku <id>]")
 		os.Exit(2)
 	}
 	s := sites.ByID(os.Args[1])
@@ -34,6 +35,8 @@ func main() {
 		err = search(ctx, s, os.Args[3])
 	case len(os.Args) >= 4 && os.Args[2] == "room":
 		err = room(ctx, s, os.Args[3])
+	case len(os.Args) >= 4 && os.Args[2] == "danmaku":
+		err = danmaku(ctx, s, os.Args[3])
 	default:
 		err = overview(ctx, s)
 	}
@@ -108,6 +111,30 @@ func room(ctx context.Context, s site.Site, id string) error {
 	}
 	fmt.Printf("  headers %v\n", st.Headers)
 	return nil
+}
+
+func danmaku(ctx context.Context, s site.Site, id string) error {
+	r, ok := s.(site.DanmakuReader)
+	if !ok {
+		return fmt.Errorf("%s has no danmaku", s.ID())
+	}
+	d, err := s.Detail(ctx, id)
+	if err != nil {
+		return fmt.Errorf("detail: %w", err)
+	}
+	fmt.Printf("%s · %s · live=%v\n", d.Title, d.User, d.Live)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	n := 0
+	err = r.ReadDanmaku(ctx, d, func(dm site.Danmaku) {
+		n++
+		fmt.Printf("  %s: %s (#%06x)\n", dm.User, dm.Text, dm.Color)
+	})
+	fmt.Printf("%d danmaku in 20s\n", n)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
 }
 
 func printRooms(rooms []site.Room, n int) {

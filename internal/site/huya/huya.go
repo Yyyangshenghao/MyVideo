@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"myvideo/internal/site"
@@ -24,7 +26,13 @@ const (
 	sdkUA = "HYSDK(Windows, 30000002)_APP(pc_exe&7060000&official)_SDK(trans&2.32.3.5646)"
 )
 
-type Site struct{}
+// Site is 虎牙直播; signed in, it sends danmaku as the account.
+type Site struct {
+	mu        sync.Mutex
+	dir       string       // where the session is kept
+	sess      *session     // nil signed out
+	loginHTTP *http.Client // the QR login in progress, with its cookies
+}
 
 func New() *Site { return &Site{} }
 
@@ -122,22 +130,26 @@ func (s *Site) Recommend(ctx context.Context, page int) (site.RoomPage, error) {
 func (s *Site) Search(ctx context.Context, keyword string, page int) (site.RoomPage, error) {
 	q := url.Values{"m": {"Search"}, "do": {"getSearchContent"}, "q": {keyword}, "uid": {"0"}, "v": {"4"}, "typ": {"-5"}, "livestate": {"0"}, "rows": {"20"}, "start": {strconv.Itoa((page - 1) * 20)}}
 	var r struct {
-		Response map[string]struct {
-			NumFound site.Int `json:"numFound"`
-			Docs     []struct {
-				RoomID         site.Str `json:"room_id"`
-				Screenshot     string   `json:"game_screenshot"`
-				Introduction   string   `json:"game_introduction"`
-				RoomName       string   `json:"game_roomName"`
-				Nick           string   `json:"game_nick"`
-				GameTotalCount site.Int `json:"game_total_count"`
-			} `json:"docs"`
+		// Only section "3" (live rooms) is read; the other sections change
+		// shape over time (some are arrays), so they are left undecoded.
+		Response struct {
+			Live struct {
+				NumFound site.Int `json:"numFound"`
+				Docs     []struct {
+					RoomID         site.Str `json:"room_id"`
+					Screenshot     string   `json:"game_screenshot"`
+					Introduction   string   `json:"game_introduction"`
+					RoomName       string   `json:"game_roomName"`
+					Nick           string   `json:"game_nick"`
+					GameTotalCount site.Int `json:"game_total_count"`
+				} `json:"docs"`
+			} `json:"3"`
 		} `json:"response"`
 	}
 	if err := site.GetJSON(ctx, "https://search.cdn.huya.com/", q, nil, &r); err != nil {
 		return site.RoomPage{}, err
 	}
-	res := r.Response["3"]
+	res := r.Response.Live
 	out := site.RoomPage{HasMore: int64(res.NumFound) > int64(page*20)}
 	for _, d := range res.Docs {
 		out.Rooms = append(out.Rooms, site.Room{ID: string(d.RoomID), Title: firstNonEmpty(d.Introduction, d.RoomName), Cover: cover(d.Screenshot), User: d.Nick, Online: int64(d.GameTotalCount)})
@@ -161,8 +173,10 @@ type bitRate struct {
 
 // roomData is Detail.Data for Huya.
 type roomData struct {
-	Lines    []line
-	BitRates []bitRate
+	Lines        []line
+	BitRates     []bitRate
+	PresenterUID int64 // whose chat groups the room's danmaku come in
+	Tid, Sid     int64 // the room's channel and sub-channel, which a danmaku is sent to
 }
 
 var (
@@ -170,6 +184,7 @@ var (
 	initHead  = regexp.MustCompile(`window\.HNF_GLOBAL_INIT.=.`)
 	funcRe    = regexp.MustCompile(`function.*?\(.*?\).\{[\s\S]*?\}`)
 	channelRe = regexp.MustCompile(`lChannelId":([0-9]+)`)
+	subRe     = regexp.MustCompile(`lSubChannelId":([0-9]+)`)
 )
 
 type roomInit struct {
@@ -181,6 +196,7 @@ type roomInit struct {
 			SScreenshot   string   `json:"sScreenshot"`
 			LTotalCount   site.Int `json:"lTotalCount"`
 			LProfileRoom  site.Str `json:"lProfileRoom"`
+			LUid          site.Int `json:"lUid"`
 			TLiveStream   struct {
 				VStreamInfo struct {
 					Value []struct {
@@ -205,36 +221,41 @@ type roomInit struct {
 	} `json:"roomInfo"`
 }
 
-func (s *Site) roomInit(ctx context.Context, roomID string) (*roomInit, int64, error) {
+// roomInit reads a room's page: its HNF_GLOBAL_INIT, channel and sub-channel.
+func (s *Site) roomInit(ctx context.Context, roomID string) (*roomInit, int64, int64, error) {
 	body, _, err := site.Get(ctx, "https://m.huya.com/"+url.PathEscape(roomID), nil, map[string]string{"User-Agent": mobileUA})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	text := initRe.Find(body)
 	if text == nil {
-		return nil, 0, fmt.Errorf("huya: room %s: no HNF_GLOBAL_INIT", roomID)
+		return nil, 0, 0, fmt.Errorf("huya: room %s: no HNF_GLOBAL_INIT", roomID)
 	}
 	js := initHead.ReplaceAll(text, nil)
 	js = []byte(strings.Replace(string(js), "</script>", "", 1))
 	js = funcRe.ReplaceAll(js, []byte(`""`))
 	var r roomInit
 	if err := json.Unmarshal(js, &r); err != nil {
-		return nil, 0, fmt.Errorf("huya: room %s: %w", roomID, err)
+		return nil, 0, 0, fmt.Errorf("huya: room %s: %w", roomID, err)
 	}
 	var topSid int64
 	if m := channelRe.FindSubmatch(body); m != nil {
 		topSid, _ = strconv.ParseInt(string(m[1]), 10, 64)
 	}
-	return &r, topSid, nil
+	var subSid int64
+	if m := subRe.FindSubmatch(body); m != nil {
+		subSid, _ = strconv.ParseInt(string(m[1]), 10, 64)
+	}
+	return &r, topSid, subSid, nil
 }
 
 func (s *Site) Detail(ctx context.Context, roomID string) (*site.Detail, error) {
-	r, topSid, err := s.roomInit(ctx, roomID)
+	r, topSid, subSid, err := s.roomInit(ctx, roomID)
 	if err != nil {
 		return nil, err
 	}
 	li := r.RoomInfo.TLiveInfo
-	data := &roomData{}
+	data := &roomData{PresenterUID: int64(li.LUid), Tid: topSid, Sid: subSid}
 	for _, v := range li.TLiveStream.VStreamInfo.Value {
 		if v.SFlvURL == "" {
 			continue
@@ -310,7 +331,7 @@ func (s *Site) Stream(ctx context.Context, d *site.Detail, q site.Quality) (site
 }
 
 func (s *Site) LiveStatus(ctx context.Context, roomID string) (bool, error) {
-	r, _, err := s.roomInit(ctx, roomID)
+	r, _, _, err := s.roomInit(ctx, roomID)
 	if err != nil {
 		return false, err
 	}

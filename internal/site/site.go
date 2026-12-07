@@ -70,6 +70,28 @@ type Stream struct {
 // ErrOffline is returned for the streams of a room that is not live.
 var ErrOffline = errors.New("site: the room is not live")
 
+// Danmaku is one message in a room's live chat (弹幕).
+type Danmaku struct {
+	User  string
+	Text  string
+	Color uint32 // 0xRRGGBB
+}
+
+// DanmakuReader is a Site whose rooms' live chat can be read. The UI asks
+// with a type assertion and shows danmaku only for a site that has it.
+type DanmakuReader interface {
+	// ReadDanmaku connects to d's chat and hands each message to on, from
+	// the connection's own goroutine, until ctx ends or the connection
+	// drops; it returns why it stopped.
+	ReadDanmaku(ctx context.Context, d *Detail, on func(Danmaku)) error
+}
+
+// DanmakuSender is a Site that sends danmaku to a room's chat, as the
+// account it is signed in to (it is a vod.Auth too).
+type DanmakuSender interface {
+	SendDanmaku(ctx context.Context, d *Detail, text string) error
+}
+
 // Site is one platform.
 type Site interface {
 	ID() string   // stable key, as "bilibili"
