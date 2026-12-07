@@ -37,6 +37,8 @@ type App struct {
 	menuOpen   bool   // the switcher's menu
 	manageOpen bool   // 平台与账号
 	prefsFile  string // where prefs are kept; empty keeps none
+
+	frame uint64 // the browser's frames built, for what a frame left out
 }
 
 // vodFor is the videos of the site with id, or nil.

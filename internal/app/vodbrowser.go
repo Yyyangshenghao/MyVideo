@@ -84,6 +84,7 @@ type vodState struct {
 	search   *videoList
 	searched string
 	author   *authorPage
+	swipe    *swipePane // the Swipe feed's page, once shown
 }
 
 type authorPage struct {
@@ -170,6 +171,10 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 			})
 			return
 		}
+	}
+	if f.Swipe {
+		a.swipeView(c, st, st.list(f))
+		return
 	}
 	a.videoGrid(c, st, st.list(f))
 }

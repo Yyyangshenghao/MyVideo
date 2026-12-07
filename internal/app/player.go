@@ -50,6 +50,7 @@ type playerWindow struct {
 }
 
 func (a *App) openRoom(s site.Site, room site.Room) {
+	a.pauseSwipes()
 	key := s.ID() + "/" + room.ID
 	if pw := a.players[key]; pw != nil && !pw.win.IsDestroyed() {
 		pw.win.Focus()
@@ -202,7 +203,7 @@ func (pw *playerWindow) view(c *ui.Context) {
 		if pw.player != nil {
 			pw.chat.view(c)
 		}
-		hudTop(c, shown, pw.win, func() {
+		hudTop(c, shown, pw.win, true, func() {
 			title := pw.room.Title
 			if pw.detail != nil && pw.detail.Title != "" {
 				title = pw.detail.Title

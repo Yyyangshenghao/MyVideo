@@ -48,13 +48,22 @@ func openStream(ctx context.Context, rawURL string, headers map[string]string) (
 // openMedia opens rawURL, a video on demand when vod, and waits for its
 // first picture.
 func openMedia(ctx context.Context, rawURL string, opts media.StreamOptions, vod bool) (*streamPlayer, error) {
-	var live *media.Live
-	var err error
-	if vod {
-		live, err = media.OpenVideoWithOptions(ctx, rawURL, opts)
-	} else {
-		live, err = media.OpenLiveWithOptions(ctx, rawURL, opts)
-	}
+	return openPlayer(ctx, vod, func() (*media.Live, error) {
+		if vod {
+			return media.OpenVideoWithOptions(ctx, rawURL, opts)
+		}
+		return media.OpenLiveWithOptions(ctx, rawURL, opts)
+	})
+}
+
+// openWarm is openMedia of a video w preloaded (media.PreloadStream).
+func openWarm(ctx context.Context, w *media.WarmVideo) (*streamPlayer, error) {
+	// native false: pixels, as OpenVideoWithOptions opens them.
+	return openPlayer(ctx, true, func() (*media.Live, error) { return w.OpenContext(ctx, false) })
+}
+
+func openPlayer(ctx context.Context, vod bool, open func() (*media.Live, error)) (*streamPlayer, error) {
+	live, err := open()
 	if err != nil {
 		return nil, err
 	}

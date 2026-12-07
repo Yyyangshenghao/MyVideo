@@ -55,15 +55,22 @@ func fade(e ui.Element, shown bool) ui.Element {
 
 // hudTop is the gradient over the top of the picture, which drags the
 // window: fn's title beside the traffic lights, and the window's own
-// buttons at the right where it draws them (win not nil).
-func hudTop(c *ui.Context, shown bool, win *mygo.Window, fn func()) {
-	left := max(20, leadingInset(c)+8)
+// buttons at the right where it draws them (win not nil). Over a picture
+// inside the browser (drag false) it leaves the window where it is.
+func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn func()) {
+	left := float32(20)
+	if drag {
+		left = max(left, leadingInset(c)+8) // beside the traffic lights
+	}
 	right, top := float32(20), float32(14)
 	if ownControls && win != nil {
 		right, top = 8, 7
 	}
-	bar := ui.Row(c.Key("hud-top")).Absolute().Top(0).Left(0).Right(0).Padding(top, right, 40, left).Gap(12).ZIndex(10).DragWindow().
+	bar := ui.Row(c.Key("hud-top")).Absolute().Top(0).Left(0).Right(0).Padding(top, right, 40, left).Gap(12).ZIndex(10).
 		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.72), To: ui.RGBA(0, 0, 0, 0), Angle: 180})
+	if drag {
+		bar.DragWindow()
+	}
 	fade(bar, shown).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).PaddingTop(14 - top).Children(fn)
 		windowControls(c, win)

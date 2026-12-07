@@ -66,6 +66,10 @@ type Feed struct {
 	ID         string
 	Name       string
 	NeedsLogin bool
+	// Swipe is a feed watched one video at a time in the browser itself,
+	// as Douyin's 推荐, rather than chosen from a grid of covers: each page
+	// of it is slow and short, and comes in while one watches.
+	Swipe bool
 }
 
 // Page is one page of a list. Next is the cursor of the next page, ""
@@ -304,6 +308,13 @@ type Verifier interface {
 // LoginCanceler is an Auth told when the user closes its login unfinished.
 type LoginCanceler interface {
 	CancelLogin()
+}
+
+// SeriesLoader is a platform whose Detail names a video's collection
+// (Series) without its videos, which take a request of their own: the
+// UI reads them when they are wanted, so that the video plays at once.
+type SeriesLoader interface {
+	SeriesItems(ctx context.Context, videoID string) ([]Video, error)
 }
 
 // Swiper is a platform of short videos watched one after another, as

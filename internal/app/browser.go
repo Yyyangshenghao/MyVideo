@@ -92,6 +92,16 @@ func (l *roomList) reset() {
 
 func (a *App) view(c *ui.Context) {
 	c.SetTheme(appTheme)
+	a.frame++
+	defer a.swipesOutOfSight()
+	if sw := a.fullSwipe(); sw != nil {
+		c.OnWindowShortcut(0, ui.KeyEscape, sw.toggleFull)
+		ui.Column(c).Fill().Background(colSidebar).Children(func() {
+			a.swipeView(c, sw.st, sw.list)
+		})
+		a.verifyView(c)
+		return
+	}
 	t := c.Theme()
 	p := a.cur
 	// The title bar is hidden: this row is where the window drags. On

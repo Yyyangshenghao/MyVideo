@@ -76,8 +76,9 @@ type Provider struct {
 }
 
 var (
-	_ vod.Provider = (*Provider)(nil)
-	_ vod.Swiper   = (*Provider)(nil)
+	_ vod.Provider     = (*Provider)(nil)
+	_ vod.Swiper       = (*Provider)(nil)
+	_ vod.SeriesLoader = (*Provider)(nil)
 )
 
 // New is a Provider keeping its device under dir.
@@ -115,7 +116,7 @@ const (
 var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
 
 func (*Provider) Feeds() []vod.Feed {
-	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐"}, {ID: feedFollowing, Name: "关注", NeedsLogin: true}}
+	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true}, {ID: feedFollowing, Name: "关注", NeedsLogin: true}}
 	for _, name := range picksTabs {
 		for _, t := range dy.Tabs {
 			if t.Name != name {
@@ -322,13 +323,19 @@ func (p *Provider) Detail(ctx context.Context, videoID string) (*vod.Detail, err
 		Stats: vod.Stats{Comments: int64(v.Comments), Likes: int64(v.Likes), Favorites: int64(v.Collects), Shares: int64(v.Shares)},
 		Parts: []vod.Part{{ID: v.ID, Title: title(v.Desc), Duration: v.Duration}},
 	}
-	if v.Mix.ID != "" {
-		d.Series = v.Mix.Name
-		if vs, err := p.c.MixVideos(v.Mix.ID)(); err == nil { // the series is extra: without it the video still plays
-			d.SeriesItems = p.keep(vs)
-		}
-	}
+	d.Series = v.Mix.Name // its videos are a request more: SeriesItems reads them when wanted
 	return d, nil
+}
+
+// SeriesItems is the collection (合集) the video is of, which Detail leaves
+// out: Douyin takes about as long to give it as the video to start.
+func (p *Provider) SeriesItems(ctx context.Context, videoID string) ([]vod.Video, error) {
+	v, err := p.get(videoID)
+	if err != nil || v.Mix.ID == "" {
+		return nil, err
+	}
+	vs, err := p.c.MixVideos(v.Mix.ID)()
+	return p.keep(vs), wrap(err)
 }
 
 // headers are what Douyin's video CDN wants.
@@ -344,7 +351,8 @@ func (p *Provider) Stream(ctx context.Context, videoID, partID string, quality i
 	if err != nil {
 		return vod.Stream{}, err
 	}
-	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: true}
+	// As MyDouyin's vodOptions: on Windows a progressive AAC MP4 plays its sound apart (#33).
+	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: true, SplitMP4Audio: !v.IsAlbum()}
 	s := vod.Stream{Duration: v.Duration, Quality: vod.Quality{Name: "智能"}}
 	s.Qualities = append(s.Qualities, s.Quality)
 	for i, q := range v.Qualities {

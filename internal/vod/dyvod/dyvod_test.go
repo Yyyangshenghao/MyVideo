@@ -159,6 +159,27 @@ func TestDetailAndStreamFromTheList(t *testing.T) {
 	}
 }
 
+// Detail names the collection without reading it, so that the video
+// plays at once; SeriesItems reads it when the 选集 tab wants it.
+func TestDetailLeavesTheSeriesToSeriesItems(t *testing.T) {
+	ep := clip("1")
+	ep.Mix = dy.Mix{ID: "m", Name: "合集名"}
+	f := &fake{feed: []dy.Video{ep}, pages: [][]dy.Video{{clip("2"), clip("3")}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	if _, err := p.Feed(ctx, feedRecommend, ""); err != nil {
+		t.Fatal(err)
+	}
+	d, err := p.Detail(ctx, "1")
+	if err != nil || d.Series != "合集名" || d.SeriesItems != nil {
+		t.Fatalf("detail %+v %v", d, err)
+	}
+	vs, err := p.SeriesItems(ctx, "1")
+	if err != nil || len(vs) != 2 || vs[0].ID != "2" {
+		t.Errorf("series %+v %v", vs, err)
+	}
+}
+
 func TestDanmakuWindows(t *testing.T) {
 	f := &fake{feed: []dy.Video{clip("1")}, danmaku: []dy.Danmaku{{At: 40 * time.Second, Text: "好"}}}
 	p := newProvider(f)
