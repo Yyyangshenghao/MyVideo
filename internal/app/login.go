@@ -13,21 +13,28 @@ import (
 
 // login is a QR sign-in shown over the browser window.
 type login struct {
-	name   string // the platform's, as 哔哩哔哩
-	st     *vodState
-	page   *webpage.Page // the platform's own page the login is on, if any (Douyin)
-	qr     *ui.Bitmap
-	status string
-	verify bool // the platform asks more than the scan, on its page, which shows
-	cancel context.CancelFunc
+	name    string // the platform's, as 哔哩哔哩
+	auth    vod.Auth
+	page    *webpage.Page // the platform's own page the login is on, if any (Douyin)
+	qr      *ui.Bitmap
+	expired bool // the code shows dimmed under a way to read a new one
+	status  string
+	verify  bool // the platform asks more than the scan, on its page, which shows
+	cancel  context.CancelFunc
 }
 
-// openLogin shows a QR code for st's sign-in and polls it until it is
-// scanned and confirmed, it expires, or the sheet closes.
+// openLogin is the sign-in of st's platform.
 func (a *App) openLogin(st *vodState) {
+	a.startLogin(st.p.Name(), st.auth, st.page)
+}
+
+// startLogin shows a QR code for auth's sign-in and polls it until it is
+// scanned and confirmed, it expires, or the sheet closes. page is the
+// platform's own page the login is on, or nil.
+func (a *App) startLogin(name string, auth vod.Auth, page *webpage.Page) {
 	a.closeLogin()
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &login{name: st.p.Name(), st: st, page: st.page, status: "正在生成二维码…", cancel: cancel}
+	l := &login{name: name, auth: auth, page: page, status: "正在生成二维码…", cancel: cancel}
 	a.login = l
 	if l.page != nil {
 		// Its code shows only on a page laid out: make it now, for this
@@ -51,7 +58,7 @@ func (a *App) pollLogin(ctx context.Context, l *login) {
 		})
 	}
 	for {
-		qr, err := l.st.auth.LoginQR(ctx)
+		qr, err := l.auth.LoginQR(ctx)
 		if ctx.Err() != nil {
 			return
 		}
@@ -107,7 +114,7 @@ func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func()))
 			return true
 		case <-tick.C:
 		}
-		state, err := l.st.auth.PollQR(ctx, qr.Key)
+		state, err := l.auth.PollQR(ctx, qr.Key)
 		if ctx.Err() != nil {
 			return true
 		}
@@ -123,7 +130,7 @@ func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func()))
 			if l.page != nil {
 				return false
 			}
-			set(func() { l.qr, l.status = nil, "二维码已过期" })
+			set(func() { l.expired, l.status = true, "二维码已过期" })
 			return true
 		case vod.QRConfirmed:
 			a.win.Update(func() {
@@ -140,7 +147,7 @@ func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func()))
 func (a *App) closeLogin() {
 	if l := a.login; l != nil {
 		l.cancel()
-		if c, ok := l.st.auth.(vod.LoginCanceler); ok {
+		if c, ok := l.auth.(vod.LoginCanceler); ok {
 			c.CancelLogin()
 		}
 		if l.page != nil {
@@ -196,20 +203,23 @@ func (a *App) loginSheet(c *ui.Context) {
 			// Absolute too, to paint after the page: a positioned element paints over one in the flow.
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(24).Gap(14).Background(t.Surface).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "登录"+l.name).Bold().FontSize(17)
-				ui.Box(c).Size(220, 220).Radius(8).Background(ui.RGB(255, 255, 255)).Center().Children(func() {
+				ui.Box(c).Size(220, 220).Radius(8).Clip().Background(ui.RGB(255, 255, 255)).Center().Children(func() {
 					if l.qr != nil {
 						ui.Image(c, l.qr).Size(208, 208)
 					} else {
 						ui.Spinner(c)
 					}
-				})
-				ui.Text(c, l.status).TextColor(t.TextMuted).FontSize(13)
-				ui.Row(c).Gap(8).Children(func() {
-					if l.qr == nil && l.status == "二维码已过期" {
-						if pill(ui.Button(c.Key("login-again"), "刷新二维码")).Clicked() {
-							a.openLogin(l.st)
-						}
+					if l.expired {
+						ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(18, 18, 18, 0.82)).Children(func() {
+							if pill(ui.PrimaryButton(c.Key("login-again"), "刷新二维码")).Clicked() {
+								a.startLogin(l.name, l.auth, l.page)
+							}
+						})
 					}
+				})
+				ui.Text(c, l.status).TextColor(t.TextMuted).FontSize(13).TextAlign(ui.Center).MaxLines(2).Ellipsis("…").MaxWidth(272)
+				ui.Spacer(c)
+				ui.Row(c).Gap(8).Children(func() {
 					if view != nil { // also the way on when the page shows no code
 						if pill(ui.Button(c.Key("login-web"), "网页登录")).Clicked() {
 							l.verify = true

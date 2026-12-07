@@ -40,6 +40,13 @@ type playerWindow struct {
 	hudHeld   bool // the pointer is on the controls
 
 	cancel context.CancelFunc // the load in flight
+
+	chat       *liveDanmaku
+	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
+	dmDraft    string             // the danmaku being typed
+	sending    bool
+	typing     bool
+	notice     string
 }
 
 func (a *App) openRoom(s site.Site, room site.Room) {
@@ -48,7 +55,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		pw.win.Focus()
 		return
 	}
-	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…"}
+	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…", chat: newLiveDanmaku()}
 	a.players[key] = pw
 	pw.win = mygo.NewWindow(framed(mygo.WindowOptions{
 		Title:           pw.title(),
@@ -62,6 +69,9 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 	watchFrame(pw.win)
 	pw.win.OnClosed(func() {
 		pw.stop()
+		if pw.chatCancel != nil {
+			pw.chatCancel()
+		}
 		if a.players[key] == pw {
 			delete(a.players, key)
 		}
@@ -112,7 +122,7 @@ func (pw *playerWindow) load(line int) {
 				return
 			}
 			if qualities, err = pw.site.Qualities(ctx, detail); err != nil {
-				pw.win.Update(func() { pw.detail = detail; pw.win.SetTitle(pw.title()) })
+				pw.win.Update(func() { pw.detail = detail; pw.win.SetTitle(pw.title()); pw.startChat(detail) })
 				pw.fail(ctx, err)
 				return
 			}
@@ -133,6 +143,7 @@ func (pw *playerWindow) load(line int) {
 		pw.win.Update(func() {
 			pw.detail, pw.qualities, pw.quality, pw.stream = detail, qualities, quality, stream
 			pw.win.SetTitle(pw.title())
+			pw.startChat(detail)
 		})
 		for i := line; i < len(stream.URLs); i++ {
 			pw.setStatus(fmt.Sprintf("正在连接线路 %d/%d…", i+1, len(stream.URLs)))
@@ -188,6 +199,9 @@ func (pw *playerWindow) view(c *ui.Context) {
 	}
 	stage.Children(func() {
 		pw.picture(c)
+		if pw.player != nil {
+			pw.chat.view(c)
+		}
 		hudTop(c, shown, pw.win, func() {
 			title := pw.room.Title
 			if pw.detail != nil && pw.detail.Title != "" {
@@ -207,8 +221,9 @@ func (pw *playerWindow) view(c *ui.Context) {
 			})
 		})
 		bottom := fade(hudBottom(c), shown)
-		pw.hudHeld = bottom.Hovered()
+		pw.hudHeld = bottom.Hovered() || pw.typing
 		bottom.Children(func() { pw.controls(c) })
+		pw.noticeView(c)
 	})
 }
 
@@ -227,10 +242,10 @@ func (pw *playerWindow) picture(c *ui.Context) {
 		}
 		return
 	}
-	ui.Column(c).Center().Gap(12).Children(func() {
+	stageWait(c, pw.room.Cover, func() {
 		switch {
 		case pw.err != nil:
-			ui.Text(c, pw.err.Error()).TextColor(colOnMedia).FontSize(15).FontWeight(700)
+			stageError(c, pw.err)
 			if pill(ui.PrimaryButton(c.Key("retry"), "重试")).Clicked() {
 				pw.detail = nil
 				pw.load(-1)
@@ -274,6 +289,13 @@ func (pw *playerWindow) controls(c *ui.Context) {
 			}
 		}
 		ui.Spacer(c)
+		if _, ok := pw.site.(site.DanmakuReader); ok {
+			on := pw.chat.on
+			if glyphButton(c.Key("dm"), "弹", "弹幕", &on).Clicked() {
+				pw.chat.on = !pw.chat.on
+			}
+		}
+		pw.typing = pw.danmakuInput(c)
 		volumeControl(c, &pw.muted, &pw.volume, func(m bool) {
 			if pw.player != nil {
 				pw.player.SetMuted(m)

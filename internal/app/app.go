@@ -22,23 +22,22 @@ import (
 type App struct {
 	win     *mygo.Window
 	sites2  []site.Site
-	siteIdx int
-	tab     int
 	sites   map[string]*siteState
 	players map[string]*playerWindow
 
 	// Videos on demand, for the sites that have them.
-	vods    []*vodState
-	content int // contentLive or contentVideo
-	videos  map[string]*videoWindow
-	login   *login
-	verify  *verifySheet
-}
+	vods   []*vodState
+	videos map[string]*videoWindow
+	login  *login
+	verify *verifySheet
 
-const (
-	contentLive = iota
-	contentVideo
-)
+	// The platforms the window switches between, at its top left.
+	platforms  []*platform
+	cur        *platform
+	menuOpen   bool   // the switcher's menu
+	manageOpen bool   // 平台与账号
+	prefsFile  string // where prefs are kept; empty keeps none
+}
 
 // vodFor is the videos of the site with id, or nil.
 func (a *App) vodFor(id string) *vodState {
@@ -50,11 +49,19 @@ func (a *App) vodFor(id string) *vodState {
 	return nil
 }
 
-// selectVOD shows the browser at the videos of a.vods[i].
+// selectVOD shows the browser at the videos of a.vods[i]: the feed they
+// were left at, or what their search found.
 func (a *App) selectVOD(i int) {
-	for j, s := range a.sites2 {
-		if s.ID() == a.vods[i].p.ID() {
-			a.siteIdx, a.content = j, contentVideo
+	st := a.vods[i]
+	for _, p := range a.platforms {
+		if p.vod != st {
+			continue
+		}
+		a.switchTo(p)
+		if st.feed >= p.feeds() {
+			p.page, p.liveSearch = p.pageCount(), false
+		} else {
+			p.page = st.feed
 		}
 	}
 }
@@ -80,6 +87,11 @@ func Run() error {
 	}
 	mygo.App.OnSecondInstance(func([]string, string) { mygo.App.Focus() })
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
+	for _, s := range a.sites2 {
+		if p, ok := s.(interface{ UseProfile(dir string) }); ok { // a live site with an account: Huya
+			p.UseProfile(dataDir(s.ID()))
+		}
+	}
 	bv := bilivod.New(dataDir("bilibili"))
 	a.vods = []*vodState{{p: bv, auth: bv, feeds: map[string]*videoList{}}}
 	dv, err := dyvod.New(dataDir("douyin"))
@@ -88,6 +100,9 @@ func Run() error {
 	} else {
 		a.vods = append(a.vods, &vodState{p: dv, auth: dv, feeds: map[string]*videoList{}})
 	}
+	a.platforms = newPlatforms(a.sites2, a.vods)
+	a.prefsFile = prefsPath()
+	a.applyPrefs(loadPrefs(a.prefsFile))
 	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(framed(mygo.WindowOptions{
@@ -104,11 +119,20 @@ func Run() error {
 		// Closing the browser quits, players included.
 		a.win.OnClosed(func() { mygo.App.Quit() })
 		if dv != nil {
-			// Douyin's own page, hidden under the browser: its login and writes go through it.
+			// Douyin's own page, hidden under the browser: its login and
+			// writes go through it. A platform turned off makes it only
+			// once it is wanted again.
 			st := a.vodFor(dv.ID())
-			st.page = webpage.New(a.win, dyvod.PageOptions())
-			dv.UsePage(st.page)
-			dv.Start(func() { a.win.Update(a.signedIn) })
+			a.platformFor(dv.ID()).start = func() {
+				st.page = webpage.New(a.win, dyvod.PageOptions())
+				dv.UsePage(st.page)
+				dv.Start(func() { a.win.Update(a.signedIn) })
+			}
+		}
+		for _, p := range a.platforms {
+			if !p.off {
+				a.wake(p)
+			}
 		}
 	})
 	return mygo.App.Run()

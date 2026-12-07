@@ -143,26 +143,19 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 		return
 	}
 	feeds := st.p.Feeds()
-	names := make([]string, len(feeds)+1)
-	for i, f := range feeds {
-		names[i] = f.Name
-	}
-	names[len(feeds)] = "搜索"
-	ui.Row(c).Wrap().Padding(4, 24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-		chips(c, "feed-"+st.p.ID(), &st.feed, names...)
-	})
-	if st.feed >= len(feeds) {
-		ui.Row(c).Padding(0, 24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			if ui.SearchField(c.Key("vq-"+st.p.ID()), &st.query).Placeholder("搜索" + st.p.Name() + "视频、番剧，或粘贴链接").Width(400).Radius(pillRadius).Submitted() {
-				a.submitSearch(st)
-			}
-		})
+	if st.feed >= len(feeds) { // what the search in the title bar found
 		if st.search == nil {
 			ui.Column(c).Grow(1).Center().Children(func() {
-				emptyNote(c, "输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
+				emptyNote(c, "在右上角输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
 			})
 			return
 		}
+		ui.Row(c).Padding(0, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
+			pageTitle(c, "搜索“"+st.searched+"”").Shrink(1)
+			if clearSearch(c, "clear-vod").Clicked() {
+				a.cur.closeSearch()
+			}
+		})
 		a.videoGrid(c, st, st.search)
 		return
 	}
@@ -196,32 +189,16 @@ func (a *App) submitSearch(st *vodState) {
 	p := st.p
 	st.searched = q
 	st.search = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return p.Search(ctx, q, cursor) })
-}
-
-func (a *App) accountButton(c *ui.Context, st *vodState) {
-	if st.auth == nil {
-		return
-	}
-	acct, ok := st.auth.Account()
-	if !ok {
-		if pill(ui.PrimaryButton(c.Key("login-"+st.p.ID()), "登录"+st.p.Name())).Clicked() {
-			a.openLogin(st)
-		}
-		return
-	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if acct.Avatar != "" {
-			netimage.Image(c, acct.Avatar, netimage.Options{MaxSide: 64}).Size(24, 24).Radius(12)
-		}
-		ui.Text(c, acct.Name).FontWeight(700)
-		if pill(ui.Button(c.Key("logout-"+st.p.ID()), "退出登录")).Clicked() {
-			a.logout(st.auth)
-		}
-	})
+	st.feed = len(p.Feeds()) // the results take the place of the feeds
 }
 
 func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 	t := c.Theme()
+	if len(l.videos) == 0 && l.err == nil && (l.loading || l.more()) {
+		a.loadVideos(l)
+		skeletonGrid(c, fmt.Sprintf("vskel-%p", l), videoText)
+		return
+	}
 	if len(l.videos) == 0 {
 		ui.Column(c.Key(fmt.Sprintf("vempty-%p", l))).Grow(1).Center().Gap(10).Children(func() {
 			switch {
@@ -257,7 +234,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		}
 		return "tail"
 	}
-	ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, 232, 248, func(i int) {
+	cardGrid(c, ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, videoText), func(i int) {
 		if i >= len(l.videos) {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if l.err != nil {
@@ -271,18 +248,20 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 			return
 		}
 		a.videoCard(c, st, l, l.videos[i])
-	}).Grow(1).Padding(0, 16, 24).Gap(8)
+	}))
 }
 
 func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
 	t := c.Theme()
 	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(v.Title)
-	if card.Hovered() {
+	hovered := card.Hovered()
+	if hovered {
 		card.Background(t.SurfaceHover)
 	}
 	card.OnClick(func() { a.openVideo(st, l, v) }).Children(func() {
-		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(6).Children(func() {
-			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 480}).Fill().Radius(6)
+		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
+			cover(c, v.Cover, hovered)
+			coverPlay(c, hovered)
 			if v.Duration > 0 {
 				badge(c, clock(v.Duration)).Absolute().Right(6).Bottom(6)
 			}
@@ -332,8 +311,8 @@ func clock(d time.Duration) string {
 func (a *App) authorView(c *ui.Context, st *vodState, ap *authorPage) {
 	t := c.Theme()
 	pr := ap.profile
-	ui.Row(c).Padding(4, 24, 20).Gap(16).AlignItems(ui.Center).Children(func() {
-		if pill(ui.Button(c.Key("author-back"), "‹ 返回")).Clicked() {
+	ui.Row(c).Padding(4, 24, 20-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
+		if backPill(c.Key("author-back"), "返回").Clicked() {
 			st.author = nil
 		}
 		if pr.Avatar != "" {

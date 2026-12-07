@@ -11,12 +11,6 @@ import (
 	"myvideo/internal/site"
 )
 
-const (
-	tabRecommend = iota
-	tabAreas
-	tabSearch
-)
-
 // roomList is a list of rooms read a page at a time.
 type roomList struct {
 	fetch   func(ctx context.Context, page int) (site.RoomPage, error)
@@ -46,7 +40,6 @@ type siteState struct {
 	query     string
 	searched  string
 	search    *roomList
-	roomID    string
 }
 
 func (a *App) state(s site.Site) *siteState {
@@ -100,79 +93,92 @@ func (l *roomList) reset() {
 func (a *App) view(c *ui.Context) {
 	c.SetTheme(appTheme)
 	t := c.Theme()
-	s := a.sites2[a.siteIdx]
-	st := a.state(s)
-	vs := a.vodFor(s.ID())
-	videos := vs != nil && a.content == contentVideo
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(t.Background).Children(func() {
-		a.sidebar(c, videos)
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
-			// The title bar is hidden: this row is where the window drags.
-			right := float32(24)
-			if ownControls {
-				right = 8 // the window's buttons sit at the corner
-			}
-			ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, 24).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
-				if !videos {
-					chips(c, "tab", &a.tab, "推荐", "分区", "搜索")
-				}
-				ui.Spacer(c)
-				if videos {
-					a.accountButton(c, vs)
-				}
-				windowControls(c, a.win)
-			})
-			if videos {
-				a.vodView(c, vs)
-				return
-			}
-			switch a.tab {
-			case tabRecommend:
-				a.rooms(c, s, st.recommend)
-			case tabAreas:
-				a.areas(c, s, st)
-			case tabSearch:
-				a.searchView(c, s, st)
-			}
+	p := a.cur
+	// The title bar is hidden: this row is where the window drags. On
+	// macOS the switcher starts after the traffic lights.
+	left, right := leadingInset(c)+8, float32(24)
+	if ownControls {
+		left, right = 20, 8 // the window's buttons sit at the right corner
+	}
+	a.platformShortcuts(c)
+	ui.Column(c).Fill().Background(t.Background).Children(func() {
+		ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
+			a.platformPill(c)
+			ui.Spacer(c)
+			a.searchBox(c, p)
+			a.accountButton(c)
+			windowControls(c, a.win)
 		})
+		a.pageChips(c, p)
+		a.pageView(c, p)
 	})
+	a.platformMenu(c, left)
+	a.manageSheet(c)
 	a.loginSheet(c)
 	a.verifyView(c)
 }
 
-// sidebar lists the platforms, their live rooms and then their videos.
-func (a *App) sidebar(c *ui.Context, videos bool) {
-	ui.Column(c.Key("sidebar")).Width(200).Shrink(0).Background(colSidebar).Padding(0, 12, 16).Gap(2).Children(func() {
-		if ownControls {
-			// The window's buttons are at the right: the name takes the title bar.
-			ui.Row(c).Height(52).Shrink(0).Padding(0, 12).MarginBottom(8).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Text(c, "MyVideo").FontSize(18).FontWeight(700)
-			})
-		} else {
-			ui.Box(c).Height(52).Shrink(0).DragWindow() // under the traffic lights
-			ui.Text(c, "MyVideo").FontSize(18).FontWeight(700).Padding(0, 12, 18)
-		}
-		navGroup(c, "直播")
-		for i, s := range a.sites2 {
-			if navItem(c, "live-"+s.ID(), s.Name(), !videos && a.siteIdx == i).Clicked() {
-				a.siteIdx, a.content = i, contentLive
-			}
-		}
-		if len(a.vods) == 0 {
-			return
-		}
-		navGroup(c, "视频").MarginTop(16)
-		cur := a.sites2[a.siteIdx].ID()
-		for i, st := range a.vods {
-			if navItem(c, "vod-"+st.p.ID(), st.p.Name(), videos && cur == st.p.ID()).Clicked() {
-				a.selectVOD(i)
-			}
+// pageChips are the platform's pages under the title bar: its feeds of
+// videos, then its live rooms and their areas.
+func (a *App) pageChips(c *ui.Context, p *platform) {
+	names := p.pageNames()
+	if len(names) < 2 {
+		return
+	}
+	ui.Row(c).Wrap().Shrink(0).Padding(4, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
+		if chips(c, "pages-"+p.id, &p.page, names...) && p.vod != nil {
+			p.vod.author = nil
 		}
 	})
 }
 
-func navGroup(c *ui.Context, s string) ui.Element {
-	return ui.Text(c, s).FontSize(12).FontWeight(700).TextColor(c.Theme().TextMuted).Padding(6, 12)
+// pageView is the page of p that shows.
+func (a *App) pageView(c *ui.Context, p *platform) {
+	nf := p.feeds()
+	switch {
+	case p.page < nf:
+		p.vod.feed = p.page
+		a.vodView(c, p.vod)
+	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil:
+		p.vod.feed = nf // vodView shows what the search found
+		a.vodView(c, p.vod)
+	case p.page >= p.pageCount():
+		a.searchView(c, p, a.state(p.live))
+	case p.page == nf:
+		a.rooms(c, p.live, a.state(p.live).recommend)
+	default:
+		a.areas(c, p.live, a.state(p.live))
+	}
+}
+
+// searchBox is the search in the title bar: of rooms while the platform
+// shows live rooms, else of its videos.
+func (a *App) searchBox(c *ui.Context, p *platform) {
+	if !p.onLive() {
+		vs := p.vod
+		if ui.SearchField(c.Key("vq-"+p.id), &vs.query).Placeholder("搜索" + p.name + "视频，或粘贴链接").
+			Label("搜索视频").Width(280).Radius(pillRadius).Submitted() {
+			a.submitSearch(vs)
+			if vs.feed >= p.feeds() {
+				p.showSearch(false)
+				vs.author = nil
+			}
+		}
+		return
+	}
+	s, st := p.live, a.state(p.live)
+	if ui.SearchField(c.Key("q-"+p.id), &st.query).Placeholder("搜索" + p.name + "直播间或房间号").
+		Label("搜索直播间").Width(280).Radius(pillRadius).Submitted() {
+		q := strings.TrimSpace(st.query)
+		if q == "" {
+			return
+		}
+		st.searched = q
+		st.search = newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
+			return s.Search(ctx, q, page)
+		})
+		p.showSearch(true)
+	}
 }
 
 // navItem is a row of the sidebar: white and bold while chosen.
@@ -194,6 +200,11 @@ func navItem(c *ui.Context, key, label string, chosen bool) ui.Element {
 
 // rooms shows l as a grid of covers, loading pages as it scrolls.
 func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
+	if len(l.rooms) == 0 && l.err == nil && (l.loading || l.more) {
+		a.more(l)
+		skeletonGrid(c, fmt.Sprintf("skel-%p", l), roomText)
+		return
+	}
 	if len(l.rooms) == 0 {
 		ui.Column(c.Key(fmt.Sprintf("empty-%p", l))).Grow(1).Center().Gap(10).Children(func() {
 			switch {
@@ -223,7 +234,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		}
 		return "tail"
 	}
-	ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, 232, 222, func(i int) {
+	cardGrid(c, ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
 		if i >= len(l.rooms) {
 			ui.Column(c).Grow(1).Center().Children(func() {
 				if l.err != nil {
@@ -239,19 +250,21 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 			return
 		}
 		a.roomCard(c, s, l.rooms[i])
-	}).Grow(1).Padding(0, 16, 24).Gap(8)
+	}))
 }
 
 func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 	t := c.Theme()
 	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(r.Title)
-	if card.Hovered() {
+	hovered := card.Hovered()
+	if hovered {
 		card.Background(t.SurfaceHover)
 	}
 	card.OnClick(func() { a.openRoom(s, r) }).Children(func() {
-		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(6).Children(func() {
-			netimage.Image(c, r.Cover, netimage.Options{MaxSide: 480}).Fill().Radius(6)
+		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
+			cover(c, r.Cover, hovered)
 			liveBadge(c, count(r.Online)).Absolute().Left(6).Bottom(6)
+			coverPlay(c, hovered)
 		})
 		ui.Text(c, r.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
 		ui.Text(c, r.User).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
@@ -281,8 +294,8 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 		return
 	}
 	if st.sub != nil {
-		ui.Row(c).Padding(4, 24, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-			if pill(ui.Button(c.Key("back"), "‹ 全部分区")).Clicked() {
+		ui.Row(c).Padding(4, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
+			if backPill(c.Key("back"), "全部分区").Clicked() {
 				st.sub, st.area = nil, nil
 			}
 			if st.sub != nil {
@@ -294,8 +307,8 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 		}
 		return
 	}
-	ui.Row(c).Grow(1).Children(func() {
-		ui.Scroll(c.Key("cat-list")).Width(148).Shrink(0).Padding(0, 8, 16, 16).Gap(2).Children(func() {
+	ui.Row(c).Grow(1).Basis(0).MinHeight(0).Clip().AlignItems(ui.Stretch).Children(func() {
+		ui.Scroll(c.Key("cat-list")).Width(148).Shrink(0).Padding(cardPadTop, 8, 16, 16).Gap(2).Children(func() {
 			for i, cat := range st.cats {
 				if navItem(c, "cat-"+cat.ID, cat.Name, i == st.cat).Clicked() {
 					st.cat = i
@@ -318,44 +331,60 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 					return s.CategoryRooms(ctx, sub, page)
 				})
 			}).Children(func() {
+				var pic ui.Element
 				if sub.Pic != "" {
-					netimage.Image(c, sub.Pic, netimage.Options{MaxSide: 160}).Size(64, 64).Radius(12)
+					pic = netimage.Image(c, sub.Pic, netimage.Options{MaxSide: 160}).Size(64, 64).Radius(12)
 				} else {
-					ui.Box(c).Size(64, 64).Radius(12).Background(t.Surface).Center().Children(func() {
+					pic = ui.Box(c).Size(64, 64).Radius(12).Background(t.Surface).Center().Children(func() {
 						ui.Text(c, firstRune(sub.Name)).FontSize(24).TextColor(t.TextMuted)
 					})
 				}
+				z := float32(1)
+				if tile.Hovered() {
+					z = 1.08
+				}
+				z = pic.AnimateTo("zoom", z, coverZoom)
+				pic.Scale(z, z)
 				ui.Text(c, sub.Name).FontSize(12).SingleLine().Ellipsis("…")
 			})
-		}).Grow(1).Padding(0, 16, 24, 8).Gap(8)
+		}).Grow(1).Padding(cardPadTop, 16, 24, 8).Gap(8)
 	})
 }
 
-func (a *App) searchView(c *ui.Context, s site.Site, st *siteState) {
-	ui.Row(c).Padding(4, 24, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-		if ui.SearchField(c.Key("q-"+s.ID()), &st.query).Placeholder("搜索" + s.Name() + "直播间").Width(320).Radius(pillRadius).Submitted() {
-			q := strings.TrimSpace(st.query)
-			if q != "" {
-				st.searched = q
-				st.search = newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
-					return s.Search(ctx, q, page)
-				})
-			}
-		}
-		ui.Spacer(c)
-		ui.TextInput(c.Key("rid-"+s.ID()), &st.roomID).Placeholder("房间号").Width(140).Radius(pillRadius).PaddingX(14)
-		if pill(ui.PrimaryButton(c.Key("open-rid"), "打开房间")).Disabled(strings.TrimSpace(st.roomID) == "").Clicked() {
-			id := strings.TrimSpace(st.roomID)
-			a.openRoom(s, site.Room{ID: id, Title: id, User: id})
-		}
-	})
+// searchView is what the search in the title bar found; a number is
+// also a room to open.
+func (a *App) searchView(c *ui.Context, p *platform, st *siteState) {
+	s := p.live
 	if st.search == nil {
 		ui.Column(c).Grow(1).Center().Children(func() {
-			emptyNote(c, "输入关键词后按回车搜索，或在右边填房间号直接打开")
+			emptyNote(c, "在右上角输入关键词或房间号，按回车搜索")
 		})
 		return
 	}
+	q := st.searched
+	ui.Row(c).Padding(4, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
+		pageTitle(c, "搜索“"+q+"”").Shrink(1)
+		if clearSearch(c, "clear-live").Clicked() {
+			st.query = ""
+			p.closeSearch()
+		}
+		if digits(q) {
+			if pill(ui.PrimaryButton(c.Key("open-rid"), "打开房间 "+q)).Clicked() {
+				a.openRoom(s, site.Room{ID: q, Title: q, User: q})
+			}
+		}
+	})
 	a.rooms(c, s, st.search)
+}
+
+// digits reports whether s is a number, as a room's.
+func digits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func firstRune(s string) string {

@@ -326,9 +326,9 @@ func (vw *videoWindow) stage(c *ui.Context) {
 func (vw *videoWindow) picture(c *ui.Context) {
 	pl := vw.player
 	if pl == nil {
-		ui.Column(c).Center().Gap(12).Children(func() {
+		stageWait(c, vw.video.Cover, func() {
 			if vw.err != nil {
-				ui.Text(c, vw.err.Error()).TextColor(colOnMedia).FontWeight(700).MaxLines(3).TextAlign(ui.Center).MaxWidth(420)
+				stageError(c, vw.err)
 				if pill(ui.PrimaryButton(c.Key("vretry"), "重试")).Clicked() {
 					vw.detail = nil
 					vw.load(vw.part, 0, -1)
