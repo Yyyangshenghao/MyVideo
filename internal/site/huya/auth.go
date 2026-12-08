@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,6 +87,9 @@ func (s *Site) UseProfile(dir string) {
 	var ss session
 	if json.Unmarshal(b, &ss) == nil && ss.uid() > 0 {
 		s.sess = &ss
+		if ss.Name == "" || ss.Avatar == "" {
+			go s.fillProfile(&ss)
+		}
 	}
 }
 
@@ -266,27 +271,64 @@ func (s *Site) signedIn(ctx context.Context, hc *http.Client, domainURLs json.Ra
 	return s.save(ss)
 }
 
-// profile reads the account's nickname and avatar, from its cookies or
-// else from huya.com, as well as it can.
+// profile reads the account's nickname and avatar, from its cookies, or
+// else from huya.com: checkLogin's, or the personal center's page.
 func profile(ctx context.Context, ss *session) (name, avatar string) {
 	name, _ = url.QueryUnescape(ss.Cookies["nickname"])
 	avatar, _ = url.QueryUnescape(ss.Cookies["avatar"])
-	if name != "" {
-		return name, site.HTTPS(avatar)
+	h := map[string]string{"Cookie": ss.cookieHeader(), "Referer": "https://www.huya.com/"}
+	if name == "" || avatar == "" {
+		var r struct {
+			UserNick string `json:"userNick"`
+			UserLogo string `json:"userLogo"`
+		}
+		if body, _, err := site.Get(ctx, "https://www.huya.com/udb_web/checkLogin.php", nil, h); err == nil && json.Unmarshal(body, &r) == nil {
+			name, avatar = firstNonEmpty(name, r.UserNick), firstNonEmpty(avatar, r.UserLogo)
+		}
 	}
-	var r struct {
-		Nick   string `json:"nick"`
-		Avatar string `json:"avatar"`
-		Data   struct {
-			Nick   string `json:"nick"`
-			Avatar string `json:"avatar"`
-		} `json:"data"`
+	if name == "" || avatar == "" {
+		if body, _, err := site.Get(ctx, "https://i.huya.com/", nil, h); err == nil {
+			n, a := centerProfile(string(body))
+			name, avatar = firstNonEmpty(name, n), firstNonEmpty(avatar, a)
+		}
 	}
-	body, _, err := site.Get(ctx, "https://www.huya.com/udb_web/checkLogin.php", nil, map[string]string{"Cookie": ss.cookieHeader(), "Referer": "https://www.huya.com/"})
-	if err == nil && json.Unmarshal(body, &r) == nil {
-		return firstNonEmpty(r.Nick, r.Data.Nick), site.HTTPS(firstNonEmpty(r.Avatar, r.Data.Avatar))
+	return name, site.HTTPS(avatar)
+}
+
+var (
+	centerAvatar = regexp.MustCompile(`class="user_icon"\s+src="([^"]+)"`)
+	centerNick   = regexp.MustCompile(`class="uesr_n">([^<]+)<`) // sic
+)
+
+// centerProfile is the nickname and avatar on i.huya.com, the account's
+// personal center.
+func centerProfile(page string) (name, avatar string) {
+	if m := centerNick.FindStringSubmatch(page); m != nil {
+		name = html.UnescapeString(strings.TrimSpace(m[1]))
 	}
-	return "", ""
+	if m := centerAvatar.FindStringSubmatch(page); m != nil {
+		avatar = html.UnescapeString(m[1])
+	}
+	return name, avatar
+}
+
+// fillProfile reads the profile of a session saved without one, as
+// those of before profile read the personal center, and keeps it.
+func (s *Site) fillProfile(ss *session) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	name, avatar := profile(ctx, ss)
+	if name == "" && avatar == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.sess != ss {
+		s.mu.Unlock()
+		return
+	}
+	next := &session{Cookies: ss.Cookies, Name: firstNonEmpty(ss.Name, name), Avatar: firstNonEmpty(ss.Avatar, avatar)}
+	s.mu.Unlock()
+	_ = s.save(next)
 }
 
 func (s *Site) CancelLogin() {

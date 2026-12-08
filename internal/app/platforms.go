@@ -293,20 +293,61 @@ var (
 	iconSettings    = chromeIcon(`<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>`)
 )
 
-// platformMark is a platform's round mark: the account's avatar when one
-// is given and has come, else its first character on charcoal: never an
-// empty circle while the avatar loads or when it cannot.
-func platformMark(c *ui.Context, p *platform, avatar string, size float32) {
+// platformLogo is a platform's official logo, or its first character on
+// charcoal while it loads, when it cannot, or for one without a logo.
+func platformLogo(c *ui.Context, p *platform, size float32) {
 	t := c.Theme()
-	if avatar != "" {
-		opt := netimage.Options{MaxSide: 96}
-		if src, _ := netimage.Load(c, avatar, opt); src != nil {
-			netimage.Image(c, avatar, opt).Size(size, size).Radius(size / 2).Shrink(0)
+	if icon := appIcons[p.id]; icon != "" {
+		opt := netimage.Options{MaxSide: 192}
+		if src, _ := netimage.Load(c, icon, opt); src != nil {
+			netimage.Image(c, icon, opt).Size(size, size).Radius(size * 0.24).Shrink(0)
+			return
+		}
+	}
+	if p.id == "huya" {
+		// The logo is the tiger and the wordmark beside it: the box shows
+		// the tiger alone, as wide as the box and in its middle.
+		opt := netimage.Options{MaxSide: 480}
+		if src, _ := netimage.Load(c, huyaLogo, opt); src != nil {
+			k := size / huyaTiger.w
+			ui.Box(c).Size(size, size).Shrink(0).Clip().Children(func() {
+				netimage.Image(c, huyaLogo, opt).Size(huyaLogoW*k, huyaLogoH*k).Absolute().
+					Left(-huyaTiger.x * k).Top(size/2 - huyaTiger.cy*k)
+			})
 			return
 		}
 	}
 	ui.Box(c).Size(size, size).Radius(size / 2).Shrink(0).Background(t.SurfacePressed).Center().Children(func() {
 		ui.Text(c, firstRune(p.name)).FontSize(size * 0.45).FontWeight(700).TextColor(t.Text)
+	})
+}
+
+// avatarImage is the account's avatar at size once it has come, and
+// whether it has: never an empty circle while it loads or when it cannot.
+func avatarImage(c *ui.Context, avatar string, size float32) bool {
+	if avatar == "" {
+		return false
+	}
+	opt := netimage.Options{MaxSide: 96}
+	if src, _ := netimage.Load(c, avatar, opt); src == nil {
+		return false
+	}
+	netimage.Image(c, avatar, opt).Size(size, size).Radius(size / 2).Shrink(0)
+	return true
+}
+
+// platformMark is a platform's logo, with the account's avatar, when one
+// is given and has come, small at its bottom right, ringed in ring.
+func platformMark(c *ui.Context, p *platform, avatar string, size float32, ring ui.Color) {
+	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		platformLogo(c, p, size)
+		if avatar == "" {
+			return
+		}
+		badge := float32(int(size * 0.5))
+		ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(badge+4, badge+4).Radius(badge/2 + 2).Background(ring).Center().Children(func() {
+			avatarImage(c, avatar, badge)
+		})
 	})
 }
 
@@ -358,7 +399,7 @@ func (a *App) platformPill(c *ui.Context) {
 		b.Background(t.Surface)
 	}
 	b.Children(func() {
-		platformMark(c, p, "", 24)
+		platformLogo(c, p, 24)
 		ui.Text(c, p.name).FontSize(15).FontWeight(700).SingleLine()
 		turn := float32(0)
 		if a.menuOpen {
@@ -411,7 +452,7 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 						avatar = acct.Avatar
 					}
 				}
-				platformMark(c, p, avatar, 32)
+				platformMark(c, p, avatar, 32, t.Surface)
 				ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 					w := 400
 					if chosen {
@@ -470,7 +511,11 @@ func (a *App) accountButton(c *ui.Context) {
 	if b.Hovered() {
 		b.Background(t.SurfaceHover)
 	}
-	b.Center().Children(func() { platformMark(c, p, acct.Avatar, 28) })
+	b.Center().Children(func() {
+		if !avatarImage(c, acct.Avatar, 28) {
+			platformLogo(c, p, 28)
+		}
+	})
 	if b.Clicked() {
 		a.manageOpen = true
 	}
@@ -527,7 +572,7 @@ func (a *App) manageRow(c *ui.Context, p *platform, last bool) {
 		row.Background(t.SurfaceHover)
 	}
 	row.Children(func() {
-		platformMark(c, p, acct.Avatar, 40)
+		platformMark(c, p, acct.Avatar, 40, t.Surface)
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 			name := t.Text
 			if p.off {
