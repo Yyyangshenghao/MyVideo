@@ -5,12 +5,14 @@
 //	go run ./cmd/sitecheck huya search 英雄联盟
 //	go run ./cmd/sitecheck huya room 660000  # detail, qualities, stream
 //	go run ./cmd/sitecheck huya danmaku 660000  # the room's chat for 20s
+//	go run ./cmd/sitecheck huya follow       # the signed-in app account's followed rooms
 package main
 
 import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"myvideo/internal/site"
@@ -19,7 +21,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sitecheck <site> [search <keyword> | room <id> | danmaku <id>]")
+		fmt.Fprintln(os.Stderr, "usage: sitecheck <site> [search <keyword> | room <id> | danmaku <id> | follow]")
 		os.Exit(2)
 	}
 	s := sites.ByID(os.Args[1])
@@ -37,6 +39,8 @@ func main() {
 		err = room(ctx, s, os.Args[3])
 	case len(os.Args) >= 4 && os.Args[2] == "danmaku":
 		err = danmaku(ctx, s, os.Args[3])
+	case len(os.Args) >= 3 && os.Args[2] == "follow":
+		err = follow(ctx, s)
 	default:
 		err = overview(ctx, s)
 	}
@@ -135,6 +139,31 @@ func danmaku(ctx context.Context, s site.Site, id string) error {
 		return nil
 	}
 	return err
+}
+
+// follow lists the rooms the account the app is signed in to follows.
+func follow(ctx context.Context, s site.Site) error {
+	f, ok := s.(site.FollowLister)
+	if !ok {
+		return fmt.Errorf("%s has no followed rooms", s.ID())
+	}
+	if p, ok := s.(interface{ UseProfile(dir string) }); ok {
+		if base, err := os.UserConfigDir(); err == nil {
+			p.UseProfile(filepath.Join(base, "MyVideo", s.ID()))
+		}
+	}
+	p, err := f.Followed(ctx, 1)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d rooms, more=%v\n", len(p.Rooms), p.HasMore)
+	for i, r := range p.Rooms {
+		if i == 10 {
+			break
+		}
+		fmt.Printf("  [%s] %s · %s · offline=%v online=%d\n", r.ID, r.Title, r.User, r.Offline, r.Online)
+	}
+	return nil
 }
 
 func printRooms(rooms []site.Room, n int) {

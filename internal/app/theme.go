@@ -149,6 +149,13 @@ func liveBadge(c *ui.Context, s string) ui.Element {
 	})
 }
 
+// offlineBadge marks the cover of a room not live now.
+func offlineBadge(c *ui.Context) ui.Element {
+	return ui.Row(c).Padding(2, 7).Radius(4).Background(colScrim).Children(func() {
+		ui.Text(c, "未开播").FontSize(11).FontWeight(700).TextColor(colOnMedia)
+	})
+}
+
 var (
 	iconPlay  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>`))
 	iconPause = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`))

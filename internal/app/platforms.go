@@ -55,12 +55,29 @@ func (p *platform) feeds() int {
 	return len(p.vod.p.Feeds())
 }
 
+// follows is the platform's list of followed rooms, or nil.
+func (p *platform) follows() site.FollowLister {
+	f, _ := p.live.(site.FollowLister)
+	return f
+}
+
 func (p *platform) pageCount() int {
 	n := p.feeds()
 	if p.live != nil {
 		n += 2
 	}
+	if p.follows() != nil {
+		n++
+	}
 	return n
+}
+
+// followPage is the index of the page of followed rooms, or -1.
+func (p *platform) followPage() int {
+	if p.follows() == nil {
+		return -1
+	}
+	return p.feeds() + 1
 }
 
 // pageNames are the chips over the platform's pages.
@@ -72,11 +89,15 @@ func (p *platform) pageNames() []string {
 		}
 	}
 	if p.live != nil {
+		rec, areas := "推荐", "分区"
 		if p.vod != nil {
-			names = append(names, "直播", "直播分区")
-		} else {
-			names = append(names, "推荐", "分区")
+			rec, areas = "直播", "直播分区"
 		}
+		names = append(names, rec)
+		if p.follows() != nil {
+			names = append(names, "关注")
+		}
+		names = append(names, areas)
 	}
 	return names
 }

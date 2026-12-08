@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/netimage"
 
 	"myvideo/internal/site"
+	"myvideo/internal/vod"
 )
 
 // roomList is a list of rooms read a page at a time.
@@ -22,6 +23,7 @@ type roomList struct {
 	err     error
 	gen     int // bumped by reset, so that a stale page is dropped
 	grid    ui.GridState
+	empty   string // what an empty list says, if not the default
 }
 
 func newRoomList(fetch func(ctx context.Context, page int) (site.RoomPage, error)) *roomList {
@@ -31,6 +33,8 @@ func newRoomList(fetch func(ctx context.Context, page int) (site.RoomPage, error
 // siteState is what the browser shows of one site.
 type siteState struct {
 	recommend *roomList
+	followed  *roomList // nil until shown, and again for another account
+	followAs  string    // the account followed lists
 	cats      []site.Category
 	catsErr   error
 	catsBusy  bool
@@ -136,8 +140,13 @@ func (a *App) pageChips(c *ui.Context, p *platform) {
 		return
 	}
 	ui.Row(c).Wrap().Shrink(0).Padding(4, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
-		if chips(c, "pages-"+p.id, &p.page, names...) && p.vod != nil {
-			p.vod.author = nil
+		if chips(c, "pages-"+p.id, &p.page, names...) {
+			if p.vod != nil {
+				p.vod.author = nil
+			}
+			if p.page == p.followPage() {
+				a.state(p.live).followed = nil // who is live has changed since
+			}
 		}
 	})
 }
@@ -156,9 +165,39 @@ func (a *App) pageView(c *ui.Context, p *platform) {
 		a.searchView(c, p, a.state(p.live))
 	case p.page == nf:
 		a.rooms(c, p.live, a.state(p.live).recommend)
+	case p.page == p.followPage():
+		a.followView(c, p)
 	default:
 		a.areas(c, p.live, a.state(p.live))
 	}
+}
+
+// followView is the rooms the platform's account follows, live first;
+// signed out, it asks to sign in.
+func (a *App) followView(c *ui.Context, p *platform) {
+	st := a.state(p.live)
+	auth := p.auth()
+	var acct vod.Account
+	signed := auth == nil
+	if auth != nil {
+		acct, signed = auth.Account()
+	}
+	if !signed {
+		st.followed = nil
+		ui.Column(c.Key("follow-login")).Grow(1).Center().Gap(10).Children(func() {
+			emptyNote(c, "登录"+p.name+"后才能看「关注」")
+			if pill(ui.PrimaryButton(c.Key("follow-login-"+p.id), "扫码登录")).Clicked() {
+				a.loginTo(p)
+			}
+		})
+		return
+	}
+	if st.followed == nil || st.followAs != acct.ID {
+		f := p.follows()
+		st.followed, st.followAs = newRoomList(f.Followed), acct.ID
+		st.followed.empty = "还没有关注的主播"
+	}
+	a.rooms(c, p.live, st.followed)
 }
 
 // searchBox is the search in the title bar: of rooms while the platform
@@ -227,6 +266,8 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 			case l.loading || l.more:
 				a.more(l)
 				ui.Spinner(c)
+			case l.empty != "":
+				emptyNote(c, l.empty)
 			default:
 				emptyNote(c, "这里暂时没有开播的直播间")
 			}
@@ -273,7 +314,11 @@ func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 	card.OnClick(func() { a.openRoom(s, r) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, r.Cover, hovered)
-			liveBadge(c, count(r.Online)).Absolute().Left(6).Bottom(6)
+			if r.Offline {
+				offlineBadge(c).Absolute().Left(6).Bottom(6)
+			} else {
+				liveBadge(c, count(r.Online)).Absolute().Left(6).Bottom(6)
+			}
 			coverPlay(c, hovered)
 		})
 		ui.Text(c, r.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")

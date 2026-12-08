@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -112,5 +113,27 @@ func TestPlatformsStartOnlyWhenWanted(t *testing.T) {
 	a.loginTo(solo)
 	if starts != 1 {
 		t.Fatalf("starts = %d, want 1", starts)
+	}
+}
+
+type followSite struct{ fakeSite }
+
+func (followSite) Followed(context.Context, int) (site.RoomPage, error) { return site.RoomPage{}, nil }
+
+func TestFollowPage(t *testing.T) {
+	solo := &platform{id: "huya", live: followSite{fakeSite{id: "huya"}}}
+	if got := solo.pageNames(); len(got) != 3 || got[1] != "关注" || solo.followPage() != 1 || solo.pageCount() != 3 {
+		t.Fatalf("huya pages = %v, follow at %d", got, solo.followPage())
+	}
+	both := &platform{id: "x", live: followSite{fakeSite{id: "x"}}, vod: &vodState{p: fakeVOD{id: "x"}}}
+	if got := both.pageNames(); len(got) != 5 || got[3] != "关注" || both.followPage() != 3 {
+		t.Fatalf("pages = %v, follow at %d", got, both.followPage())
+	}
+	both.page = 3
+	if !both.onLive() {
+		t.Fatal("关注 shows live rooms")
+	}
+	if plain := (&platform{live: fakeSite{id: "b"}}); plain.followPage() != -1 || plain.pageCount() != 2 {
+		t.Fatal("a site without follows has no 关注")
 	}
 }

@@ -30,6 +30,9 @@ type Room struct {
 	Cover  string
 	User   string
 	Online int64
+	// Offline marks a room not live now, which only a list of followed
+	// rooms holds; the zero value is live.
+	Offline bool
 }
 
 // RoomPage is one page of a list of rooms.
@@ -90,6 +93,12 @@ type DanmakuReader interface {
 // account it is signed in to (it is a vod.Auth too).
 type DanmakuSender interface {
 	SendDanmaku(ctx context.Context, d *Detail, text string) error
+}
+
+// FollowLister is a Site that lists the rooms its signed-in account
+// follows (it is a vod.Auth too), live ones first.
+type FollowLister interface {
+	Followed(ctx context.Context, page int) (RoomPage, error)
 }
 
 // Site is one platform.
