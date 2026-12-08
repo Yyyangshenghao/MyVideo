@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
@@ -293,12 +294,16 @@ var (
 )
 
 // platformMark is a platform's round mark: the account's avatar when one
-// is given, else its first character on charcoal.
+// is given and has come, else its first character on charcoal: never an
+// empty circle while the avatar loads or when it cannot.
 func platformMark(c *ui.Context, p *platform, avatar string, size float32) {
 	t := c.Theme()
 	if avatar != "" {
-		netimage.Image(c, avatar, netimage.Options{MaxSide: 96}).Size(size, size).Radius(size / 2).Shrink(0)
-		return
+		opt := netimage.Options{MaxSide: 96}
+		if src, _ := netimage.Load(c, avatar, opt); src != nil {
+			netimage.Image(c, avatar, opt).Size(size, size).Radius(size / 2).Shrink(0)
+			return
+		}
 	}
 	ui.Box(c).Size(size, size).Radius(size / 2).Shrink(0).Background(t.SurfacePressed).Center().Children(func() {
 		ui.Text(c, firstRune(p.name)).FontSize(size * 0.45).FontWeight(700).TextColor(t.Text)
@@ -343,7 +348,7 @@ func (a *App) platformPill(c *ui.Context) {
 	t := c.Theme()
 	p := a.cur
 	b := ui.ButtonBase(c.Key("platform-pill")).Row().Height(36).Padding(0, 12, 0, 6).Gap(8).Radius(pillRadius).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切换平台").Tooltip("切换平台")
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切换平台").Tooltip("切换平台").Transition(hoverFade)
 	switch {
 	case a.menuOpen:
 		b.Background(t.SurfacePressed)
@@ -355,12 +360,22 @@ func (a *App) platformPill(c *ui.Context) {
 	b.Children(func() {
 		platformMark(c, p, "", 24)
 		ui.Text(c, p.name).FontSize(15).FontWeight(700).SingleLine()
-		ui.Icon(c, iconChevronDown).Size(16, 16).TextColor(t.TextMuted)
+		turn := float32(0)
+		if a.menuOpen {
+			turn = 180
+		}
+		chev := ui.Icon(c.Key("chevron"), iconChevronDown).Size(16, 16).TextColor(t.TextMuted)
+		chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
 	})
 	if b.Clicked() {
 		a.menuOpen = !a.menuOpen
 	}
 }
+
+// menuMotion brings a menu down out of its button, a little small and
+// clear, and takes it back up faster than it came.
+var menuMotion = ui.ElementTransition{Colors: true, Duration: 180 * time.Millisecond,
+	Enter: &ui.Motion{Opacity: 0, Y: -6, Scale: 0.97}, Exit: &ui.Motion{Opacity: 0, Y: -4, Scale: 0.98}, ExitDuration: 120 * time.Millisecond}
 
 // platformMenu is the switcher's menu under the pill at x: the platforms
 // turned on, and the way to 平台与账号.
@@ -378,14 +393,17 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 			return false
 		})
 	ui.Column(c.Key("platform-menu")).Absolute().Top(48).Left(x).Width(264).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).Children(func() {
+		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		TransformOrigin(0.15, 0).Transition(menuMotion).Children(func() {
 		for i, p := range a.shownPlatforms() {
 			chosen := p == a.cur
 			b := ui.ButtonBase(c.Key("platform-"+p.id)).Row().Padding(8, 10).Gap(10).Radius(10).
-				AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切换到" + p.name).AccessSelected(chosen)
+				AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切换到" + p.name).AccessSelected(chosen).Transition(hoverFade)
+			bg := t.SurfaceHover.Alpha(0)
 			if b.Hovered() {
-				b.Background(t.SurfaceHover)
+				bg = t.SurfaceHover
 			}
+			b.Background(bg)
 			b.Children(func() {
 				avatar := ""
 				if auth := p.auth(); auth != nil {

@@ -155,9 +155,7 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 	feeds := st.p.Feeds()
 	if st.feed >= len(feeds) { // what the search in the title bar found
 		if st.search == nil {
-			ui.Column(c).Grow(1).Center().Children(func() {
-				emptyNote(c, "在右上角输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
-			})
+			emptyState(c, "vod-search-hint", iconEmptySearch, "在右上角输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
 			return
 		}
 		ui.Row(c).Padding(0, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
@@ -172,8 +170,7 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 	f := feeds[st.feed]
 	if f.NeedsLogin && st.auth != nil {
 		if _, ok := st.auth.Account(); !ok {
-			ui.Column(c.Key("need-login")).Grow(1).Center().Gap(10).Children(func() {
-				emptyNote(c, "登录"+st.p.Name()+"后才能看「"+f.Name+"」")
+			emptyState(c, "need-login", iconEmptyLogin, "登录"+st.p.Name()+"后才能看「"+f.Name+"」", func() {
 				if pill(ui.PrimaryButton(c.Key("login-"+f.ID), "扫码登录")).Clicked() {
 					a.openLogin(st)
 				}
@@ -214,14 +211,14 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		return
 	}
 	if len(l.videos) == 0 {
-		ui.Column(c.Key(fmt.Sprintf("vempty-%p", l))).Grow(1).Center().Gap(10).Children(func() {
-			switch {
-			case l.err != nil:
-				msg := l.err.Error()
-				if errors.Is(l.err, vod.ErrLoginRequired) {
-					msg = "需要登录"
-				}
-				emptyNote(c, msg).MaxLines(3)
+		key := fmt.Sprintf("vempty-%p", l)
+		switch {
+		case l.err != nil:
+			msg := l.err.Error()
+			if errors.Is(l.err, vod.ErrLoginRequired) {
+				msg = "需要登录"
+			}
+			emptyState(c, key, iconEmptyError, msg, func() {
 				a.retryButton(c, st, "vempty", l.err, func() {
 					if l.next != "" {
 						l.err = nil // the page that failed, again
@@ -229,13 +226,13 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 						l.reset()
 					}
 				}, "重试")
-			case l.more():
-				a.loadVideos(l)
-				ui.Spinner(c)
-			default:
-				emptyNote(c, "这里还没有视频")
-			}
-		})
+			})
+		case l.more():
+			a.loadVideos(l)
+			ui.Column(c.Key(key)).Grow(1).Center().Children(func() { ui.Spinner(c) })
+		default:
+			emptyState(c, key, iconEmptyVideo, "这里还没有视频")
+		}
 		return
 	}
 	n := len(l.videos)
@@ -267,11 +264,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 
 func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
 	t := c.Theme()
-	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(v.Title)
-	hovered := card.Hovered()
-	if hovered {
-		card.Background(t.SurfaceHover)
-	}
+	card, hovered := coverCard(c, v.Title)
 	card.OnClick(func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)

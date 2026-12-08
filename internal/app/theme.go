@@ -88,14 +88,28 @@ func clearSearch(c *ui.Context, key string) ui.Element {
 	})
 }
 
-// chip is a pill choosing between pages: near white when chosen.
-func chip(c *ui.Context, label string, chosen bool) ui.Element {
+// Motion of the browser, after DESIGN.md: colors fade, things that move
+// spring, and a page's content comes up from a little below.
+var (
+	hoverFade = ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond}
+	pageEnter = ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond,
+		Enter: &ui.Motion{Opacity: 0, Y: 10}, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 160 * time.Millisecond}
+)
+
+// chipMark is the identity of the near-white fill of a row of chips: it
+// moves to the chip chosen rather than jumping there.
+type chipMark struct{ row string }
+
+// chip is a pill choosing between pages: near white when chosen, the
+// fill sliding over from the chip chosen before; row names its row.
+func chip(c *ui.Context, row, label string, chosen bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Radius(pillRadius).Padding(6, 14).Cursor(ui.CursorPointer).Label(label).Role(ui.RoleTab).AccessSelected(chosen)
+	b := ui.ButtonBase(c).Radius(pillRadius).Padding(6, 14).Cursor(ui.CursorPointer).Label(label).Role(ui.RoleTab).AccessSelected(chosen).
+		Transition(hoverFade)
 	text := t.Text
 	switch {
 	case chosen:
-		b.Background(t.Accent)
+		b.Background(t.Surface)
 		text = t.AccentText
 	case b.Hovered():
 		b.Background(t.SurfaceHover)
@@ -103,26 +117,55 @@ func chip(c *ui.Context, label string, chosen bool) ui.Element {
 		b.Background(t.Surface)
 	}
 	return b.Children(func() {
+		if chosen {
+			ui.Box(c.Key("chip-mark")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(pillRadius).Background(t.Accent).IgnoreInput(true).
+				Transition(ui.ElementTransition{Match: chipMark{row}, Position: true, Size: true, Animation: &ui.Snappy})
+		}
 		w := 400
 		if chosen {
 			w = 700
 		}
-		ui.Text(c, label).FontWeight(w).TextColor(text).SingleLine()
+		l := ui.Text(c, label).FontWeight(w).SingleLine().ZIndex(1) // over the fill
+		l.TextColor(l.AnimateColor("ink", text, ui.Animation{Duration: 160 * time.Millisecond}))
 	})
 }
 
 // chips is a row of chips over labels, one of them *chosen; it reports a
-// new choice.
-func chips(c *ui.Context, key string, chosen *int, labels ...string) bool {
+// new choice. A hairline sets the labels from split on apart from those
+// before, when split is inside them.
+func chips(c *ui.Context, key string, chosen *int, split int, labels ...string) bool {
+	t := c.Theme()
 	changed := false
 	ui.Row(c.Key(key)).Gap(8).AlignItems(ui.Center).Role(ui.RoleTabList).Children(func() {
 		for i, l := range labels {
-			if chip(c.Key(key+"-"+l), l, i == *chosen).Clicked() && i != *chosen {
+			if i == split && i > 0 {
+				ui.Box(c.Key(key+"-split")).Size(1, 16).Margin(0, 4).Background(t.Border)
+			}
+			if chip(c.Key(key+"-"+l), key, l, i == *chosen).Clicked() && i != *chosen {
 				*chosen, changed = i, true
 			}
 		}
 	})
 	return changed
+}
+
+// coverCard is a card of a grid of covers: bare at rest, surface-hover
+// fading in under the pointer, and giving a little under a press. It
+// reports whether the pointer is over it.
+func coverCard(c *ui.Context, label string) (ui.Element, bool) {
+	t := c.Theme()
+	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(label).Transition(hoverFade)
+	hovered := card.Hovered()
+	bg := t.SurfaceHover.Alpha(0)
+	if hovered {
+		bg = t.SurfaceHover
+	}
+	press := float32(1)
+	if card.Pressed() {
+		press = 0.97
+	}
+	s := card.AnimateTo("press", press, ui.Snappy)
+	return card.Background(bg).Scale(s, s), hovered
 }
 
 // pageTitle is the title over a page's grid.
@@ -133,6 +176,30 @@ func pageTitle(c *ui.Context, s string) ui.Element {
 // emptyNote is what a page says while it has nothing to show.
 func emptyNote(c *ui.Context, s string) ui.Element {
 	return ui.Text(c, s).TextColor(c.Theme().TextMuted).TextAlign(ui.Center).MaxWidth(360)
+}
+
+var (
+	iconEmptyLive   = svgIcon(`<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>`)
+	iconEmptyVideo  = svgIcon(`<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="M10.5 9.5v5l4-2.5z"/>`)
+	iconEmptySearch = svgIcon(`<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>`)
+	iconEmptyLogin  = svgIcon(`<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/>`)
+	iconEmptyError  = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.4v.1"/>`)
+)
+
+// emptyState is a page with nothing to show: a muted icon in a charcoal
+// circle over what it says, coming up as the page does. More, if given,
+// adds what to do next under it.
+func emptyState(c *ui.Context, key string, icon *ui.SVG, s string, more ...func()) {
+	t := c.Theme()
+	ui.Column(c.Key(key)).Grow(1).Center().Gap(14).Padding(24).Transition(pageEnter).Children(func() {
+		ui.Box(c).Size(56, 56).Radius(28).Background(t.Surface).TextColor(t.TextMuted).Center().Children(func() {
+			ui.Icon(c, icon).Size(24, 24)
+		})
+		emptyNote(c, s).MaxLines(3).Ellipsis("…")
+		for _, f := range more {
+			f()
+		}
+	})
 }
 
 // badge is a short text over a cover.
@@ -202,8 +269,10 @@ func coverPlay(c *ui.Context, hovered bool) {
 		target = 1
 	}
 	layer.Opacity(layer.AnimateTo("fade", target, hudFade)).Children(func() {
-		ui.Box(c).Size(44, 44).Radius(22).Background(t.Accent).TextColor(t.AccentText).Center().
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
+		disc := ui.Box(c.Key("disc")).Size(44, 44).Radius(22).Background(t.Accent).TextColor(t.AccentText).Center().
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5))
+		s := disc.AnimateTo("pop", 0.8+0.2*target, ui.Snappy)
+		disc.Scale(s, s).Children(func() {
 			ui.Icon(c, iconPlay).Size(20, 20)
 		})
 	})
@@ -242,7 +311,7 @@ func cardGrid(c *ui.Context, g ui.Element) ui.Element {
 	_, h := c.Size()
 	at := float32(cardFade) / max(h-100, 200)
 	black := ui.RGB(0, 0, 0)
-	return g.Grow(1).Padding(cardPadTop, cardPadX, 24).Gap(cardGap).
+	return g.Grow(1).Padding(cardPadTop, cardPadX, 24).Gap(cardGap).Transition(pageEnter).
 		MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.Transparent, At: 0}, {Color: black, At: at}, {Color: black, At: 1}}})
 }
 

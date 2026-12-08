@@ -140,7 +140,11 @@ func (a *App) pageChips(c *ui.Context, p *platform) {
 		return
 	}
 	ui.Row(c).Wrap().Shrink(0).Padding(4, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
-		if chips(c, "pages-"+p.id, &p.page, names...) {
+		split := -1
+		if p.vod != nil && p.live != nil {
+			split = p.feeds() // the live pages, after the videos
+		}
+		if chips(c, "pages-"+p.id, &p.page, split, names...) {
 			if p.vod != nil {
 				p.vod.author = nil
 			}
@@ -184,8 +188,7 @@ func (a *App) followView(c *ui.Context, p *platform) {
 	}
 	if !signed {
 		st.followed = nil
-		ui.Column(c.Key("follow-login")).Grow(1).Center().Gap(10).Children(func() {
-			emptyNote(c, "登录"+p.name+"后才能看「关注」")
+		emptyState(c, "follow-login", iconEmptyLogin, "登录"+p.name+"后才能看「关注」", func() {
 			if pill(ui.PrimaryButton(c.Key("follow-login-"+p.id), "扫码登录")).Clicked() {
 				a.loginTo(p)
 			}
@@ -255,23 +258,23 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		return
 	}
 	if len(l.rooms) == 0 {
-		ui.Column(c.Key(fmt.Sprintf("empty-%p", l))).Grow(1).Center().Gap(10).Children(func() {
-			switch {
-			case l.err != nil:
-				emptyNote(c, l.err.Error()).MaxLines(3)
+		key := fmt.Sprintf("empty-%p", l)
+		switch {
+		case l.err != nil:
+			emptyState(c, key, iconEmptyError, l.err.Error(), func() {
 				if pill(ui.Button(c.Key("retry"), "重试")).Clicked() {
 					l.reset()
 					a.more(l)
 				}
-			case l.loading || l.more:
-				a.more(l)
-				ui.Spinner(c)
-			case l.empty != "":
-				emptyNote(c, l.empty)
-			default:
-				emptyNote(c, "这里暂时没有开播的直播间")
-			}
-		})
+			})
+		case l.loading || l.more:
+			a.more(l)
+			ui.Column(c.Key(key)).Grow(1).Center().Children(func() { ui.Spinner(c) })
+		case l.empty != "":
+			emptyState(c, key, iconEmptyLive, l.empty)
+		default:
+			emptyState(c, key, iconEmptyLive, "这里暂时没有开播的直播间")
+		}
 		return
 	}
 	n := len(l.rooms)
@@ -306,11 +309,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 
 func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 	t := c.Theme()
-	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(r.Title)
-	hovered := card.Hovered()
-	if hovered {
-		card.Background(t.SurfaceHover)
-	}
+	card, hovered := coverCard(c, r.Title)
 	card.OnClick(func() { a.openRoom(s, r) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, r.Cover, hovered)
@@ -329,14 +328,15 @@ func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 	t := c.Theme()
 	if st.cats == nil {
-		ui.Column(c.Key("cats-wait")).Grow(1).Center().Gap(10).Children(func() {
-			if st.catsErr != nil {
-				emptyNote(c, st.catsErr.Error())
+		if st.catsErr != nil {
+			emptyState(c, "cats-err", iconEmptyError, st.catsErr.Error(), func() {
 				if pill(ui.Button(c.Key("cats-retry"), "重试")).Clicked() {
 					st.catsErr = nil
 				}
-				return
-			}
+			})
+			return
+		}
+		ui.Column(c.Key("cats-wait")).Grow(1).Center().Gap(10).Children(func() {
 			ui.Spinner(c)
 			if !st.catsBusy {
 				st.catsBusy = true
@@ -411,9 +411,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 func (a *App) searchView(c *ui.Context, p *platform, st *siteState) {
 	s := p.live
 	if st.search == nil {
-		ui.Column(c).Grow(1).Center().Children(func() {
-			emptyNote(c, "在右上角输入关键词或房间号，按回车搜索")
-		})
+		emptyState(c, "live-search-hint", iconEmptySearch, "在右上角输入关键词或房间号，按回车搜索")
 		return
 	}
 	q := st.searched
