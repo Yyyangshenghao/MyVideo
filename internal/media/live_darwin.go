@@ -93,6 +93,7 @@ type Live struct {
 	vod      bool
 	tuned    bool // the buffer suits the length and size, known once the item is ready
 	paused   bool
+	awake    bool // counted among the players keeping the display awake (awake.go)
 	speed    float32
 	capped   bool // playing at maxRateUnready until the item is ready and shown
 	layered  bool // an AVPlayerLayer shows the video
@@ -265,6 +266,7 @@ func openAsset(asset objc.ID, vod, pixels bool) (*Live, error) {
 		// Start with the first decodable segment. AVPlayer still handles rebuffering.
 		l.player.Send(sel("playImmediatelyAtRate:"), l.speed)
 	}
+	holdAwake(&l.awake, true) // l is not shared yet
 	return l, nil
 }
 
@@ -277,6 +279,7 @@ func (l *Live) Play() {
 	defer l.mu.Unlock()
 	if !l.closed && (l.vod || l.paused) {
 		l.paused = false
+		holdAwake(&l.awake, true)
 		if l.seekDone == nil {
 			l.setRateLocked()
 		}
@@ -301,6 +304,7 @@ func (l *Live) Pause() {
 	defer l.mu.Unlock()
 	if !l.closed {
 		l.paused = true
+		holdAwake(&l.awake, false)
 		l.player.Send(sel("pause"))
 	}
 }
@@ -718,6 +722,7 @@ func (l *Live) Close() error {
 		return nil
 	}
 	l.closed = true
+	holdAwake(&l.awake, false)
 	rel := l.release
 	l.release = nil
 	l.player.Send(sel("pause"))

@@ -184,6 +184,7 @@ type Live struct {
 	release       func()
 	vod           bool
 	paused        bool
+	awake         bool // counted among the players keeping the display awake (awake.go)
 	closed        bool
 	speed         float64
 	muted         bool
@@ -448,6 +449,7 @@ func (l *Live) Play() {
 		return
 	}
 	l.paused = false
+	holdAwake(&l.awake, true)
 	muted, speed := l.muted, l.speed
 	vol := l.volumeLocked()
 	vp := l.unlockPinned()
@@ -464,6 +466,7 @@ func (l *Live) Pause() {
 		return
 	}
 	l.paused = true
+	holdAwake(&l.awake, false)
 	if l.split != nil && l.split.p != nil {
 		l.split.p.Pause()
 	}
@@ -710,6 +713,7 @@ func (l *Live) Close() error {
 		return nil
 	}
 	l.closed = true
+	holdAwake(&l.awake, false)
 	l.syncMeterLocked()
 	// Detach under mu so concurrent setup/control calls immediately become no-ops.
 	vp, split, rel := l.vp, l.split, l.release
