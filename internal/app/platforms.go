@@ -250,12 +250,13 @@ func newPlatforms(live []site.Site, vods []*vodState) []*platform {
 
 // prefs is what MyVideo keeps of the window between runs, in settings.json.
 type prefs struct {
-	Platform string            `json:"platform,omitempty"`    // the one showing
-	Disabled []string          `json:"disabled,omitempty"`    // left out of the switcher
-	Solo     bool              `json:"soloAudio,omitempty"`   // 播放窗口's 声音独占
-	Multi    bool              `json:"multiWindow,omitempty"` // a click opens a window of its own
-	Hotkeys  map[string]string `json:"hotkeys,omitempty"`     // 全局快捷键, by action; "" is none
-	Special  []*specialFollow  `json:"special,omitempty"`     // 特别关注
+	Platform string            `json:"platform,omitempty"`        // the one showing
+	Disabled []string          `json:"disabled,omitempty"`        // left out of the switcher
+	Solo     bool              `json:"soloAudio,omitempty"`       // 播放窗口's 声音独占
+	Multi    bool              `json:"multiWindow,omitempty"`     // a click opens a window of its own
+	Detailed bool              `json:"windowsDetailed,omitempty"` // 播放窗口's rows with covers
+	Hotkeys  map[string]string `json:"hotkeys,omitempty"`         // 全局快捷键, by action; "" is none
+	Special  []*specialFollow  `json:"special,omitempty"`         // 特别关注
 }
 
 func prefsPath() string {
@@ -279,7 +280,7 @@ func loadPrefs(path string) prefs {
 // applyPrefs turns platforms off and picks the one showing as pr says;
 // with every platform off, the first comes back.
 func (a *App) applyPrefs(pr prefs) {
-	a.soloAudio, a.multiWindow = pr.Solo, pr.Multi
+	a.soloAudio, a.multiWindow, a.windowsDetailed = pr.Solo, pr.Multi, pr.Detailed
 	a.hotkeys = defaultHotkeys(pr.Hotkeys)
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
@@ -310,7 +311,7 @@ func (a *App) savePrefs() {
 	if path == "" {
 		return
 	}
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Hotkeys: a.hotkeys}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

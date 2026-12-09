@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -21,14 +22,18 @@ type managed interface {
 	setPlaying(on bool)
 	isMuted() bool
 	setMute(m bool)
-	opened() int // the order the windows opened in
+	opened() int   // the order the windows opened in
+	live() bool    // a live room, not a video
+	cover() string // the picture of what plays, "" none
 }
 
 var (
-	iconWindows = svgIcon(`<rect x="3.5" y="7.5" width="13" height="10" rx="2"/><path d="M7.5 4.5h11a2 2 0 0 1 2 2v8"/>`)
-	iconTile    = svgIcon(`<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>`)
-	iconHome    = svgIcon(`<path d="M4.5 11L12 4.5l7.5 6.5"/><path d="M6.5 9.5v9h11v-9"/><path d="M10 18.5v-5h4v5"/>`)
-	iconSolo    = svgIcon(`<path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6" rx="1.5"/><rect x="16.5" y="13.5" width="4" height="6" rx="1.5"/>`)
+	iconWindows      = svgIcon(`<rect x="3.5" y="7.5" width="13" height="10" rx="2"/><path d="M7.5 4.5h11a2 2 0 0 1 2 2v8"/>`)
+	iconTile         = svgIcon(`<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>`)
+	iconHome         = svgIcon(`<path d="M4.5 11L12 4.5l7.5 6.5"/><path d="M6.5 9.5v9h11v-9"/><path d="M10 18.5v-5h4v5"/>`)
+	iconRowsCompact  = svgIcon(`<path d="M4 6.5h16M4 12h16M4 17.5h16"/>`)
+	iconRowsDetailed = svgIcon(`<rect x="3.5" y="4.5" width="7" height="6" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="6" rx="1.2"/><path d="M13.5 6.5h7M13.5 9h4.5M13.5 15.5h7M13.5 18h4.5"/>`)
+	iconSolo         = svgIcon(`<path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6" rx="1.5"/><rect x="16.5" y="13.5" width="4" height="6" rx="1.5"/>`)
 )
 
 // managedWindows is the players in windows of their own, oldest first.
@@ -130,8 +135,10 @@ func windowsMuted(ms []managed) bool {
 }
 
 // toggleAllPlaying pauses every player window when one plays, else plays them all on.
-func (a *App) toggleAllPlaying() {
-	ms := a.managedWindows()
+func (a *App) toggleAllPlaying() { a.togglePlaying(a.managedWindows()) }
+
+// togglePlaying pauses ms when one plays, else plays them all on.
+func (a *App) togglePlaying(ms []managed) {
 	on := !windowsPlaying(ms)
 	for _, m := range ms {
 		if m.pausable() {
@@ -143,8 +150,10 @@ func (a *App) toggleAllPlaying() {
 
 // toggleAllMuted mutes every player window, or lets them all be heard
 // when all are muted.
-func (a *App) toggleAllMuted() {
-	ms := a.managedWindows()
+func (a *App) toggleAllMuted() { a.toggleMuted(a.managedWindows()) }
+
+// toggleMuted mutes ms, or lets them all be heard when all are muted.
+func (a *App) toggleMuted(ms []managed) {
 	if len(ms) == 0 {
 		return
 	}
@@ -168,10 +177,9 @@ func bringUp(m managed) {
 	w.Focus()
 }
 
-// tileWindows lays the players out in a grid over the work area of the
-// browser's display, as many columns as rows or one more.
-func (a *App) tileWindows() {
-	ms := a.managedWindows()
+// tileWindows lays ms out in a grid over the work area of the browser's
+// display, as many columns as rows or one more.
+func (a *App) tileWindows(ms []managed) {
 	if len(ms) == 0 {
 		return
 	}
@@ -247,7 +255,24 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 		return
 	}
 	t := c.Theme()
-	ms := a.managedWindows()
+	all := a.managedWindows()
+	var ps []*platform // the platforms playing, in the switcher's order
+	for _, p := range a.platforms {
+		if slices.ContainsFunc(all, func(m managed) bool { return m.platformID() == p.id }) {
+			ps = append(ps, p)
+		}
+	}
+	if !slices.ContainsFunc(ps, func(p *platform) bool { return p.id == a.windowsPlatform }) {
+		a.windowsPlatform = "" // none of it left
+	}
+	var ms []managed // those shown, which the buttons over them act on
+	for _, m := range all {
+		if (a.windowsKind == watchLive && !m.live()) || (a.windowsKind == watchVideos && m.live()) ||
+			(a.windowsPlatform != "" && m.platformID() != a.windowsPlatform) {
+			continue
+		}
+		ms = append(ms, m)
+	}
 	ui.Box(c.Key("windows-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
@@ -257,7 +282,11 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 			return false
 		})
 	_, h := c.Size()
-	ui.Column(c.Key("windows-panel")).Absolute().Top(48).Right(right).Width(400).Padding(6).Gap(2).Radius(14).
+	width := float32(400)
+	if a.windowsDetailed {
+		width = 480 // the covers take what the titles had
+	}
+	ui.Column(c.Key("windows-panel")).Absolute().Top(48).Right(right).Width(width).Padding(6).Gap(2).Radius(14).
 		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
 		ui.Row(c).Padding(6, 6, 6, 10).Gap(2).AlignItems(ui.Center).Children(func() {
@@ -273,21 +302,21 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 				icon, label = iconPlay, "全部继续"
 			}
 			if panelButton(c.Key("all-play"), icon, label, false).Clicked() {
-				a.toggleAllPlaying()
+				a.togglePlaying(ms)
 			}
 			icon, label = iconMuted, "全部静音"
 			if allMuted {
 				icon, label = iconVolume, "全部取消静音"
 			}
 			if panelButton(c.Key("all-mute"), icon, label, false).Clicked() {
-				a.toggleAllMuted()
+				a.toggleMuted(ms)
 			}
 			if panelButton(c.Key("solo"), iconSolo, "声音独占：只有最前面的窗口出声", a.soloAudio).Clicked() {
 				a.setSolo(!a.soloAudio)
 			}
 			if panelButton(c.Key("tile"), iconTile, "平铺所有窗口", false).Clicked() {
 				a.windowsOpen = false
-				a.tileWindows()
+				a.tileWindows(ms)
 			}
 			if panelButton(c.Key("all-close"), iconClear, "全部关闭", false).Clicked() {
 				for _, m := range ms {
@@ -295,12 +324,31 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 				}
 			}
 		})
-		if len(ms) == 0 {
+		if len(all) == 0 {
 			ui.Text(c, "还没有打开的播放窗口").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
 			return
 		}
+		ui.Row(c).Padding(0, 6, 4, 4).Gap(4).AlignItems(ui.Center).Children(func() {
+			sortSwitch(c, "windows-kind", &a.windowsKind, watchKinds...)
+			ui.Spacer(c)
+			if len(ps) > 1 {
+				platformPicker(c, "wp", &a.windowsPlatform, ps)
+			}
+			icon, label := iconRowsDetailed, "详细列表"
+			if a.windowsDetailed {
+				icon, label = iconRowsCompact, "紧凑列表"
+			}
+			if panelButton(c.Key("windows-density"), icon, label, false).Clicked() {
+				a.windowsDetailed = !a.windowsDetailed
+				a.savePrefs()
+			}
+		})
 		ui.Box(c).Height(1).Margin(0, 6, 4).Background(t.Border)
-		ui.Scroll(c.Key("windows-list")).MaxHeight(max(160, h-140)).Children(func() {
+		if len(ms) == 0 {
+			ui.Text(c, "没有符合的窗口").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
+			return
+		}
+		ui.Scroll(c.Key("windows-list")).MaxHeight(max(160, h-170)).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for _, m := range ms {
 					a.windowRow(c, m)
@@ -321,14 +369,31 @@ func (a *App) windowRow(c *ui.Context, m managed) {
 	if b.Hovered() {
 		bg = t.SurfaceHover
 	}
+	if a.windowsDetailed {
+		b.Padding(6)
+	}
 	b.Background(bg).Children(func() {
-		if p := a.platformFor(m.platformID()); p != nil {
-			platformLogo(c, p, 28)
+		p := a.platformFor(m.platformID())
+		if a.windowsDetailed {
+			mediaThumb(c, m.cover(), m.live(), -1)
+			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+				ui.Text(c, m.name()).FontSize(13).FontWeight(700).MaxLines(2).Ellipsis("…")
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if p != nil {
+						platformLogo(c, p, 14)
+					}
+					ui.Text(c, m.state()).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1)
+				})
+			})
+		} else {
+			if p != nil {
+				platformLogo(c, p, 28)
+			}
+			ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+				ui.Text(c, m.name()).FontSize(13).FontWeight(700).SingleLine().Ellipsis("…")
+				ui.Text(c, m.state()).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			})
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, m.name()).FontSize(13).FontWeight(700).SingleLine().Ellipsis("…")
-			ui.Text(c, m.state()).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-		})
 		icon, label := iconPause, "暂停"
 		if !m.playing() {
 			icon, label = iconPlay, "继续播放"
@@ -361,6 +426,14 @@ func (pw *playerWindow) opened() int          { return pw.seq }
 func (pw *playerWindow) pausable() bool       { return pw.player != nil || pw.paused }
 func (pw *playerWindow) playing() bool        { return pw.player != nil }
 func (pw *playerWindow) isMuted() bool        { return pw.muted }
+func (pw *playerWindow) live() bool           { return true }
+
+func (pw *playerWindow) cover() string {
+	if pw.detail != nil && pw.detail.Cover != "" {
+		return pw.detail.Cover
+	}
+	return pw.room.Cover
+}
 
 func (pw *playerWindow) name() string {
 	if pw.detail != nil && pw.detail.Title != "" {
@@ -423,6 +496,14 @@ func (vw *videoWindow) playing() bool {
 	return vw.player != nil && !vw.player.Paused() && !vw.player.Ended()
 }
 func (vw *videoWindow) isMuted() bool { return vw.muted }
+func (vw *videoWindow) live() bool    { return false }
+
+func (vw *videoWindow) cover() string {
+	if vw.detail != nil && vw.detail.Cover != "" {
+		return vw.detail.Cover
+	}
+	return vw.video.Cover
+}
 
 func (vw *videoWindow) name() string {
 	if vw.detail != nil && vw.detail.Title != "" {

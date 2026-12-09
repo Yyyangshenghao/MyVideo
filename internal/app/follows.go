@@ -566,11 +566,28 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 // followPlatforms are the platforms to show the followed of: all, or one,
 // as their logos.
 func (a *App) followPlatforms(c *ui.Context) {
-	t := c.Theme()
 	w := &a.follow
-	pick := func(key, label string, on bool, draw func()) bool {
-		b := ui.ButtonBase(c.Key(key)).Size(28, 28).Radius(14).Shrink(0).Center().Cursor(ui.CursorPointer).
-			Label(label).Tooltip(label).Transition(hoverFade)
+	var ps []*platform
+	for _, p := range a.platforms {
+		if !p.off && p.follows() != nil {
+			ps = append(ps, p)
+		}
+	}
+	if platformPicker(c, "fp", &w.platform, ps) {
+		w.list = ui.ListState{}
+	}
+}
+
+// platformPicker is a choice of one of ps, or all ("" in chosen): 28px
+// round buttons, 全 and each platform's logo, the one chosen outlined. It
+// reports a change.
+func platformPicker(c *ui.Context, key string, chosen *string, ps []*platform) bool {
+	t := c.Theme()
+	changed := false
+	pick := func(id, label string, draw func()) {
+		on := *chosen == id
+		b := ui.ButtonBase(c.Key(key+"-"+id)).Size(28, 28).Radius(14).Shrink(0).Center().Cursor(ui.CursorPointer).
+			Label(label).Tooltip(label).AccessSelected(on).Transition(hoverFade)
 		switch {
 		case on:
 			b.Background(t.SurfacePressed).Border(1.5, t.Text)
@@ -578,21 +595,15 @@ func (a *App) followPlatforms(c *ui.Context) {
 			b.Background(t.SurfaceHover)
 		}
 		b.Children(draw)
-		return b.Clicked()
-	}
-	if pick("fp-all", "全部平台", w.platform == "", func() {
-		ui.Text(c, "全").FontSize(11).FontWeight(700)
-	}) {
-		w.platform, w.list = "", ui.ListState{}
-	}
-	for _, p := range a.platforms {
-		if p.off || p.follows() == nil {
-			continue
-		}
-		if pick("fp-"+p.id, "只看"+p.name, w.platform == p.id, func() { platformLogo(c, p, 18) }) {
-			w.platform, w.list = p.id, ui.ListState{}
+		if b.Clicked() && !on {
+			*chosen, changed = id, true
 		}
 	}
+	pick("", "全部平台", func() { ui.Text(c, "全").FontSize(11).FontWeight(700) })
+	for _, p := range ps {
+		pick(p.id, "只看"+p.name, func() { platformLogo(c, p, 18) })
+	}
+	return changed
 }
 
 // followsNote says which platforms the panel leaves out, and why.

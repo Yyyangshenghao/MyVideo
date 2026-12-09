@@ -45,13 +45,16 @@ type App struct {
 	frame uint64 // the browser's frames built, for what a frame left out
 
 	// 播放窗口: the panel controlling every player window.
-	windowsOpen  bool
-	soloAudio    bool               // only the window in front is heard
-	multiWindow  bool               // a click opens a window of its own, not in place of the last
-	forceNew     bool               // what opens now takes a window of its own (⌘-click, middle click)
-	lastPlayer   managed            // the player window last in front
-	openSeq      int                // player windows opened, for their order
-	windowStates map[managed]string // what the panel last showed of each
+	windowsOpen     bool
+	soloAudio       bool               // only the window in front is heard
+	multiWindow     bool               // a click opens a window of its own, not in place of the last
+	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)
+	lastPlayer      managed            // the player window last in front
+	openSeq         int                // player windows opened, for their order
+	windowStates    map[managed]string // what the panel last showed of each
+	windowsKind     int                // watchAll…: what the panel shows
+	windowsPlatform string             // the platform the panel shows, "" all
+	windowsDetailed bool               // rows with covers, not one line each
 
 	// 全局快捷键: the keys of each hotkeyAction.
 	hotkeys     map[string]string
@@ -61,8 +64,10 @@ type App struct {
 	recordFocus bool              // the recording field is to take the focus
 
 	// 观看记录: what was watched, on every platform, and its panel.
-	watchLog    *watchLog
-	historyOpen bool
+	watchLog        *watchLog
+	historyOpen     bool
+	historyKind     int    // watchAll…
+	historyPlatform string // the platform shown, "" all
 
 	// 关注直播: the followed rooms on air, on every platform, and its panel.
 	follow      followWatch

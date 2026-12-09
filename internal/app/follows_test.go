@@ -142,3 +142,22 @@ func TestWatchLog(t *testing.T) {
 		t.Fatal("nil log")
 	}
 }
+
+func TestFilterWatched(t *testing.T) {
+	es := []watchEntry{{Live: true, Platform: "huya", ID: "1"}, {Platform: "bilibili", ID: "2"}, {Live: true, Platform: "bilibili", ID: "3"}}
+	ids := func(es []watchEntry) (s string) {
+		for _, e := range es {
+			s += e.ID
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		kind     int
+		platform string
+		want     string
+	}{{watchAll, "", "123"}, {watchLive, "", "13"}, {watchVideos, "", "2"}, {watchAll, "bilibili", "23"}, {watchLive, "bilibili", "3"}, {watchVideos, "huya", ""}} {
+		if got := ids(filterWatched(es, tc.kind, tc.platform)); got != tc.want {
+			t.Errorf("filterWatched(%d, %q) = %q, want %q", tc.kind, tc.platform, got, tc.want)
+		}
+	}
+}

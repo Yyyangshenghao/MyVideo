@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -28,7 +29,21 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 		return
 	}
 	t := c.Theme()
-	es := a.watchLog.entries()
+	all := a.watchLog.entries()
+	var ps []*platform // the platforms watched on, in the switcher's order
+	for _, p := range a.platforms {
+		for _, e := range all {
+			if e.Platform == p.id {
+				ps = append(ps, p)
+				break
+			}
+		}
+	}
+	if !slices.ContainsFunc(ps, func(p *platform) bool { return p.id == a.historyPlatform }) {
+		a.historyPlatform = "" // none of it left
+	}
+	es := filterWatched(all, a.historyKind, a.historyPlatform)
+	filtered := len(es) < len(all)
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.historyOpen = false })
 	ui.Box(c.Key("history-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
@@ -42,19 +57,40 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 	ui.Column(c.Key("history-panel")).Absolute().Top(48).Right(right).Width(420).Padding(6).Gap(2).Radius(14).
 		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
-		ui.Row(c).Padding(6, 6, 6, 10).Gap(2).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(6, 6, 2, 10).Gap(2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "观看记录").FontSize(15).FontWeight(700)
 			ui.Text(c, strconv.Itoa(len(es))).FontSize(13).TextColor(colFaint).FontFeatures("tnum").MarginLeft(6)
 			ui.Spacer(c)
-			if len(es) > 0 && panelButton(c.Key("history-clear"), iconClear, "清空观看记录", false).Clicked() {
-				a.watchLog.clear()
+			label := "清空观看记录"
+			if filtered {
+				label = "清空筛出的记录"
+			}
+			if len(es) > 0 && panelButton(c.Key("history-clear"), iconClear, label, false).Clicked() {
+				if filtered {
+					for _, e := range es {
+						a.watchLog.remove(e.key())
+					}
+				} else {
+					a.watchLog.clear()
+				}
 			}
 		})
-		if len(es) == 0 {
+		if len(all) == 0 {
 			ui.Text(c, "看过的直播间和视频会出现在这里").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
 			return
 		}
+		ui.Row(c).Padding(0, 6, 4, 4).Gap(4).AlignItems(ui.Center).Children(func() {
+			sortSwitch(c, "history-kind", &a.historyKind, watchKinds...)
+			ui.Spacer(c)
+			if len(ps) > 1 {
+				platformPicker(c, "hp", &a.historyPlatform, ps)
+			}
+		})
 		ui.Box(c).Height(1).Margin(0, 6, 4).Background(t.Border)
+		if len(es) == 0 {
+			ui.Text(c, "没有符合的记录").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
+			return
+		}
 		ui.Scroll(c.Key("history-list")).MaxHeight(max(160, h-140)).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				for _, e := range es {
@@ -63,6 +99,30 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 			})
 		})
 	})
+}
+
+// watchKinds are what 观看记录 shows: everything, rooms, or videos.
+var watchKinds = []string{"全部", "直播", "视频"}
+
+const (
+	watchAll = iota
+	watchLive
+	watchVideos
+)
+
+// filterWatched is the entries of kind (watchAll…) on platform ("" all).
+func filterWatched(es []watchEntry, kind int, platform string) []watchEntry {
+	var out []watchEntry
+	for _, e := range es {
+		if (kind == watchLive && !e.Live) || (kind == watchVideos && e.Live) {
+			continue
+		}
+		if platform != "" && e.Platform != platform {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // historyRow is one entry: its cover, with how far the video was
@@ -78,24 +138,11 @@ func (a *App) historyRow(c *ui.Context, e watchEntry) {
 		bg = t.SurfaceHover
 	}
 	b.Background(bg).Children(func() {
-		ui.Box(c).Size(96, 54).Shrink(0).Radius(6).Background(t.SurfacePressed).Clip().Children(func() {
-			if e.Cover != "" {
-				netimage.Image(c, e.Cover, netimage.Options{MaxSide: 240, Fit: ui.Cover}).Fill().IgnoreInput(true)
-			}
-			switch {
-			case e.Live:
-				ui.Row(c).Absolute().Left(4).Bottom(4).Height(16).Padding(0, 5).Gap(4).Radius(8).
-					Background(colScrim).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(5, 5).Radius(3).Background(colLive)
-					ui.Text(c, "直播").FontSize(10).FontWeight(700).TextColor(colOnMedia)
-				})
-			case e.Dur > 0:
-				f := float32(min(1, max(0, float64(e.Pos)/float64(e.Dur))))
-				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(3).Background(ui.RGBA(255, 255, 255, 0.25)).Children(func() {
-					ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(f * 100).Background(t.Accent)
-				})
-			}
-		})
+		progress := float32(-1)
+		if e.Dur > 0 {
+			progress = float32(min(1, max(0, float64(e.Pos)/float64(e.Dur))))
+		}
+		mediaThumb(c, e.Cover, e.Live, progress)
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 			ui.Text(c, e.Title).FontSize(13).FontWeight(700).MaxLines(2).Ellipsis("…")
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -110,6 +157,30 @@ func (a *App) historyRow(c *ui.Context, e watchEntry) {
 		}
 	})
 	a.playOnClick(b, func() { a.openWatched(e) })
+}
+
+// mediaThumb is a 96×54 cover in a row of a panel: a live room's marked
+// 直播, a video's with how far it was watched (progress from 0 to 1; < 0
+// none).
+func mediaThumb(c *ui.Context, cover string, live bool, progress float32) {
+	t := c.Theme()
+	ui.Box(c).Size(96, 54).Shrink(0).Radius(6).Background(t.SurfacePressed).Clip().Children(func() {
+		if cover != "" {
+			netimage.Image(c, cover, netimage.Options{MaxSide: 240, Fit: ui.Cover}).Fill().IgnoreInput(true)
+		}
+		switch {
+		case live:
+			ui.Row(c).Absolute().Left(4).Bottom(4).Height(16).Padding(0, 5).Gap(4).Radius(8).
+				Background(colScrim).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(5, 5).Radius(3).Background(colLive)
+				ui.Text(c, "直播").FontSize(10).FontWeight(700).TextColor(colOnMedia)
+			})
+		case progress >= 0:
+			ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(3).Background(ui.RGBA(255, 255, 255, 0.25)).Children(func() {
+				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(progress * 100).Background(t.Accent)
+			})
+		}
+	})
 }
 
 // watchedNote is who, when, and how far: 作者 · 3分钟前 · 看到 12:34.
