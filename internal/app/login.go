@@ -162,6 +162,7 @@ func (a *App) signedIn() {
 	for _, st := range a.vods {
 		st.resetFeeds()
 	}
+	a.readFollows(true) // who is followed, as the account now signed in has it
 }
 
 func (a *App) logout(auth vod.Auth) {
@@ -188,7 +189,7 @@ func (a *App) loginSheet(c *ui.Context) {
 			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 				ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "请在下方完成登录或身份验证").Bold().Grow(1)
-					if pill(ui.Button(c.Key("login-close"), "取消")).Clicked() {
+					if iconPill(c.Key("login-close"), iconClear, "取消", false).Clicked() {
 						a.closeLogin()
 					}
 				})
@@ -211,7 +212,7 @@ func (a *App) loginSheet(c *ui.Context) {
 					}
 					if l.expired {
 						ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(ui.RGBA(18, 18, 18, 0.82)).Children(func() {
-							if pill(ui.PrimaryButton(c.Key("login-again"), "刷新二维码")).Clicked() {
+							if iconPill(c.Key("login-again"), iconReload, "刷新二维码", true).Clicked() {
 								a.startLogin(l.name, l.auth, l.page)
 							}
 						})
@@ -221,11 +222,11 @@ func (a *App) loginSheet(c *ui.Context) {
 				ui.Spacer(c)
 				ui.Row(c).Gap(8).Children(func() {
 					if view != nil { // also the way on when the page shows no code
-						if pill(ui.Button(c.Key("login-web"), "网页登录")).Clicked() {
+						if iconPill(c.Key("login-web"), iconGlobe, "网页登录", false).Clicked() {
 							l.verify = true
 						}
 					}
-					if pill(ui.Button(c.Key("login-close"), "取消")).Clicked() {
+					if iconPill(c.Key("login-close"), iconClear, "取消", false).Clicked() {
 						a.closeLogin()
 					}
 				})

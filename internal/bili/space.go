@@ -413,6 +413,10 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 				Title string `json:"title"`
 			} `json:"Official"`
 		} `json:"card"`
+		Space struct {
+			LImg string `json:"l_img"`
+			SImg string `json:"s_img"`
+		} `json:"space"`
 		ArchiveCount flexInt64 `json:"archive_count"`
 		Follower     flexInt64 `json:"follower"`
 		LikeNum      flexInt64 `json:"like_num"`
@@ -434,6 +438,7 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 		Name:         strings.TrimSpace(payload.Card.Name),
 		Avatar:       NormalizeImageURL(payload.Card.Face),
 		Sign:         strings.TrimSpace(payload.Card.Sign),
+		Banner:       banner(payload.Space.LImg, payload.Space.SImg),
 		Level:        int(payload.Card.LevelInfo.CurrentLevel),
 		VIPLabel:     vipLabel,
 		Official:     strings.TrimSpace(payload.Card.Official.Title),
@@ -701,4 +706,19 @@ func parseCNCount(s string) int64 {
 		return 0
 	}
 	return int64(v * mult)
+}
+
+// banner is the first of a space's top photos it has, as a full URL.
+func banner(urls ...string) string {
+	for _, u := range urls {
+		u = strings.TrimSpace(u)
+		switch {
+		case u == "":
+			continue
+		case !strings.Contains(u, "//"): // a path on the image CDN, as bfs/space/….png
+			u = "https://i0.hdslb.com/" + strings.TrimPrefix(u, "/")
+		}
+		return NormalizeImageURL(u)
+	}
+	return ""
 }

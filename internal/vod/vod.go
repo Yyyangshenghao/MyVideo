@@ -27,7 +27,8 @@ type Video struct {
 	Author    Author
 	Views     int64
 	Danmaku   int64
-	Reason    string // why a feed recommends it, as 百万播放
+	Reason    string // why a feed recommends it, as 百万播放; a season's episodes, as 更新至第12话
+	Score     string // a season's rating, as 9.8
 }
 
 // Author is an uploader.
@@ -70,6 +71,16 @@ type Feed struct {
 	// as Douyin's 推荐, rather than chosen from a grid of covers: each page
 	// of it is slow and short, and comes in while one watches.
 	Swipe bool
+	// Ranked is a feed in rank order, as Bilibili's 排行榜: its covers
+	// carry their place.
+	Ranked bool
+	// Poster is a feed of seasons (番剧, 电影…) shown as upright posters
+	// rather than 16:9 covers.
+	Poster bool
+	// Group is the kind of page the feed is among the platform's, as
+	// 视频, 影视 or 我的: a platform whose feeds have groups shows them
+	// two levels deep, the groups over the feeds of the one chosen.
+	Group string
 }
 
 // Page is one page of a list. Next is the cursor of the next page, ""
@@ -139,6 +150,9 @@ type CommentPage struct {
 type Profile struct {
 	Author
 	Sign      string
+	Banner    string // the picture across the top of their page, if they have one
+	Level     int    // their level on the platform, 0 when it has none
+	Official  string // what the platform verified them as
 	Fans      int64
 	Following int64
 	Likes     int64

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -50,28 +51,49 @@ var appTheme = &ui.Theme{
 	FontSize:        13,
 }
 
-// pill is a button as a pill: the secondary actions in the charcoal
-// surface, the main one (ui.PrimaryButton) in near white.
-func pill(e ui.Element) ui.Element { return e.Radius(pillRadius).Padding(6, 16) }
-
 var (
-	iconBack  = svgIcon(`<path d="M14.5 6l-6 6 6 6"/>`)
-	iconClear = svgIcon(`<path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/>`)
+	iconBack     = svgIcon(`<path d="M14.5 6l-6 6 6 6"/>`)
+	iconClear    = svgIcon(`<path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/>`)
+	iconOpenPage = svgIcon(`<path d="M13.5 5.5H18.5V10.5"/><path d="M18.5 5.5l-7 7"/><path d="M16.5 13.5v4a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V9A1.5 1.5 0 0 1 7 7.5h4"/>`)
+	iconMore     = svgIcon(`<path d="M7 10l5 5 5-5"/>`)
+	iconSend     = svgIcon(`<path d="M20.5 3.5L10.5 13.5"/><path d="M20.5 3.5l-6.3 17-3.7-7-7-3.7z" fill="currentColor"/>`)
+	iconConfirm  = svgIcon(`<path d="M6 12.5l4 4 8-9"/>`)
+	iconLogin    = svgIcon(`<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/>`)
+	iconLogout   = svgIcon(`<path d="M14 4.5H7a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 7 19.5h7"/><path d="M11 12h9.5M17 8.5l3.5 3.5-3.5 3.5"/>`)
+	iconQR       = svgIcon(`<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 20h1M20 14v1"/>`)
+	iconGlobe    = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5z"/>`)
+	iconShield   = svgIcon(`<path d="M12 3.5l7 2.8v5.2c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/>`)
+	iconEnter    = svgIcon(`<path d="M5 12h12.5M13 7.5l4.5 4.5-4.5 4.5"/>`)
 )
 
-// backPill is the charcoal pill that leaves a page for the one it came
-// from: a chevron, then where it goes.
-func backPill(c *ui.Context, label string) ui.Element {
+// iconPill is a round button showing only icon, named label in its tip and
+// for assistive technology: the main action in near white (primary), the
+// rest charcoal. Disabled dims it.
+func iconPill(c *ui.Context, icon *ui.SVG, label string, primary bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c).Height(32).Padding(0, 14, 0, 8).Gap(4).Radius(pillRadius).Shrink(0).Cursor(ui.CursorPointer).Label(label)
-	bg := t.Surface
-	if b.Hovered() {
+	b := ui.ButtonBase(c).Size(34, 34).Radius(17).Shrink(0).Cursor(ui.CursorPointer).Label(label).Tooltip(label).Transition(hoverFade)
+	bg, fg := t.Surface, t.Text
+	switch {
+	case primary && b.Pressed():
+		bg, fg = t.AccentPressed, t.AccentText
+	case primary && b.Hovered():
+		bg, fg = t.AccentHover, t.AccentText
+	case primary:
+		bg, fg = t.Accent, t.AccentText
+	case b.Pressed():
+		bg = t.SurfacePressed
+	case b.Hovered():
 		bg = t.SurfaceHover
 	}
-	return b.Background(bg).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconBack).Size(18, 18)
-		ui.Text(c, label).SingleLine()
+	return b.Background(bg).TextColor(fg).Center().Children(func() {
+		ui.Icon(c, icon).Size(18, 18)
 	})
+}
+
+// backPill is the round charcoal button that leaves a page for the one it
+// came from: a chevron, label naming where it goes in its tip.
+func backPill(c *ui.Context, label string) ui.Element {
+	return iconPill(c, iconBack, label, false)
 }
 
 // clearSearch is the round button beside a search's title that clears it
@@ -96,37 +118,34 @@ var (
 		Enter: &ui.Motion{Opacity: 0, Y: 10}, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 160 * time.Millisecond}
 )
 
-// chipMark is the identity of the near-white fill of a row of chips: it
-// moves to the chip chosen rather than jumping there.
-type chipMark struct{ row string }
-
 // chip is a pill choosing between pages: near white when chosen, the
-// fill sliding over from the chip chosen before; row names its row.
-func chip(c *ui.Context, row, label string, chosen bool) ui.Element {
+// change of colours quick and in place, and the pill giving a little
+// under a press.
+func chip(c *ui.Context, label string, chosen bool) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c).Radius(pillRadius).Padding(6, 14).Cursor(ui.CursorPointer).Label(label).Role(ui.RoleTab).AccessSelected(chosen).
 		Transition(hoverFade)
-	text := t.Text
+	bg, text := t.Surface, t.Text
 	switch {
 	case chosen:
-		b.Background(t.Surface)
-		text = t.AccentText
+		bg, text = t.Accent, t.AccentText
+	case b.Pressed():
+		bg = t.SurfacePressed
 	case b.Hovered():
-		b.Background(t.SurfaceHover)
-	default:
-		b.Background(t.Surface)
+		bg = t.SurfaceHover
 	}
-	return b.Children(func() {
-		if chosen {
-			ui.Box(c.Key("chip-mark")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(pillRadius).Background(t.Accent).IgnoreInput(true).
-				Transition(ui.ElementTransition{Match: chipMark{row}, Position: true, Size: true, Animation: &ui.Snappy})
-		}
+	press := float32(1)
+	if b.Pressed() {
+		press = 0.94
+	}
+	sc := b.AnimateTo("press", press, ui.Snappy)
+	return b.Background(bg).Scale(sc, sc).Children(func() {
 		w := 400
 		if chosen {
 			w = 700
 		}
-		l := ui.Text(c, label).FontWeight(w).SingleLine().ZIndex(1) // over the fill
-		l.TextColor(l.AnimateColor("ink", text, ui.Animation{Duration: 160 * time.Millisecond}))
+		l := ui.Text(c, label).FontWeight(w).SingleLine()
+		l.TextColor(l.AnimateColor("ink", text, ui.Animation{Duration: hoverFade.Duration}))
 	})
 }
 
@@ -141,7 +160,129 @@ func chips(c *ui.Context, key string, chosen *int, split int, labels ...string) 
 			if i == split && i > 0 {
 				ui.Box(c.Key(key+"-split")).Size(1, 16).Margin(0, 4).Background(t.Border)
 			}
-			if chip(c.Key(key+"-"+l), key, l, i == *chosen).Clicked() && i != *chosen {
+			if chip(c.Key(key+"-"+l), l, i == *chosen).Clicked() && i != *chosen {
+				*chosen, changed = i, true
+			}
+		}
+	})
+	return changed
+}
+
+// tabMark is the identity of the underline of a row of tabs: it slides to
+// the tab chosen rather than jumping there.
+type tabMark struct{ row string }
+
+// tabs is a row of equal-width text tabs over labels, one of them *chosen:
+// the chosen in ink 700 over a short near-white underline that slides
+// across, the rest ink-muted brightening under the pointer; name labels
+// the row. It reports a new choice.
+func tabs(c *ui.Context, key, name string, chosen *int, labels ...string) bool {
+	t := c.Theme()
+	changed := false
+	ui.Row(c.Key(key)).Grow(1).AlignSelf(ui.Stretch).Role(ui.RoleTabList).Label(name).Children(func() {
+		for i, l := range labels {
+			on := i == *chosen
+			b := ui.ButtonBase(c.Key(key + "-" + l)).Column().Grow(1).Basis(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.End).
+				Gap(9).Cursor(ui.CursorPointer).FocusRing(false).Label(l).Role(ui.RoleTab).AccessSelected(on)
+			ink := t.TextMuted
+			switch {
+			case on:
+				ink = t.Text
+			case b.Hovered():
+				ink = t.Text.Alpha(0.86)
+			}
+			b.Children(func() {
+				w := 400
+				if on {
+					w = 700
+				}
+				txt := ui.Text(c, l).FontSize(14).FontWeight(w).SingleLine()
+				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				if on {
+					ui.Box(c.Key("tab-mark")).Size(20, 3).Radius(2).Background(t.Accent).IgnoreInput(true).
+						Transition(ui.ElementTransition{Match: tabMark{key}, Position: true, Size: true, Animation: &ui.Snappy})
+				} else {
+					ui.Box(c).Size(20, 3)
+				}
+			})
+			if b.Clicked() && !on {
+				*chosen, changed = i, true
+			}
+		}
+	})
+	return changed
+}
+
+// groupTabs is a row of text tabs over labels, each as wide as its word,
+// one of them *chosen (-1 for none): the chosen 16/700 in ink over a short
+// near-white underline sliding across, the rest ink-muted brightening
+// under the pointer. It reports a new choice.
+func groupTabs(c *ui.Context, key string, chosen *int, labels ...string) bool {
+	t := c.Theme()
+	changed := false
+	ui.Row(c.Key(key)).Gap(4).Role(ui.RoleTabList).Children(func() {
+		for i, l := range labels {
+			on := i == *chosen
+			b := ui.ButtonBase(c.Key(key+"-"+l)).Column().AlignItems(ui.Center).Padding(6, 10, 0).Gap(6).
+				Cursor(ui.CursorPointer).FocusRing(false).Label(l).Role(ui.RoleTab).AccessSelected(on)
+			ink := t.TextMuted
+			switch {
+			case on:
+				ink = t.Text
+			case b.Hovered():
+				ink = t.Text.Alpha(0.86)
+			}
+			b.Children(func() {
+				w := 400
+				if on {
+					w = 700
+				}
+				txt := ui.Text(c, l).FontSize(16).FontWeight(w).SingleLine()
+				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				if on {
+					ui.Box(c.Key("tab-mark")).Size(16, 3).Radius(2).Background(t.Accent).IgnoreInput(true).
+						Transition(ui.ElementTransition{Match: tabMark{key}, Position: true, Size: true, Animation: &ui.Snappy})
+				} else {
+					ui.Box(c).Size(16, 3)
+				}
+			})
+			if b.Clicked() && !on {
+				*chosen, changed = i, true
+			}
+		}
+	})
+	return changed
+}
+
+// sortSwitch is a quiet choice between a few orders, as 最热 · 最新: words
+// in a row, the chosen in ink 700 and the rest faint, brightening under the
+// pointer. It reports a new choice.
+func sortSwitch(c *ui.Context, key string, chosen *int, labels ...string) bool {
+	t := c.Theme()
+	changed := false
+	ui.Row(c.Key(key)).Gap(4).AlignItems(ui.Center).Role(ui.RoleTabList).Label("排序").Children(func() {
+		for i, l := range labels {
+			if i > 0 {
+				ui.Box(c.Key(key+"-dot-"+l)).Size(3, 3).Radius(2).Background(colFaint)
+			}
+			on := i == *chosen
+			b := ui.ButtonBase(c.Key(key+"-"+l)).Padding(4, 6).Radius(6).Cursor(ui.CursorPointer).Label(l).Role(ui.RoleTab).AccessSelected(on)
+			ink := colFaint
+			switch {
+			case on:
+				ink = t.Text
+			case b.Hovered():
+				ink = t.TextMuted
+			}
+			b.Children(func() {
+				w := 400
+				if on {
+					w = 700
+				}
+				txt := ui.Text(c, l).FontSize(13).FontWeight(w).SingleLine()
+				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+			})
+			if b.Clicked() && !on {
 				*chosen, changed = i, true
 			}
 		}
@@ -228,23 +369,6 @@ var (
 	iconPause = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`))
 )
 
-// playButton is the near-white circle that plays and pauses.
-func playButton(c *ui.Context, playing bool) ui.Element {
-	t := c.Theme()
-	label, icon := "播放", iconPlay
-	if playing {
-		label, icon = "暂停", iconPause
-	}
-	b := ui.ButtonBase(c).Size(36, 36).Shrink(0).Radius(18).Cursor(ui.CursorPointer).Label(label).Tooltip(label + "（空格）")
-	bg := t.Accent
-	if b.Hovered() {
-		bg = t.AccentHover
-	}
-	return b.Background(bg).TextColor(t.AccentText).Children(func() {
-		ui.Icon(c, icon).Size(18, 18)
-	})
-}
-
 var coverZoom = ui.Animation{Duration: 240 * time.Millisecond}
 
 // cover is a card's picture, filling its frame, which draws in a little
@@ -289,30 +413,45 @@ const (
 
 	roomText  = 46 // a room card's title and owner, under its cover
 	videoText = 64 // a video card's two lines of title and its byline
+
+	posterMin  = 156 // a season's upright poster, at 3:4
+	posterText = 46  // its title and episodes
 )
 
 // cardRowHeight is how high a row of cards is in a grid as wide as the
 // window: the card's padding, its cover at 16:9 across the column, then
 // text high, so rows neither crop the cards nor leave gaps between them.
 func cardRowHeight(c *ui.Context, text float32) float32 {
-	w, _ := c.Size()
-	inner := w - 2*cardPadX
-	cols := max(1, int((inner+cardGap)/(cardMin+cardGap)))
-	col := (inner - cardGap*float32(cols-1)) / float32(cols)
-	if col < cardMin {
-		col = cardMin
-	}
-	return 8 + (col-16)*9/16 + text + 8
+	return gridRowHeight(c, cardMin, 9.0/16, text)
 }
 
-// cardGrid lays out a grid of cards and fades its top edge, so what
+// gridRowHeight is cardRowHeight for cards at least min wide whose cover
+// is tall times as high as it is wide.
+func gridRowHeight(c *ui.Context, min, tall, text float32) float32 {
+	w, _ := c.Size()
+	inner := w - 2*cardPadX
+	cols := max(1, int((inner+cardGap)/(min+cardGap)))
+	col := (inner - cardGap*float32(cols-1)) / float32(cols)
+	if col < min {
+		col = min
+	}
+	return 8 + (col-16)*tall + text + 8
+}
+
+// cardGrid lays out the grid grid builds and fades its top edge, so what
 // scrolls up goes under the page's header rather than being cut there.
-func cardGrid(c *ui.Context, g ui.Element) ui.Element {
-	_, h := c.Size()
-	at := float32(cardFade) / max(h-100, 200)
-	black := ui.RGB(0, 0, 0)
-	return g.Grow(1).Padding(cardPadTop, cardPadX, 24).Gap(cardGap).Transition(pageEnter).
-		MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: ui.Transparent, At: 0}, {Color: black, At: at}, {Color: black, At: 1}}})
+// The fade is the page's background laid over the edge, not a mask: a
+// mask has the GPU mask each thing drawn, which took a scrolling grid of
+// covers from under a millisecond a frame to over 20.
+func cardGrid(c *ui.Context, grid func() ui.Element) ui.Element {
+	bg := c.Theme().Background
+	var g ui.Element
+	ui.Column(c).Grow(1).Children(func() {
+		g = grid().Grow(1).Padding(cardPadTop, cardPadX, 24).Gap(cardGap).Transition(pageEnter)
+		ui.Box(c).Absolute().Top(0).Left(0).Right(cardPadX).Height(cardFade).IgnoreInput(true).
+			LinearGradient(ui.LinearGradient{From: bg, To: bg.Alpha(0), Angle: 180})
+	})
+	return g
 }
 
 // stageWait is what a player shows until its picture comes: the cover,
@@ -336,11 +475,80 @@ func stageError(c *ui.Context, err error) ui.Element {
 // skeletonGrid stands for a grid of cards while its first page loads.
 func skeletonGrid(c *ui.Context, key string, text float32) {
 	t := c.Theme()
-	cardGrid(c, ui.GridView(c.Key(key), nil, 12, cardMin, cardRowHeight(c, text), func(int) {
-		ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
-			ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(2)
-			ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)
-			ui.Box(c).Height(10).WidthPercent(42).Radius(4).Background(t.Surface)
+	cardGrid(c, func() ui.Element {
+		return ui.GridView(c.Key(key), nil, 12, cardMin, cardRowHeight(c, text), func(int) {
+			ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
+				ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(2)
+				ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)
+				ui.Box(c).Height(10).WidthPercent(42).Radius(4).Background(t.Surface)
+			})
 		})
-	})).IgnoreInput(true).Label("正在加载")
+	}).IgnoreInput(true).Label("正在加载")
+}
+
+var (
+	iconViews   = svgIcon(`<rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M10.5 9.6v4.8l4-2.4z" fill="currentColor"/>`)
+	iconDanmaku = svgIcon(`<rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M7.5 10h5M14.5 10h2M7.5 14h2M11.5 14h5"/>`)
+)
+
+// coverShade darkens the foot of a cover so what is written over it
+// reads on any picture.
+func coverShade(c *ui.Context) {
+	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).HeightPercent(42).IgnoreInput(true).
+		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.66), Angle: 180})
+}
+
+// coverStat is a count over a cover's shade: a small icon, then the count.
+func coverStat(c *ui.Context, icon *ui.SVG, n int64) {
+	ui.Row(c).Gap(3).AlignItems(ui.Center).TextColor(colOnMedia).Children(func() {
+		ui.Icon(c, icon).Size(15, 15)
+		ui.Text(c, count(n)).FontSize(12).FontFeatures("tnum").TextColor(colOnMedia).SingleLine()
+	})
+}
+
+// coverText is a short text over a cover's shade, as its length.
+func coverText(c *ui.Context, s string) ui.Element {
+	return ui.Text(c, s).FontSize(12).FontFeatures("tnum").TextColor(colOnMedia).SingleLine()
+}
+
+// rankBadge is a cover's place in a ranking: the first three in near
+// white, the rest on the scrim.
+func rankBadge(c *ui.Context, rank int) ui.Element {
+	t := c.Theme()
+	bg, fg, size := colScrim, colOnMedia, float32(12)
+	if rank <= 3 {
+		bg, fg, size = t.Accent, t.AccentText, 14
+	}
+	return ui.Row(c).MinWidth(22).Height(22).Padding(0, 6).Radius(5).Background(bg).Center().Children(func() {
+		ui.Text(c, fmt.Sprint(rank)).FontSize(size).FontWeight(700).FontFeatures("tnum").TextColor(fg).SingleLine()
+	})
+}
+
+// upTag marks a byline as an uploader's, as Bilibili writes UP before
+// the name.
+func upTag(c *ui.Context) ui.Element {
+	t := c.Theme()
+	return ui.Text(c, "UP").FontSize(9).FontWeight(700).TextColor(t.TextMuted).Padding(0, 3).Radius(3).
+		Border(1, t.TextMuted.Alpha(0.7)).Shrink(0).SingleLine()
+}
+
+// mediaTag is a platform's word on a poster, as 独家 or 会员: near white
+// in its top corner.
+func mediaTag(c *ui.Context, s string) ui.Element {
+	t := c.Theme()
+	return ui.Text(c, s).FontSize(11).FontWeight(700).TextColor(t.AccentText).Padding(2, 6).Radius(4).Background(t.Accent).SingleLine()
+}
+
+// posterSkeleton is skeletonGrid for a grid of upright posters, rowH high.
+func posterSkeleton(c *ui.Context, key string, rowH float32) {
+	t := c.Theme()
+	cardGrid(c, func() ui.Element {
+		return ui.GridView(c.Key(key), nil, 12, posterMin, rowH, func(int) {
+			ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
+				ui.Box(c).AspectRatio(3.0 / 4).Radius(6).Background(t.Surface).MarginBottom(2)
+				ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)
+				ui.Box(c).Height(10).WidthPercent(42).Radius(4).Background(t.Surface)
+			})
+		})
+	}).IgnoreInput(true).Label("正在加载")
 }

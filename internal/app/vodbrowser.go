@@ -26,6 +26,8 @@ type videoList struct {
 	gen     int
 	empty   int // pages in a row that brought nothing new
 	grid    ui.GridState
+	ranked  bool // its covers carry their place, as a ranking's
+	poster  bool // shown as upright posters, as a list of seasons
 }
 
 // maxEmptyPages is how many pages in a row may bring nothing new before a
@@ -44,7 +46,11 @@ func (l *videoList) reset() {
 }
 
 // load reads l's next page.
-func (a *App) loadVideos(l *videoList) {
+func (a *App) loadVideos(l *videoList) { loadVideosOn(a.win.Update, l) }
+
+// loadVideosOn reads l's next page, then has update redraw the window
+// that shows it: a video window of its own is not the browser's.
+func loadVideosOn(update func(func()), l *videoList) {
 	if l.loading || !l.more() {
 		return
 	}
@@ -52,7 +58,7 @@ func (a *App) loadVideos(l *videoList) {
 	gen, cursor := l.gen, l.next
 	go func() {
 		p, err := l.fetch(context.Background(), cursor)
-		a.win.Update(func() {
+		update(func() {
 			if gen != l.gen {
 				return
 			}
@@ -108,6 +114,7 @@ func (st *vodState) list(f vod.Feed) *videoList {
 	if l == nil {
 		p, id := st.p, f.ID
 		l = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return p.Feed(ctx, id, cursor) })
+		l.ranked, l.poster = f.Ranked, f.Poster
 		st.feeds[f.ID] = l
 	}
 	return l
@@ -124,27 +131,32 @@ func (a *App) showAuthor(st *vodState, author vod.Author) {
 	if author.ID == "" {
 		return
 	}
-	p := st.p
-	ap := &authorPage{id: author.ID, profile: &vod.Profile{Author: author}}
-	ap.videos = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) {
-		return p.AuthorVideos(ctx, author.ID, cursor)
-	})
-	st.author = ap
+	st.author = newAuthorPage(st.p, author, a.win.Update)
 	for i, x := range a.vods {
 		if x == st {
 			a.selectVOD(i)
 		}
 	}
 	a.win.Focus()
+}
+
+// newAuthorPage starts reading an uploader's profile; update redraws the
+// window that shows it once it comes.
+func newAuthorPage(p vod.Provider, author vod.Author, update func(func())) *authorPage {
+	ap := &authorPage{id: author.ID, profile: &vod.Profile{Author: author}}
+	ap.videos = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) {
+		return p.AuthorVideos(ctx, author.ID, cursor)
+	})
 	go func() {
 		pr, err := p.Profile(context.Background(), author.ID)
-		a.win.Update(func() {
+		update(func() {
 			if err == nil {
 				ap.profile = &pr
 			}
 			ap.err = err
 		})
 	}()
+	return ap
 }
 
 func (a *App) vodView(c *ui.Context, st *vodState) {
@@ -171,7 +183,7 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 	if f.NeedsLogin && st.auth != nil {
 		if _, ok := st.auth.Account(); !ok {
 			emptyState(c, "need-login", iconEmptyLogin, "登录"+st.p.Name()+"后才能看「"+f.Name+"」", func() {
-				if pill(ui.PrimaryButton(c.Key("login-"+f.ID), "扫码登录")).Clicked() {
+				if iconPill(c.Key("login-"+f.ID), iconQR, "扫码登录", true).Clicked() {
 					a.openLogin(st)
 				}
 			})
@@ -205,9 +217,17 @@ func (a *App) submitSearch(st *vodState) {
 
 func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 	t := c.Theme()
+	min, rowH := float32(cardMin), cardRowHeight(c, videoText)
+	if l.poster {
+		min, rowH = posterMin, gridRowHeight(c, posterMin, 4.0/3, posterText)
+	}
 	if len(l.videos) == 0 && l.err == nil && (l.loading || l.more()) {
 		a.loadVideos(l)
-		skeletonGrid(c, fmt.Sprintf("vskel-%p", l), videoText)
+		if l.poster {
+			posterSkeleton(c, fmt.Sprintf("vskel-%p", l), rowH)
+		} else {
+			skeletonGrid(c, fmt.Sprintf("vskel-%p", l), videoText)
+		}
 		return
 	}
 	if len(l.videos) == 0 {
@@ -245,48 +265,103 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		}
 		return "tail"
 	}
-	cardGrid(c, ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, videoText), func(i int) {
-		if i >= len(l.videos) {
-			ui.Column(c).Grow(1).Center().Children(func() {
-				if l.err != nil {
-					ui.Text(c, l.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
-					a.retryButton(c, st, "vmore", l.err, func() { l.err = nil }, "加载失败，重试")
-					return
-				}
-				a.loadVideos(l)
-				ui.Spinner(c)
-			})
-			return
-		}
-		a.videoCard(c, st, l, l.videos[i])
-	}))
+	cardGrid(c, func() ui.Element {
+		return ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, min, rowH, func(i int) {
+			if i >= len(l.videos) {
+				ui.Column(c).Grow(1).Center().Children(func() {
+					if l.err != nil {
+						ui.Text(c, l.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
+						a.retryButton(c, st, "vmore", l.err, func() { l.err = nil }, "加载失败，重试")
+						return
+					}
+					a.loadVideos(l)
+					ui.Spinner(c)
+				})
+				return
+			}
+			switch {
+			case l.poster:
+				a.posterCard(c, st, l, l.videos[i])
+			case l.ranked:
+				a.videoCard(c, st, l, l.videos[i], i+1)
+			default:
+				a.videoCard(c, st, l, l.videos[i], 0)
+			}
+		})
+	})
 }
 
-func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
+// videoCard is a video's 16:9 cover, its counts and length over a shade
+// at its foot, then its title and byline; rank, if not 0, is its place.
+func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video, rank int) {
 	t := c.Theme()
 	card, hovered := coverCard(c, v.Title)
-	card.OnClick(func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)
+			if v.Views > 0 || v.Danmaku > 0 || v.Duration > 0 {
+				coverShade(c)
+				ui.Row(c).Absolute().Left(8).Right(8).Bottom(6).Gap(10).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
+					if v.Views > 0 {
+						coverStat(c, iconViews, v.Views)
+					}
+					if v.Danmaku > 0 {
+						coverStat(c, iconDanmaku, v.Danmaku)
+					}
+					ui.Box(c).Grow(1)
+					if v.Duration > 0 {
+						coverText(c, clock(v.Duration))
+					}
+				})
+			}
+			if rank > 0 {
+				rankBadge(c, rank).Absolute().Left(6).Top(6)
+			}
 			coverPlay(c, hovered)
-			if v.Duration > 0 {
-				badge(c, clock(v.Duration)).Absolute().Right(6).Bottom(6)
-			}
-			if v.Views > 0 {
-				badge(c, "▶ "+count(v.Views)).Absolute().Left(6).Bottom(6)
-			}
 		})
 		ui.Text(c, v.Title).FontSize(14).FontWeight(700).MaxLines(2).Ellipsis("…")
 		by := v.Author.Name
-		if by == "" {
-			by = v.Reason // a season: its score and episodes
+		if by == "" { // a season: its score and episodes
+			by = v.Reason
+			if v.Score != "" {
+				by = strings.TrimSpace(v.Score + "分 " + by)
+			}
 		}
-		ui.Row(c).Gap(8).Children(func() {
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+			if v.Author.Name != "" && st.p.ID() == "bilibili" {
+				upTag(c)
+			}
 			ui.Text(c, by).FontSize(12).TextColor(t.TextMuted).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
 			if when := published(v); when != "" {
 				ui.Text(c, when).FontSize(12).TextColor(t.TextMuted).Shrink(0).SingleLine()
 			}
 		})
+	})
+}
+
+// posterCard is a season's upright poster, its rating at its foot and
+// the platform's word on it (独家, 会员…) in its corner, then its title
+// and episodes.
+func (a *App) posterCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
+	t := c.Theme()
+	card, hovered := coverCard(c, v.Title)
+	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+		ui.Box(c).AspectRatio(3.0 / 4).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
+			cover(c, v.Cover, hovered)
+			if v.Score != "" {
+				coverShade(c)
+				ui.Row(c).Absolute().Right(8).Bottom(6).AlignItems(ui.End).Gap(1).IgnoreInput(true).Children(func() {
+					ui.Text(c, v.Score).FontSize(18).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).SingleLine()
+					ui.Text(c, "分").FontSize(11).FontWeight(700).TextColor(colOnMedia).MarginBottom(2).SingleLine()
+				})
+			}
+			if v.PubText != "" {
+				mediaTag(c, v.PubText).Absolute().Right(6).Top(6)
+			}
+			coverPlay(c, hovered)
+		})
+		ui.Text(c, v.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
+		ui.Text(c, v.Reason).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 	})
 }
 
@@ -316,26 +391,72 @@ func clock(d time.Duration) string {
 }
 
 func (a *App) authorView(c *ui.Context, st *vodState, ap *authorPage) {
+	ui.Column(c).Padding(4, 24, 16-cardPadTop).Gap(12).Children(func() {
+		ui.Row(c).Children(func() {
+			if backPill(c.Key("author-back"), "返回").Clicked() {
+				st.author = nil
+			}
+		})
+		authorBanner(c, ap)
+	})
+	a.videoGrid(c, st, ap.videos)
+}
+
+// authorBanner is the head of an uploader's page, after their space on
+// Bilibili: their top photo across (or their avatar blurred, when they
+// have none), shaded at its foot under their avatar, name, level and
+// counts.
+func authorBanner(c *ui.Context, ap *authorPage) {
 	t := c.Theme()
 	pr := ap.profile
-	ui.Row(c).Padding(4, 24, 20-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
-		if backPill(c.Key("author-back"), "返回").Clicked() {
-			st.author = nil
+	ui.Box(c).Height(164).Radius(12).Clip().Background(t.Surface).Children(func() {
+		switch {
+		case pr.Banner != "":
+			netimage.Image(c, pr.Banner, netimage.Options{MaxSide: 1600}).Fill().IgnoreInput(true)
+		case pr.Avatar != "":
+			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-80).Left(-80).Right(-80).Bottom(-80).
+				Blur(56).Opacity(0.55).IgnoreInput(true)
 		}
-		if pr.Avatar != "" {
-			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 192}).Size(72, 72).Radius(36)
-		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			pageTitle(c, pr.Name)
-			info := fmt.Sprintf("粉丝 %s　关注 %s　获赞 %s　视频 %d", count(pr.Fans), count(pr.Following), count(pr.Likes), pr.Videos)
-			if ap.err != nil {
-				info = ap.err.Error()
-			}
-			ui.Text(c, info).FontSize(12).TextColor(t.TextMuted)
-			if pr.Sign != "" {
-				ui.Text(c, pr.Sign).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
+			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.05), To: ui.RGBA(0, 0, 0, 0.72), Angle: 180, Start: 0.15, End: 1})
+		ui.Row(c).Absolute().Left(20).Right(24).Bottom(18).Gap(16).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(76, 76).Radius(38).Shrink(0).Clip().Background(t.SurfaceHover).Border(2, ui.RGBA(255, 255, 255, 0.85)).Children(func() {
+				if pr.Avatar != "" {
+					avatarImage(c, pr.Avatar, 76)
+				}
+			})
+			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					pageTitle(c, pr.Name).TextColor(colOnMedia).Shrink(1)
+					if pr.Level > 0 {
+						ui.Text(c, fmt.Sprintf("LV%d", pr.Level)).FontSize(10).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).
+							Padding(1, 5).Radius(4).Border(1, colOnMediaMuted).Shrink(0).SingleLine()
+					}
+				})
+				if pr.Official != "" {
+					ui.Text(c, pr.Official).FontSize(12).TextColor(colOnMedia).SingleLine().Ellipsis("…")
+				}
+				note := pr.Sign
+				if ap.err != nil {
+					note = ap.err.Error()
+				}
+				if note != "" {
+					ui.Text(c, note).FontSize(12).TextColor(colOnMediaMuted).SingleLine().Ellipsis("…")
+				}
+			})
+			if ap.err == nil {
+				ui.Row(c).Gap(24).Shrink(0).Children(func() {
+					for _, s := range []struct {
+						label string
+						n     int64
+					}{{"粉丝", pr.Fans}, {"关注", pr.Following}, {"获赞", pr.Likes}, {"视频", pr.Videos}} {
+						ui.Column(c).AlignItems(ui.Center).Gap(2).Children(func() {
+							ui.Text(c, count(s.n)).FontSize(16).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).SingleLine()
+							ui.Text(c, s.label).FontSize(12).TextColor(colOnMediaMuted).SingleLine()
+						})
+					}
+				})
 			}
 		})
 	})
-	a.videoGrid(c, st, ap.videos)
 }

@@ -1,0 +1,481 @@
+package app
+
+import (
+	"math"
+	"sort"
+	"strconv"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// managed is a player in a window of its own, as the browser's 播放窗口
+// panel lists and controls it, whatever its platform.
+type managed interface {
+	window() *mygo.Window
+	platformID() string
+	name() string  // what plays
+	state() string // who, and how it plays, under the name
+	pausable() bool
+	playing() bool
+	setPlaying(on bool)
+	isMuted() bool
+	setMute(m bool)
+	opened() int // the order the windows opened in
+}
+
+var (
+	iconWindows = svgIcon(`<rect x="3.5" y="7.5" width="13" height="10" rx="2"/><path d="M7.5 4.5h11a2 2 0 0 1 2 2v8"/>`)
+	iconTile    = svgIcon(`<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>`)
+	iconHome    = svgIcon(`<path d="M4.5 11L12 4.5l7.5 6.5"/><path d="M6.5 9.5v9h11v-9"/><path d="M10 18.5v-5h4v5"/>`)
+	iconSolo    = svgIcon(`<path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6" rx="1.5"/><rect x="16.5" y="13.5" width="4" height="6" rx="1.5"/>`)
+)
+
+// managedWindows is the players in windows of their own, oldest first.
+func (a *App) managedWindows() []managed {
+	var ms []managed
+	for _, pw := range a.players {
+		if pw.win != nil && !pw.win.IsDestroyed() {
+			ms = append(ms, pw)
+		}
+	}
+	for _, vw := range a.videos {
+		if vw.win != nil && !vw.win.IsDestroyed() {
+			ms = append(ms, vw)
+		}
+	}
+	sort.Slice(ms, func(i, j int) bool { return ms[i].opened() < ms[j].opened() })
+	return ms
+}
+
+// track notes m's window as opened, for the panel; with 声音独占 on, the
+// window that comes to the front is the one heard.
+func (a *App) track(m managed) int {
+	a.openSeq++
+	m.window().OnFocus(func() {
+		a.lastPlayer = m
+		if a.soloAudio {
+			a.solo(m)
+		}
+	})
+	a.lastPlayer = m // the new window is the one in front
+	if a.soloAudio {
+		a.solo(m)
+	}
+	a.windowsChanged()
+	return a.openSeq
+}
+
+// untrack forgets m as its window closes.
+func (a *App) untrack(m managed) {
+	if a.lastPlayer == m {
+		a.lastPlayer = nil
+	}
+	delete(a.windowStates, m)
+	a.windowsChanged()
+}
+
+// windowsChanged redraws the browser for the count on its button and the panel.
+func (a *App) windowsChanged() {
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.Invalidate()
+	}
+}
+
+// watch redraws the panel when m's state changed since its last frame.
+func (a *App) watch(m managed) {
+	if a.windowStates == nil {
+		a.windowStates = map[managed]string{}
+	}
+	s := m.state() + "|" + strconv.FormatBool(m.playing()) + strconv.FormatBool(m.isMuted()) + "|" + m.name()
+	if a.windowStates[m] != s {
+		a.windowStates[m] = s
+		if a.windowsOpen {
+			a.windowsChanged()
+		}
+	}
+}
+
+// solo mutes every player but m.
+func (a *App) solo(m managed) {
+	for _, o := range a.managedWindows() {
+		o.setMute(o != m)
+	}
+}
+
+func (a *App) setSolo(on bool) {
+	a.soloAudio = on
+	a.savePrefs()
+	if on && a.lastPlayer != nil && !a.lastPlayer.window().IsDestroyed() {
+		a.solo(a.lastPlayer)
+	}
+}
+
+func windowsPlaying(ms []managed) bool {
+	for _, m := range ms {
+		if m.playing() {
+			return true
+		}
+	}
+	return false
+}
+
+func windowsMuted(ms []managed) bool {
+	for _, m := range ms {
+		if !m.isMuted() {
+			return false
+		}
+	}
+	return true
+}
+
+// toggleAllPlaying pauses every player window when one plays, else plays them all on.
+func (a *App) toggleAllPlaying() {
+	ms := a.managedWindows()
+	on := !windowsPlaying(ms)
+	for _, m := range ms {
+		if m.pausable() {
+			m.setPlaying(on)
+		}
+	}
+	a.windowsChanged()
+}
+
+// toggleAllMuted mutes every player window, or lets them all be heard
+// when all are muted.
+func (a *App) toggleAllMuted() {
+	ms := a.managedWindows()
+	if len(ms) == 0 {
+		return
+	}
+	mute := !windowsMuted(ms)
+	if mute && a.soloAudio {
+		a.setSolo(false) // all muted is not one heard
+	}
+	for _, m := range ms {
+		m.setMute(mute)
+	}
+	a.windowsChanged()
+}
+
+// bringUp shows m's window in front.
+func bringUp(m managed) {
+	w := m.window()
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+}
+
+// tileWindows lays the players out in a grid over the work area of the
+// browser's display, as many columns as rows or one more.
+func (a *App) tileWindows() {
+	ms := a.managedWindows()
+	if len(ms) == 0 {
+		return
+	}
+	area := mygo.Screen.DisplayMatching(a.win.Bounds()).WorkArea
+	cols := int(math.Ceil(math.Sqrt(float64(len(ms)))))
+	rows := (len(ms) + cols - 1) / cols
+	w, h := area.Width/cols, area.Height/rows
+	for i, m := range ms {
+		win := m.window()
+		if win.IsFullScreen() {
+			win.SetFullScreen(false)
+		}
+		if win.IsMinimized() {
+			win.Restore()
+		}
+		if win.IsMaximized() {
+			win.Unmaximize()
+		}
+		row, col := i/cols, i%cols
+		win.SetBounds(mygo.Rectangle{X: area.X + col*w, Y: area.Y + row*h, Width: w, Height: h})
+		win.ShowInactive()
+	}
+}
+
+// windowsButton is the way to the 播放窗口 panel at the top right, with
+// how many are open.
+func (a *App) windowsButton(c *ui.Context) {
+	t := c.Theme()
+	n := len(a.managedWindows())
+	ui.Box(c.Key("windows-btn")).Size(34, 34).Shrink(0).Children(func() {
+		if iconPill(c.Key("windows"), iconWindows, "播放窗口（"+windowsShortcut()+"）", false).Clicked() {
+			a.windowsOpen = !a.windowsOpen
+			a.followsOpen, a.historyOpen, a.mineOpen = false, false, false
+		}
+		if n > 0 {
+			ui.Box(c).Absolute().Top(-3).Right(-3).Height(16).MinWidth(16).Padding(0, 4).Radius(8).
+				Background(t.Accent).Center().Children(func() {
+				ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(700).FontFeatures("tnum").TextColor(t.AccentText).SingleLine()
+			})
+		}
+	})
+}
+
+func windowsShortcut() string {
+	if ui.Cmd == ui.Super {
+		return "⇧⌘P"
+	}
+	return "Ctrl+Shift+P"
+}
+
+// panelButton is a 28px round button in the panel: on is a setting turned
+// on, near white as DESIGN.md has what is done.
+func panelButton(c *ui.Context, icon *ui.SVG, label string, on bool) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c).Size(28, 28).Radius(14).Shrink(0).Cursor(ui.CursorPointer).Label(label).Tooltip(label).Transition(hoverFade)
+	bg, fg := t.SurfacePressed.Alpha(0), t.TextMuted
+	switch {
+	case on:
+		bg, fg = t.Accent, t.AccentText
+	case b.Hovered():
+		bg, fg = t.SurfacePressed, t.Text
+	}
+	return b.Background(bg).TextColor(fg).Center().Children(func() {
+		ui.Icon(c, icon).Size(15, 15)
+	})
+}
+
+// windowsPanel is 播放窗口: every player window, whichever its platform,
+// to pause, mute, bring up or close, one by one or all at once; right is
+// the panel's distance from the window's right edge.
+func (a *App) windowsPanel(c *ui.Context, right float32) {
+	if !a.windowsOpen {
+		return
+	}
+	t := c.Theme()
+	ms := a.managedWindows()
+	ui.Box(c.Key("windows-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
+		HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputPointerDown {
+				a.windowsOpen = false
+				return true
+			}
+			return false
+		})
+	_, h := c.Size()
+	ui.Column(c.Key("windows-panel")).Absolute().Top(48).Right(right).Width(400).Padding(6).Gap(2).Radius(14).
+		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
+		ui.Row(c).Padding(6, 6, 6, 10).Gap(2).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "播放窗口").FontSize(15).FontWeight(700)
+			ui.Text(c, strconv.Itoa(len(ms))).FontSize(13).TextColor(colFaint).FontFeatures("tnum").MarginLeft(6)
+			ui.Spacer(c)
+			if len(ms) == 0 {
+				return
+			}
+			anyPlaying, allMuted := windowsPlaying(ms), windowsMuted(ms)
+			icon, label := iconPause, "全部暂停"
+			if !anyPlaying {
+				icon, label = iconPlay, "全部继续"
+			}
+			if panelButton(c.Key("all-play"), icon, label, false).Clicked() {
+				a.toggleAllPlaying()
+			}
+			icon, label = iconMuted, "全部静音"
+			if allMuted {
+				icon, label = iconVolume, "全部取消静音"
+			}
+			if panelButton(c.Key("all-mute"), icon, label, false).Clicked() {
+				a.toggleAllMuted()
+			}
+			if panelButton(c.Key("solo"), iconSolo, "声音独占：只有最前面的窗口出声", a.soloAudio).Clicked() {
+				a.setSolo(!a.soloAudio)
+			}
+			if panelButton(c.Key("tile"), iconTile, "平铺所有窗口", false).Clicked() {
+				a.windowsOpen = false
+				a.tileWindows()
+			}
+			if panelButton(c.Key("all-close"), iconClear, "全部关闭", false).Clicked() {
+				for _, m := range ms {
+					m.window().Close()
+				}
+			}
+		})
+		if len(ms) == 0 {
+			ui.Text(c, "还没有打开的播放窗口").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
+			return
+		}
+		ui.Box(c).Height(1).Margin(0, 6, 4).Background(t.Border)
+		ui.Scroll(c.Key("windows-list")).MaxHeight(max(160, h-140)).Children(func() {
+			ui.Column(c).Gap(2).Children(func() {
+				for _, m := range ms {
+					a.windowRow(c, m)
+				}
+			})
+		})
+	})
+}
+
+// windowRow is one player window: its platform, what plays and how, and
+// its controls; the row brings the window up.
+func (a *App) windowRow(c *ui.Context, m managed) {
+	t := c.Theme()
+	key := "win-" + strconv.Itoa(m.opened())
+	b := ui.ButtonBase(c.Key(key)).Row().Padding(8, 6, 8, 10).Gap(10).Radius(10).
+		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切到 " + m.name()).Transition(hoverFade)
+	bg := t.SurfaceHover.Alpha(0)
+	if b.Hovered() {
+		bg = t.SurfaceHover
+	}
+	b.Background(bg).Children(func() {
+		if p := a.platformFor(m.platformID()); p != nil {
+			platformLogo(c, p, 28)
+		}
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+			ui.Text(c, m.name()).FontSize(13).FontWeight(700).SingleLine().Ellipsis("…")
+			ui.Text(c, m.state()).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		})
+		icon, label := iconPause, "暂停"
+		if !m.playing() {
+			icon, label = iconPlay, "继续播放"
+		}
+		if panelButton(c.Key(key+"-play"), icon, label, false).Disabled(!m.pausable()).Clicked() {
+			m.setPlaying(!m.playing())
+		}
+		icon, label = iconVolume, "静音"
+		if m.isMuted() {
+			icon, label = iconMuted, "取消静音"
+		}
+		if panelButton(c.Key(key+"-mute"), icon, label, false).Clicked() {
+			m.setMute(!m.isMuted())
+		}
+		if panelButton(c.Key(key+"-close"), iconClear, "关闭窗口", false).Clicked() {
+			m.window().Close()
+		}
+	})
+	if b.Clicked() {
+		bringUp(m)
+	}
+}
+
+// A room in a window of its own. Pausing a live room lets go of its
+// stream; playing on reads it anew, at the live edge.
+
+func (pw *playerWindow) window() *mygo.Window { return pw.win }
+func (pw *playerWindow) platformID() string   { return pw.site.ID() }
+func (pw *playerWindow) opened() int          { return pw.seq }
+func (pw *playerWindow) pausable() bool       { return pw.player != nil || pw.paused }
+func (pw *playerWindow) playing() bool        { return pw.player != nil }
+func (pw *playerWindow) isMuted() bool        { return pw.muted }
+
+func (pw *playerWindow) name() string {
+	if pw.detail != nil && pw.detail.Title != "" {
+		return pw.detail.Title
+	}
+	if pw.room.Title != "" {
+		return pw.room.Title
+	}
+	return pw.title()
+}
+
+func (pw *playerWindow) state() string {
+	user := pw.room.User
+	if pw.detail != nil && pw.detail.User != "" {
+		user = pw.detail.User
+	}
+	s := "正在进入…"
+	switch {
+	case pw.err != nil:
+		s = pw.err.Error()
+	case pw.paused:
+		s = "已暂停"
+	case pw.player != nil:
+		s = "直播中"
+	case pw.status != "":
+		s = pw.status
+	}
+	return user + " · " + s
+}
+
+func (pw *playerWindow) setPlaying(on bool) {
+	switch {
+	case on && pw.paused:
+		pw.load(-1)
+	case !on && pw.player != nil:
+		pw.stop()
+		pw.paused, pw.status = true, ""
+	}
+	pw.win.Invalidate()
+}
+
+func (pw *playerWindow) setMute(m bool) {
+	if pw.muted == m {
+		return
+	}
+	pw.muted = m
+	if pw.player != nil {
+		pw.player.SetMuted(m)
+	}
+	pw.win.Invalidate()
+}
+
+// A video in a window of its own.
+
+func (vw *videoWindow) window() *mygo.Window { return vw.win }
+func (vw *videoWindow) platformID() string   { return vw.st.p.ID() }
+func (vw *videoWindow) opened() int          { return vw.seq }
+func (vw *videoWindow) pausable() bool       { return vw.player != nil }
+func (vw *videoWindow) playing() bool {
+	return vw.player != nil && !vw.player.Paused() && !vw.player.Ended()
+}
+func (vw *videoWindow) isMuted() bool { return vw.muted }
+
+func (vw *videoWindow) name() string {
+	if vw.detail != nil && vw.detail.Title != "" {
+		return vw.detail.Title
+	}
+	return vw.video.Title
+}
+
+func (vw *videoWindow) state() string {
+	s := "正在读取…"
+	switch pl := vw.player; {
+	case vw.err != nil:
+		s = vw.err.Error()
+	case pl != nil && pl.Ended():
+		s = "播放结束"
+	case pl != nil && pl.Paused():
+		s = "已暂停"
+	case pl != nil:
+		s = "播放中"
+	case vw.status != "":
+		s = vw.status
+	}
+	if who := vw.video.Author.Name; who != "" {
+		return who + " · " + s
+	}
+	return s
+}
+
+func (vw *videoWindow) setPlaying(on bool) {
+	pl := vw.player
+	if pl == nil {
+		return
+	}
+	switch {
+	case on && pl.Ended():
+		pl.Seek(0)
+		pl.Play()
+	case on && pl.Paused():
+		pl.Play()
+	case !on && !pl.Paused():
+		pl.Pause()
+		vw.report(true)
+	}
+	vw.win.Invalidate()
+}
+
+func (vw *videoWindow) setMute(m bool) {
+	if vw.muted == m {
+		return
+	}
+	vw.muted = m
+	if vw.player != nil {
+		vw.player.SetMuted(m)
+	}
+	vw.win.Invalidate()
+}

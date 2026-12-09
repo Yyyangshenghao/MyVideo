@@ -295,7 +295,22 @@ func (l *Live) setRateLocked() {
 	if l.capped {
 		rate = maxRateUnready
 	}
+	if rate > maxRateUnready && !objc.Send[bool](l.item, sel("canPlayFastForward")) {
+		rate = maxRateUnready // past 2× AVPlayer stops for good on an item it cannot fast forward, as HLS without I-frames
+	}
 	l.player.Send(sel("setRate:"), rate)
+}
+
+// MaxSpeed is the fastest SetSpeed plays at: 2× for an item AVPlayer cannot
+// fast forward, as the HLS a DASH video is served as.
+func (l *Live) MaxSpeed() float64 {
+	defer autorelease()()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || !objc.Send[bool](l.item, sel("canPlayFastForward")) {
+		return maxRateUnready
+	}
+	return 4
 }
 
 func (l *Live) Pause() {

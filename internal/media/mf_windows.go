@@ -524,6 +524,9 @@ func (l *Live) SetVolume(volume float64) {
 	vp.SetVolume(vol)
 }
 
+// MaxSpeed is the fastest SetSpeed plays at.
+func (l *Live) MaxSpeed() float64 { return 4 }
+
 func (l *Live) Seeking() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

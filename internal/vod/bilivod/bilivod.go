@@ -31,6 +31,9 @@ type client interface {
 	Ranking(ctx context.Context, rid int) ([]bili.Video, error)
 	DynamicVideos(ctx context.Context, offset string) (bili.DynamicPage, error)
 	WatchLater(ctx context.Context) ([]bili.Video, error)
+	History(ctx context.Context, cursor bili.HistoryCursor) (bili.HistoryPage, error)
+	FavResources(ctx context.Context, folderID int64, page int) ([]bili.Video, bool, error)
+	LikedVideos(ctx context.Context) ([]bili.Video, error)
 	Search(ctx context.Context, keyword string, page int) ([]bili.Video, bool, error)
 	Related(ctx context.Context, bvid string) ([]bili.Video, error)
 
@@ -70,6 +73,7 @@ type Provider struct {
 	aids     map[string]int64             // BV id → av id, which comments and progress need
 	mids     map[string]int64             // BV id → uploader
 	episodes map[string][]bili.PGCEpisode // season video ID → its episodes
+	brushes  int                          // recommend pages read so far, so that a refresh brings new videos
 }
 
 var (
@@ -96,19 +100,28 @@ const (
 	feedRanking    = "ranking"
 	feedDynamic    = "dynamic"
 	feedWatchLater = "watchlater"
+	feedHistory    = "history"
+	feedFavorites  = "favorites"
+	feedLiked      = "liked"
 )
 
 func (*Provider) Feeds() []vod.Feed {
+	const video, mine = "视频", "我的"
 	feeds := []vod.Feed{
-		{ID: feedRecommend, Name: "推荐"},
-		{ID: feedPopular, Name: "热门"},
-		{ID: feedRanking, Name: "排行榜"},
-		{ID: feedDynamic, Name: "动态", NeedsLogin: true},
-		{ID: feedWatchLater, Name: "稍后再看", NeedsLogin: true},
+		{ID: feedRecommend, Name: "推荐", Group: video},
+		{ID: feedPopular, Name: "热门", Group: video},
+		{ID: feedRanking, Name: "排行榜", Ranked: true, Group: video},
+		{ID: feedDynamic, Name: "动态", NeedsLogin: true, Group: video},
 	}
 	for _, f := range pgcFeeds {
-		feeds = append(feeds, vod.Feed{ID: pgcFeedPrefix + strconv.Itoa(f.typ), Name: f.name})
+		feeds = append(feeds, vod.Feed{ID: pgcFeedPrefix + strconv.Itoa(f.typ), Name: f.name, Poster: true, Group: "影视"})
 	}
+	feeds = append(feeds,
+		vod.Feed{ID: feedWatchLater, Name: "稍后再看", NeedsLogin: true, Group: mine},
+		vod.Feed{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine},
+		vod.Feed{ID: feedFavorites, Name: "收藏", NeedsLogin: true, Group: mine},
+		vod.Feed{ID: feedLiked, Name: "点赞", NeedsLogin: true, Group: mine},
+	)
 	return feeds
 }
 
@@ -135,7 +148,13 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 	n := page(cursor)
 	switch feedID {
 	case feedRecommend:
-		vs, err := p.c.Recommend(ctx, n)
+		// Every page, the first again after a refresh too, asks as the web
+		// does when brushed once more, or it would bring the same videos.
+		p.mu.Lock()
+		p.brushes++
+		b := p.brushes
+		p.mu.Unlock()
+		vs, err := p.c.Recommend(ctx, b)
 		return vod.Page{Videos: p.videos(vs), Next: next(n, len(vs) > 0)}, err
 	case feedPopular:
 		vs, more, err := p.c.Popular(ctx, n)
@@ -159,6 +178,17 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		}
 		vs, err := p.c.WatchLater(ctx)
 		return vod.Page{Videos: p.videos(vs)}, err
+	case feedHistory, feedFavorites, feedLiked:
+		if !p.c.LoggedIn() {
+			return vod.Page{}, vod.ErrLoginRequired
+		}
+		switch feedID {
+		case feedHistory:
+			return p.history(ctx, cursor)
+		case feedFavorites:
+			return p.favorites(ctx, cursor)
+		}
+		return p.liked(ctx)
 	}
 	return vod.Page{}, fmt.Errorf("bilivod: no feed %q", feedID)
 }
@@ -405,6 +435,9 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 	return vod.Profile{
 		Author:    vod.Author{ID: authorID, Name: sp.Name, Avatar: sp.Avatar},
 		Sign:      sp.Sign,
+		Banner:    sp.Banner,
+		Level:     sp.Level,
+		Official:  sp.Official,
 		Fans:      sp.Fans,
 		Following: sp.Following,
 		Likes:     sp.Likes,

@@ -54,10 +54,11 @@ func fade(e ui.Element, shown bool) ui.Element {
 }
 
 // hudTop is the gradient over the top of the picture, which drags the
-// window: fn's title beside the traffic lights, and the window's own
-// buttons at the right where it draws them (win not nil). Over a picture
-// inside the browser (drag false) it leaves the window where it is.
-func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn func()) {
+// window: fn's title beside the traffic lights, then actions, what
+// concerns the window rather than what plays (nil: none), and the window's
+// own buttons at the right where it draws them (win not nil). Over a
+// picture inside the browser (drag false) it leaves the window where it is.
+func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn, actions func()) {
 	left := float32(20)
 	if drag {
 		left = max(left, leadingInset(c)+8) // beside the traffic lights
@@ -73,6 +74,9 @@ func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn func()) {
 	}
 	fade(bar, shown).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).PaddingTop(14 - top).Children(fn)
+		if actions != nil {
+			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).MarginTop(14 - top).Children(actions)
+		}
 		windowControls(c, win)
 	})
 }
@@ -111,7 +115,9 @@ var (
 	iconPin        = svgIcon(`<path d="M9 4h6l-1 5.5 3 2.5v2H7v-2l3-2.5z" fill="currentColor"/><path d="M12 14v6"/>`)
 	iconFullScreen = svgIcon(`<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>`)
 	iconReload     = svgIcon(`<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>`)
-	iconLine       = svgIcon(`<path d="M4 8h13l-3-3M20 16H7l3 3"/>`)
+	iconSeekFwd    = svgIcon(`<path d="M5.5 7l5 5-5 5M12.5 7l5 5-5 5"/>`)
+	iconSeekBack   = svgIcon(`<path d="M18.5 7l-5 5 5 5M11.5 7l-5 5 5 5"/>`)
+	iconSpeed      = svgIcon(`<path d="M4.5 16a7.5 7.5 0 1 1 15 0"/><path d="M12 16l3.5-4.5"/>`)
 )
 
 // iconButton is a round button over the picture showing icon, named label
@@ -136,44 +142,14 @@ func iconButton(c *ui.Context, icon *ui.SVG, label string, on *bool) ui.Element 
 	})
 }
 
-// glyphButton is iconButton with a character for its icon, as 弹.
-func glyphButton(c *ui.Context, glyph, label string, on *bool) ui.Element {
-	b := ui.ButtonBase(c).Size(34, 34).Shrink(0).Radius(17).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
-	fg, bg := colOnMedia, ui.Transparent
-	if on != nil {
-		b.AccessSelected(*on)
-		if *on {
-			bg = ui.RGBA(255, 255, 255, 0.18)
-		} else {
-			fg = colOnMediaMuted
-		}
+// windowActions are the buttons of the title bar for a player's window of
+// its own: back to the browser, and keeping it on top.
+func windowActions(c *ui.Context, a *App, win *mygo.Window) {
+	if iconButton(c.Key("home"), iconHome, "回到主窗口", nil).Clicked() {
+		a.showMain()
 	}
-	if b.Hovered() {
-		bg, fg = ui.RGBA(255, 255, 255, 0.24), colOnMedia
+	top := win.IsAlwaysOnTop()
+	if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
+		win.SetAlwaysOnTop(!top)
 	}
-	return b.Background(bg).Children(func() {
-		ui.Text(c, glyph).FontSize(15).FontWeight(700).TextColor(fg)
-	})
-}
-
-// volumeControl is the speaker, which mutes, and the volume beside it.
-func volumeControl(c *ui.Context, muted *bool, volume *float64, setMuted func(bool), setVolume func(float64)) {
-	ui.Row(c.Key("volume")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		icon, label := iconVolume, "静音"
-		if *muted {
-			icon, label = iconMuted, "取消静音"
-		}
-		if iconButton(c.Key("mute"), icon, label, nil).Clicked() {
-			*muted = !*muted
-			setMuted(*muted)
-		}
-		if ui.Slider(c.Key("vol"), volume, 0, 1).Width(76).Label("音量").Changed() {
-			setVolume(*volume)
-		}
-	})
-}
-
-// hudSelect is a drop-down over the picture.
-func hudSelect(c *ui.Context, chosen *string, options []string, label string, width float32) ui.Element {
-	return ui.Select(c, chosen, options).Label(label).Tooltip(label).MinWidth(0).Width(width).Radius(pillRadius)
 }

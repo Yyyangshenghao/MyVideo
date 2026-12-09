@@ -32,13 +32,41 @@ type App struct {
 	verify *verifySheet
 
 	// The platforms the window switches between, at its top left.
-	platforms  []*platform
-	cur        *platform
-	menuOpen   bool   // the switcher's menu
-	manageOpen bool   // 平台与账号
-	prefsFile  string // where prefs are kept; empty keeps none
+	platforms []*platform
+	cur       *platform
+	menuOpen  bool   // the switcher's menu
+	mineOpen  bool   // 我的: the account of the platform showing
+	prefsFile string // where prefs are kept; empty keeps none
+
+	// 设置: its sections, 平台与账号 and 全局快捷键.
+	settingsOpen bool
+	settingsTab  int
 
 	frame uint64 // the browser's frames built, for what a frame left out
+
+	// 播放窗口: the panel controlling every player window.
+	windowsOpen  bool
+	soloAudio    bool               // only the window in front is heard
+	multiWindow  bool               // a click opens a window of its own, not in place of the last
+	forceNew     bool               // what opens now takes a window of its own (⌘-click, middle click)
+	lastPlayer   managed            // the player window last in front
+	openSeq      int                // player windows opened, for their order
+	windowStates map[managed]string // what the panel last showed of each
+
+	// 全局快捷键: the keys of each hotkeyAction.
+	hotkeys     map[string]string
+	hotkeyErrs  map[string]string // the actions the system would not take the keys of
+	recording   string            // the action whose field takes the keys pressed
+	recordNote  string            // action + "\x00" + why the keys pressed were not taken
+	recordFocus bool              // the recording field is to take the focus
+
+	// 观看记录: what was watched, on every platform, and its panel.
+	watchLog    *watchLog
+	historyOpen bool
+
+	// 关注直播: the followed rooms on air, on every platform, and its panel.
+	follow      followWatch
+	followsOpen bool
 }
 
 // vodFor is the videos of the site with id, or nil.
@@ -104,6 +132,12 @@ func Run() error {
 	}
 	a.platforms = newPlatforms(a.sites2, a.vods)
 	a.prefsFile = prefsPath()
+	a.watchLog = loadWatchLog(watchLogPath())
+	a.watchLog.changed = func() {
+		if a.historyOpen {
+			a.windowsChanged()
+		}
+	}
 	a.applyPrefs(loadPrefs(a.prefsFile))
 	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
@@ -118,6 +152,7 @@ func Run() error {
 			Content:         ui.View(a.view),
 		}, 52))
 		watchFrame(a.win)
+		a.registerHotkeys()
 		// Closing the browser quits, players included.
 		a.win.OnClosed(func() { mygo.App.Quit() })
 		if dv != nil {
@@ -143,6 +178,7 @@ func Run() error {
 				a.wake(p)
 			}
 		}
+		a.startFollowWatch()
 	})
 	return mygo.App.Run()
 }

@@ -83,7 +83,7 @@ func (a *App) verifyView(c *ui.Context) {
 		ui.Column(c.Key("verify-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
 			ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "请在下方完成"+vs.st.p.Name()+"的验证，完成后会自动继续").Bold().Grow(1)
-				if pill(ui.Button(c.Key("verify-close"), "取消")).Clicked() {
+				if iconPill(c.Key("verify-close"), iconClear, "取消", false).Clicked() {
 					a.closeVerify()
 				}
 			})
@@ -100,7 +100,7 @@ func (a *App) verifyView(c *ui.Context) {
 // platform's check when it asks one, else 重试.
 func (a *App) retryButton(c *ui.Context, st *vodState, key string, err error, retry func(), label string) {
 	if k, ok := verifyKey(st, err); ok {
-		if pill(ui.PrimaryButton(c.Key(key+"-verify"), "去验证")).Clicked() {
+		if iconPill(c.Key(key+"-verify"), iconShield, "去验证", true).Clicked() {
 			a.openVerify(st, k, func(err error) {
 				if err == nil {
 					retry()
@@ -109,7 +109,7 @@ func (a *App) retryButton(c *ui.Context, st *vodState, key string, err error, re
 		}
 		return
 	}
-	if pill(ui.Button(c.Key(key+"-retry"), label)).Clicked() {
+	if iconPill(c.Key(key+"-retry"), iconReload, label, false).Clicked() {
 		retry()
 	}
 }

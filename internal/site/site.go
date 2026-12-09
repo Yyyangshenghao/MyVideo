@@ -29,6 +29,7 @@ type Room struct {
 	Title  string
 	Cover  string
 	User   string
+	Avatar string // the streamer's, when the list has it
 	Online int64
 	// Offline marks a room not live now, which only a list of followed
 	// rooms holds; the zero value is live.
@@ -99,6 +100,12 @@ type DanmakuSender interface {
 // follows (it is a vod.Auth too), live ones first.
 type FollowLister interface {
 	Followed(ctx context.Context, page int) (RoomPage, error)
+}
+
+// HistoryLister is a Site that lists the rooms its signed-in account
+// watched lately (it is a vod.Auth too), the latest first.
+type HistoryLister interface {
+	History(ctx context.Context, page int) (RoomPage, error)
 }
 
 // Site is one platform.

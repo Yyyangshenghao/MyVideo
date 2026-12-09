@@ -38,6 +38,9 @@ type client interface {
 	Profile(secUID string) (dy.User, error)
 	Posts(secUID string) dy.Pager[dy.Video]
 	FollowFeed() dy.Pager[dy.Video]
+	History() dy.Pager[dy.Video]
+	Collected() dy.Pager[dy.Video]
+	Liked(secUID string) dy.Pager[dy.Video]
 
 	SetWeb(w dy.Web)
 	CheckLogin(cs []dy.Cookie) (bool, error)
@@ -53,6 +56,7 @@ type client interface {
 	SetFollowed(uid, secUID string, on bool) (int, error)
 	PublishComment(req dy.PublishCommentReq) (dy.Comment, error)
 	SendDanmaku(id, uid string, at time.Duration, text string) error
+	Watched(id, authorUID string, awemeType int) error
 }
 
 var _ client = (*dy.Client)(nil)
@@ -61,11 +65,12 @@ var _ client = (*dy.Client)(nil)
 type Provider struct {
 	c client
 
-	mu     sync.Mutex
-	videos map[string]dy.Video // every video a list brought, by ID: Douyin will not read one by ID signed out
-	order  []string            // videos' IDs, oldest first, to forget the oldest
-	pagers map[string]any      // cursor → the dy.Pager that reads the next page
-	nextID int
+	mu      sync.Mutex
+	videos  map[string]dy.Video // every video a list brought, by ID: Douyin will not read one by ID signed out
+	order   []string            // videos' IDs, oldest first, to forget the oldest
+	pagers  map[string]any      // cursor → the dy.Pager that reads the next page
+	nextID  int
+	watched map[string]bool // videos told Douyin as watched, once each
 
 	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
 	signed     bool          // a login Douyin accepted
@@ -96,7 +101,7 @@ func New(dir string) (*Provider, error) {
 }
 
 func newProvider(c client) *Provider {
-	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}}
+	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}}
 }
 
 func (*Provider) ID() string   { return "douyin" }
@@ -106,6 +111,9 @@ func (*Provider) Swipe()       {}
 const (
 	feedRecommend = "recommend"
 	feedFollowing = "following"
+	feedHistory   = "history"
+	feedSaved     = "saved"
+	feedLiked     = "liked"
 	feedPicks     = "picks:" // + the 精选 tab's ID
 	keepVideos    = 3000
 	keepPagers    = 64
@@ -116,7 +124,8 @@ const (
 var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
 
 func (*Provider) Feeds() []vod.Feed {
-	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true}, {ID: feedFollowing, Name: "关注", NeedsLogin: true}}
+	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true}, {ID: feedFollowing, Name: "关注", NeedsLogin: true},
+		{ID: feedHistory, Name: "历史", NeedsLogin: true}, {ID: feedSaved, Name: "收藏", NeedsLogin: true}, {ID: feedLiked, Name: "点赞", NeedsLogin: true}}
 	for _, name := range picksTabs {
 		for _, t := range dy.Tabs {
 			if t.Name != name {
@@ -150,6 +159,28 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 			return vod.Page{}, err
 		}
 		return p.videoPage(cursor, p.c.FollowFeed)
+	}
+	switch feedID {
+	case feedHistory, feedSaved:
+		if _, err := p.signedIn(); err != nil {
+			return vod.Page{}, err
+		}
+		if feedID == feedHistory {
+			return p.videoPage(cursor, p.c.History)
+		}
+		return p.videoPage(cursor, p.c.Collected)
+	case feedLiked:
+		me, err := p.signedIn()
+		if err != nil {
+			return vod.Page{}, err
+		}
+		if me.ID == "" && cursor == "" { // the profile not read yet
+			if !p.loadSelf() {
+				return vod.Page{}, errors.New("读取抖音账号资料失败，请稍后刷新")
+			}
+			me, _ = p.signedIn()
+		}
+		return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Liked(me.ID) })
 	}
 	if tab, ok := strings.CutPrefix(feedID, feedPicks); ok {
 		id, err := strconv.Atoi(tab)
@@ -372,8 +403,28 @@ func (p *Provider) Stream(ctx context.Context, videoID, partID string, quality i
 	return s, nil
 }
 
-// ReportProgress does nothing: Douyin keeps no place in a video.
-func (*Provider) ReportProgress(context.Context, string, string, time.Duration) error { return nil }
+// ReportProgress tells Douyin, once a video, that the account watched it:
+// Douyin keeps no place in a video, but without it the recommend feed
+// brings back what was watched here. Signed out, there is no page to write
+// through, and nothing is told.
+func (p *Provider) ReportProgress(_ context.Context, videoID, _ string, _ time.Duration) error {
+	if _, err := p.signedIn(); err != nil {
+		return nil
+	}
+	p.mu.Lock()
+	v, ok := p.videos[videoID]
+	if !ok || p.watched[videoID] {
+		p.mu.Unlock()
+		return nil
+	}
+	p.watched[videoID] = true
+	if len(p.watched) > keepVideos {
+		clear(p.watched) // a video told twice after this many is harmless
+		p.watched[videoID] = true
+	}
+	p.mu.Unlock()
+	return wrap(p.c.Watched(v.ID, v.AuthorUID, v.AwemeType))
+}
 
 func (*Provider) DanmakuSegmentLength() time.Duration { return danmakuWindow }
 
@@ -413,7 +464,7 @@ func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, ne
 func (p *Provider) Replies(ctx context.Context, t vod.Target, commentID, cursor string) (vod.CommentPage, error) {
 	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Replies(t.VideoID, commentID) })
 	if err != nil {
-		return vod.CommentPage{}, wrap(err)
+		return vod.CommentPage{}, verify(wrap(err), dy.RepliesVerifyPath(t.VideoID, commentID))
 	}
 	return vod.CommentPage{Comments: comments(cs), Next: next}, nil
 }

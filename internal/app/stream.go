@@ -56,10 +56,21 @@ func openMedia(ctx context.Context, rawURL string, opts media.StreamOptions, vod
 	})
 }
 
-// openWarm is openMedia of a video w preloaded (media.PreloadStream).
-func openWarm(ctx context.Context, w *media.WarmVideo) (*streamPlayer, error) {
-	// native false: pixels, as OpenVideoWithOptions opens them.
-	return openPlayer(ctx, true, func() (*media.Live, error) { return w.OpenContext(ctx, false) })
+// preroll plays a video opened ahead, silent, until its picture moves, so
+// that it is paused with its sound's pipeline built: on macOS AVPlayer
+// rebuilds it once the loudness tap goes on, half a second without a
+// picture moving, and would again after a seek back to 0. Engines that
+// open paused (Windows, Linux) have nothing to roll.
+func (p *streamPlayer) preroll(ctx context.Context) {
+	if p.engine != nil {
+		return
+	}
+	for end := time.Now().Add(3 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(10 * time.Millisecond) {
+		p.live.Sync() // puts the tap on once the item is ready
+		if p.live.Position() > 0 {
+			return
+		}
+	}
 }
 
 func openPlayer(ctx context.Context, vod bool, open func() (*media.Live, error)) (*streamPlayer, error) {
@@ -87,6 +98,7 @@ func (p *streamPlayer) Position() time.Duration { return p.live.Position() }
 func (p *streamPlayer) Duration() time.Duration { return p.live.Duration() }
 func (p *streamPlayer) Seeking() bool           { return p.live.Seeking() }
 func (p *streamPlayer) SetSpeed(s float64)      { p.live.SetSpeed(s) }
+func (p *streamPlayer) MaxSpeed() float64       { return p.live.MaxSpeed() }
 func (p *streamPlayer) Ended() bool             { return p.ended }
 func (p *streamPlayer) Paused() bool            { return p.paused }
 

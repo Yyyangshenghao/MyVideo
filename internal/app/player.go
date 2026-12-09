@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,9 @@ type playerWindow struct {
 	err       error
 	muted     bool
 	volume    float64
+	paused    bool // let go of from 播放窗口; playing on reads the stream anew
+	bar       barState
+	seq       int // the order it opened in, for 播放窗口
 	hud       hud
 	hudHeld   bool // the pointer is on the controls
 
@@ -56,9 +60,10 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		pw.win.Focus()
 		return
 	}
+	old := a.windowToReplace()
 	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…", chat: newLiveDanmaku()}
 	a.players[key] = pw
-	pw.win = mygo.NewWindow(framed(mygo.WindowOptions{
+	pw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           pw.title(),
 		Width:           960,
 		Height:          600,
@@ -66,9 +71,11 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		MinHeight:       300,
 		BackgroundColor: "#000000",
 		Content:         ui.View(pw.view),
-	}, 48)) // the picture runs to the top: the title bar is the HUD's
+	}, 48))) // the picture runs to the top: the title bar is the HUD's
 	watchFrame(pw.win)
+	pw.seq = a.track(pw)
 	pw.win.OnClosed(func() {
+		a.untrack(pw)
 		pw.stop()
 		if pw.chatCancel != nil {
 			pw.chatCancel()
@@ -77,6 +84,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 			delete(a.players, key)
 		}
 	})
+	takePlace(old, pw.win)
 	pw.load(-1)
 }
 
@@ -107,7 +115,7 @@ func (pw *playerWindow) load(line int) {
 	pw.stop()
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.cancel = cancel
-	pw.err = nil
+	pw.err, pw.paused = nil, false
 	detail, qualities, quality := pw.detail, pw.qualities, pw.quality
 	stream := pw.stream
 	if line < 0 {
@@ -170,11 +178,23 @@ func (pw *playerWindow) load(line int) {
 				p.SetVolume(pw.volume)
 				p.Play()
 				pw.player, pw.line, pw.status = p, i, ""
+				pw.noteWatched()
 			})
 			return
 		}
 		pw.fail(ctx, errors.New("所有线路都连不上"))
 	}()
+}
+
+// noteWatched puts the room in 观看记录.
+func (pw *playerWindow) noteWatched() {
+	d, r := pw.detail, pw.room
+	e := watchEntry{Live: true, Platform: pw.site.ID(), ID: r.ID, Title: r.Title, Cover: r.Cover, User: r.User, Avatar: r.Avatar}
+	if d != nil {
+		e.Title, e.User = cmp.Or(d.Title, e.Title), cmp.Or(d.User, e.User)
+		e.Cover, e.Avatar = cmp.Or(d.Cover, e.Cover), cmp.Or(d.Avatar, e.Avatar)
+	}
+	pw.app.watchLog.note(e)
 }
 
 func (pw *playerWindow) setStatus(s string) {
@@ -193,8 +213,10 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 
 func (pw *playerWindow) view(c *ui.Context) {
 	c.SetTheme(appTheme)
+	pw.app.watch(pw)
 	stage := ui.Box(c.Key("stage")).Fill().Center().Clip().Background(colSidebar)
 	shown := pw.hud.show(c, stage, pw.player == nil || pw.hudHeld)
+	trafficLights(pw.win, shown)
 	if !shown {
 		stage.Cursor(ui.CursorNone)
 	}
@@ -204,34 +226,55 @@ func (pw *playerWindow) view(c *ui.Context) {
 			pw.chat.view(c)
 		}
 		hudTop(c, shown, pw.win, true, func() {
-			title := pw.room.Title
-			if pw.detail != nil && pw.detail.Title != "" {
-				title = pw.detail.Title
-			}
-			hudTitle(c, title)
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				user := pw.room.User
-				if pw.detail != nil && pw.detail.User != "" {
-					user = pw.detail.User
+				avatar := pw.room.Avatar
+				if pw.detail != nil && pw.detail.Avatar != "" {
+					avatar = pw.detail.Avatar
 				}
-				ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
-				ui.Text(c, pw.site.Name()).FontSize(12).TextColor(colOnMediaMuted).Shrink(0)
-				if pw.detail != nil {
-					liveDot(c, "热度 "+count(pw.detail.Online))
+				if avatar != "" {
+					ui.Box(c).Size(40, 40).Radius(20).Shrink(0).Clip().Background(ui.RGBA(255, 255, 255, 0.12)).Children(func() {
+						avatarImage(c, avatar, 40)
+					})
 				}
+				ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() { pw.heading(c) })
 			})
-		})
+		}, func() { windowActions(c, pw.app, pw.win) })
 		bottom := fade(hudBottom(c), shown)
-		pw.hudHeld = bottom.Hovered() || pw.typing
+		pw.hudHeld = bottom.Hovered() || pw.typing || pw.bar.held()
 		bottom.Children(func() { pw.controls(c) })
+		pw.bar.flashView(c)
 		pw.noticeView(c)
+	})
+	pw.keys(c)
+}
+
+// heading is the room's title and who streams it, over the top of the
+// picture.
+func (pw *playerWindow) heading(c *ui.Context) {
+	title := pw.room.Title
+	if pw.detail != nil && pw.detail.Title != "" {
+		title = pw.detail.Title
+	}
+	hudTitle(c, title)
+	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+		user := pw.room.User
+		if pw.detail != nil && pw.detail.User != "" {
+			user = pw.detail.User
+		}
+		ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
+		ui.Text(c, pw.site.Name()).FontSize(12).TextColor(colOnMediaMuted).Shrink(0)
+		if pw.detail != nil {
+			liveDot(c, "热度 "+count(pw.detail.Online))
+		}
 	})
 }
 
 // picture is the stream, or what keeps it.
 func (pw *playerWindow) picture(c *ui.Context) {
 	if p := pw.player; p != nil {
-		p.view(c)
+		if p.view(c).DoubleClicked() {
+			pw.win.ToggleFullScreen()
+		}
 		if err := p.Err(); err != nil {
 			// The line stopped: try the next one, then from the first.
 			log.Printf("%s line %d: %v", pw.key, pw.line+1, err)
@@ -245,9 +288,13 @@ func (pw *playerWindow) picture(c *ui.Context) {
 	}
 	stageWait(c, pw.room.Cover, func() {
 		switch {
+		case pw.paused:
+			if iconPill(c.Key("resume"), iconPlay, "继续播放", true).Clicked() {
+				pw.setPlaying(true)
+			}
 		case pw.err != nil:
 			stageError(c, pw.err)
-			if pill(ui.PrimaryButton(c.Key("retry"), "重试")).Clicked() {
+			if iconPill(c.Key("retry"), iconReload, "重试", true).Clicked() {
 				pw.detail = nil
 				pw.load(-1)
 			}
@@ -258,65 +305,124 @@ func (pw *playerWindow) picture(c *ui.Context) {
 	})
 }
 
-// controls are the buttons over the bottom of the picture.
+// controls are the bar over the bottom of the picture: what plays on the
+// left, how on the right; the line, the danmaku and the definition give
+// way, in that order backwards, as the window narrows.
 func (pw *playerWindow) controls(c *ui.Context) {
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		if pw.player != nil {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(5, 10).Radius(pillRadius).Background(ui.RGBA(255, 255, 255, 0.12)).MarginRight(8).Children(func() {
-				ui.Box(c).Size(7, 7).Radius(4).Background(colLive)
-				ui.Text(c, "直播中").FontSize(12).FontWeight(700).TextColor(colOnMedia)
-			})
+	b := &pw.bar
+	_, canDm := pw.site.(site.DanmakuReader)
+	pw.typing = false
+	barRow(c, b, func() {
+		// Always: play, the state, the volume, reload, full screen.
+		fit := newBarFit(b, 38+8+96+34*3+4*6)
+		showDm := canDm && fit.take(38)
+		showQuality := len(pw.qualities) > 1 && fit.take(84)
+		showLine := len(pw.stream.URLs) > 1 && fit.take(88)
+		showInput := showDm && fit.take(196)
+
+		if barPlay(c, pw.playing()).Disabled(!pw.pausable()).Clicked() {
+			pw.togglePlay()
 		}
-		if len(pw.qualities) > 1 {
+		barGap(c)
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			switch {
+			case pw.player != nil:
+				ui.Box(c).Size(7, 7).Radius(4).Background(colLive)
+				ui.Text(c, "直播中").FontSize(12).FontWeight(700).TextColor(colOnMedia).SingleLine()
+			case pw.paused:
+				ui.Text(c, "已暂停").FontSize(12).FontWeight(700).TextColor(colOnMediaMuted).SingleLine()
+			}
+		})
+		if showLine {
+			n := len(pw.stream.URLs)
+			names := make([]string, n)
+			for i := range names {
+				names[i] = fmt.Sprintf("线路 %d", i+1)
+			}
+			if o := barPick(c, "line", "切换线路", fmt.Sprintf("线路 %d/%d", pw.line+1, n), names, &b.lineOpen); o != "" {
+				for i, name := range names {
+					if name == o && i != pw.line {
+						pw.load(i)
+					}
+				}
+			}
+		}
+		if showDm {
+			barGap(c)
+			if barDanmaku(c.Key("dm"), pw.chat.on).Clicked() {
+				pw.toggleDanmaku()
+			}
+			if showInput {
+				pw.typing = pw.danmakuInput(c)
+			}
+		}
+		ui.Spacer(c)
+		if showQuality {
 			names := make([]string, len(pw.qualities))
 			for i, q := range pw.qualities {
 				names[i] = q.Name
 			}
-			if hudSelect(c.Key("quality"), &pw.quality, names, "清晰度", 104).Changed() {
+			if o := barPick(c, "quality", "清晰度", pw.quality, names, &b.qualityOpen); o != "" && o != pw.quality {
+				pw.quality = o
 				pw.load(-1)
 			}
 		}
-		if n := len(pw.stream.URLs); n > 1 {
-			b := ui.ButtonBase(c.Key("line")).Height(34).Padding(0, 12, 0, 8).Gap(6).Radius(pillRadius).Cursor(ui.CursorPointer).
-				Label("换一条线路").Tooltip("换一条线路")
-			if b.Hovered() {
-				b.Background(ui.RGBA(255, 255, 255, 0.24))
-			}
-			if b.TextColor(colOnMedia).Children(func() {
-				ui.Icon(c, iconLine).Size(18, 18)
-				ui.Text(c, fmt.Sprintf("线路 %d/%d", pw.line+1, n)).FontSize(12).FontFeatures("tnum").TextColor(colOnMedia)
-			}).Clicked() {
-				pw.load((pw.line + 1) % n)
-			}
-		}
-		ui.Spacer(c)
-		if _, ok := pw.site.(site.DanmakuReader); ok {
-			on := pw.chat.on
-			if glyphButton(c.Key("dm"), "弹", "弹幕", &on).Clicked() {
-				pw.chat.on = !pw.chat.on
-			}
-		}
-		pw.typing = pw.danmakuInput(c)
-		volumeControl(c, &pw.muted, &pw.volume, func(m bool) {
-			if pw.player != nil {
-				pw.player.SetMuted(m)
-			}
-		}, func(v float64) {
-			if pw.player != nil {
-				pw.player.SetVolume(v)
-			}
-		})
+		barVolume(c, b, &pw.muted, &pw.volume, pw.setSound)
 		if iconButton(c.Key("reload"), iconReload, "重新读取直播流", nil).Clicked() {
 			pw.load(-1)
 		}
-		top := pw.win.IsAlwaysOnTop()
-		if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
-			pw.win.SetAlwaysOnTop(!top)
-		}
-		if iconButton(c.Key("full"), iconFullScreen, "全屏", nil).Clicked() {
+		if iconButton(c.Key("full"), iconFullScreen, "全屏（F）", nil).Clicked() {
 			pw.win.ToggleFullScreen()
 		}
 	})
+}
+
+// setSound plays the stream muted or not, at volume.
+func (pw *playerWindow) setSound(muted bool, volume float64) {
+	if pw.player != nil {
+		pw.player.SetMuted(muted)
+		pw.player.SetVolume(volume)
+	}
+}
+
+// togglePlay pauses the room, letting go of its stream, or plays it on at
+// the live edge.
+func (pw *playerWindow) togglePlay() {
+	if !pw.pausable() {
+		return
+	}
+	if pw.playing() {
+		pw.setPlaying(false)
+		pw.bar.say(iconPause, "已暂停")
+	} else {
+		pw.setPlaying(true)
+		pw.bar.say(iconPlay, "")
+	}
+}
+
+func (pw *playerWindow) toggleDanmaku() {
+	pw.chat.on = !pw.chat.on
+	pw.bar.sayDanmaku(pw.chat.on)
+}
+
+// keys are the room's keys, wherever the focus is in its window; the
+// letters wait while a danmaku is typed.
+func (pw *playerWindow) keys(c *ui.Context) {
+	b := &pw.bar
+	c.OnWindowShortcut(0, ui.KeyUp, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, 0.1, pw.setSound) })
+	c.OnWindowShortcut(0, ui.KeyDown, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, -0.1, pw.setSound) })
+	if pw.win.IsFullScreen() {
+		c.OnWindowShortcut(0, ui.KeyEscape, func() { pw.win.SetFullScreen(false) })
+	}
+	if pw.typing {
+		return
+	}
+	c.OnWindowShortcut(0, ui.KeySpace, pw.togglePlay)
+	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &pw.muted, &pw.volume, pw.setSound) })
+	c.OnWindowShortcut(0, ui.KeyF, pw.win.ToggleFullScreen)
+	if _, ok := pw.site.(site.DanmakuReader); ok {
+		c.OnWindowShortcut(0, ui.KeyD, pw.toggleDanmaku)
+	}
 }
 
 // count is a number of viewers as 1.2万.

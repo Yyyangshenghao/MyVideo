@@ -151,6 +151,55 @@ func (c *Client) SearchLive(ctx context.Context, keyword string, page int) ([]Li
 	return out, len(out) > 0 && (payload.NumPages == 0 || page < int(payload.NumPages)), nil
 }
 
+// LiveFollowing pages through the live rooms the signed-in account follows,
+// those on air first, as live.bilibili.com's 我的关注 lists them.
+func (c *Client) LiveFollowing(ctx context.Context, page int) ([]LiveRoom, bool, error) {
+	if page < 1 {
+		page = 1
+	}
+	data, _, err := c.getAPIAt(ctx, c.liveBaseURL, "/xlive/web-ucenter/user/following", map[string]string{
+		"page": strconv.Itoa(page), "page_size": "10", "ignoreRecord": "1", "hit_ab": "true",
+	}, false, liveReferer)
+	if err != nil {
+		return nil, false, err
+	}
+	var payload struct {
+		TotalPage flexInt64 `json:"totalPage"`
+		List      []struct {
+			RoomID     flexInt64 `json:"roomid"`
+			UID        flexInt64 `json:"uid"`
+			UName      string    `json:"uname"`
+			Title      string    `json:"title"`
+			Face       string    `json:"face"`
+			LiveStatus flexInt64 `json:"live_status"`
+			AreaName   string    `json:"area_name_v2"`
+			Watching   string    `json:"text_small"`
+			Cover      string    `json:"room_cover"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, false, err
+	}
+	out := make([]LiveRoom, 0, len(payload.List))
+	for _, r := range payload.List {
+		if r.RoomID <= 0 {
+			continue
+		}
+		out = append(out, LiveRoom{
+			RoomID:     int64(r.RoomID),
+			UID:        int64(r.UID),
+			Title:      cleanHTMLText(r.Title),
+			UName:      strings.TrimSpace(r.UName),
+			Face:       NormalizeImageURL(r.Face),
+			Cover:      NormalizeImageURL(r.Cover),
+			AreaName:   strings.TrimSpace(r.AreaName),
+			Online:     parseCNCount(r.Watching),
+			LiveStatus: int(r.LiveStatus),
+		})
+	}
+	return out, page < int(payload.TotalPage), nil
+}
+
 // LiveRoomInfo fetches room title, live status, viewer count, and area details.
 func (c *Client) LiveRoomInfo(ctx context.Context, roomID int64) (LiveRoom, error) {
 	if roomID <= 0 {

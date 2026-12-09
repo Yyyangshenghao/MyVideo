@@ -25,9 +25,11 @@ type interactState struct {
 	foldersOpen bool
 	draft       string
 	replyTo     *vod.Comment
+	replyRoot   string // the comment replyTo is in, which a reply goes under
 	dmDraft     string
 	notice      string
 	noticeAt    time.Time
+	likedAt     time.Time // when the rail's heart was liked, to swell it
 }
 
 // capability is the platform's Provider as T, if it has that action.
@@ -113,6 +115,19 @@ func (vw *videoWindow) loadRelation() {
 	})
 }
 
+// The icons of the row of actions; one done shows its pill in near white.
+var (
+	iconLike      = svgIcon(`<path d="M7.5 10.5v9H5a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 5 10.5z"/><path d="M7.5 10.5l3.6-6.3a1.6 1.6 0 0 1 2.9 1.1l-.7 3.7h5a1.8 1.8 0 0 1 1.8 2.1l-1.2 6.6a2 2 0 0 1-2 1.8H7.5"/>`)
+	iconTriple    = svgIcon(`<path d="M13 3.5L5.5 13.5H12l-1 7 7.5-10H12z"/>`)
+	iconFav       = svgIcon(`<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>`)
+	iconFollow    = svgIcon(`<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11-4.7"/><path d="M18.5 14v6M15.5 17h6"/>`)
+	iconFollowing = svgIcon(`<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11-4.7"/><path d="M15.5 17.5l2 2 4-4"/>`)
+	iconCoins     = [2]*ui.SVG{
+		svgIcon(`<circle cx="12" cy="12" r="8"/><path d="M11 9.5l1.5-1v7"/>`),
+		svgIcon(`<circle cx="12" cy="12" r="8"/><path d="M9.8 10a2.2 2.2 0 0 1 4.4 0c0 1.6-4.4 3.3-4.4 5.5h4.4"/>`),
+	}
+)
+
 // actions is the row of 点赞 投币 三连 收藏 关注, of what the platform has.
 func (vw *videoWindow) actions(c *ui.Context) {
 	if !vw.hasActions() {
@@ -137,7 +152,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			if rel.Liked {
 				like = "已点赞"
 			}
-			if pill(ui.Button(c.Key("like"), like)).Clicked() {
+			if iconPill(c.Key("like"), iconLike, like, rel.Liked).Clicked() {
 				want := !rel.Liked
 				vw.act(func(ctx context.Context) error { return in.Like(ctx, target, want) }, func(err error) {
 					if err != nil {
@@ -150,7 +165,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 		}
 		if in, ok := capability[vod.Coiner](vw); ok {
 			for _, n := range []int{1, 2} {
-				if pill(ui.Button(c.Key(fmt.Sprint("coin", n)), fmt.Sprintf("投 %d 币", n))).Disabled(rel.Coins+n > 2).Clicked() {
+				if iconPill(c.Key(fmt.Sprint("coin", n)), iconCoins[n-1], fmt.Sprintf("投 %d 币", n), false).Disabled(rel.Coins+n > 2).Clicked() {
 					vw.act(func(ctx context.Context) error { return in.Coin(ctx, target, n) }, func(err error) {
 						if err != nil {
 							vw.sayErr("投币", err)
@@ -162,7 +177,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 					})
 				}
 			}
-			if pill(ui.Button(c.Key("triple"), "一键三连")).Clicked() {
+			if iconPill(c.Key("triple"), iconTriple, "一键三连", false).Clicked() {
 				var r vod.Relation
 				vw.act(func(ctx context.Context) (err error) {
 					r, err = in.Triple(ctx, target)
@@ -183,7 +198,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			fav = "已收藏"
 		}
 		if in, ok := capability[vod.Folderer](vw); ok {
-			if pill(ui.Button(c.Key("fav"), fav)).Clicked() {
+			if iconPill(c.Key("fav"), iconFav, fav, rel.Favorited).Clicked() {
 				ix.foldersOpen = !ix.foldersOpen
 				if ix.foldersOpen {
 					ix.folders = nil
@@ -202,7 +217,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 				}
 			}
 		} else if in, ok := capability[vod.Saver](vw); ok {
-			if pill(ui.Button(c.Key("fav"), fav)).Clicked() {
+			if iconPill(c.Key("fav"), iconFav, fav, rel.Favorited).Clicked() {
 				want := !rel.Favorited
 				vw.act(func(ctx context.Context) error { return in.Save(ctx, target, want) }, func(err error) {
 					if err != nil {
@@ -214,11 +229,11 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			}
 		}
 		if in, ok := capability[vod.Follower](vw); ok && vw.detail != nil && vw.detail.Author.ID != "" {
-			follow := "关注作者"
+			follow, followIcon := "关注作者", iconFollow
 			if rel.Following {
-				follow = "已关注"
+				follow, followIcon = "已关注", iconFollowing
 			}
-			if pill(ui.Button(c.Key("follow"), follow)).Clicked() {
+			if iconPill(c.Key("follow"), followIcon, follow, rel.Following).Clicked() {
 				want, author := !rel.Following, vw.detail.Author.ID
 				vw.act(func(ctx context.Context) error { return in.Follow(ctx, author, want) }, func(err error) {
 					if err != nil {
@@ -249,7 +264,7 @@ func (vw *videoWindow) foldersView(c *ui.Context, in vod.Folderer, target vod.Ta
 			f := &ix.folders[i]
 			ui.Checkbox(c.Key("folder-"+f.ID), &f.Contains, fmt.Sprintf("%s（%d）", f.Title, f.Count))
 		}
-		if pill(ui.PrimaryButton(c.Key("folders-save"), "确定")).Clicked() {
+		if iconPill(c.Key("folders-save"), iconConfirm, "确定", true).Clicked() {
 			var add, remove []string
 			for _, f := range ix.folders {
 				if f.Contains {
@@ -279,26 +294,45 @@ func (vw *videoWindow) composer(c *ui.Context) {
 	}
 	t := c.Theme()
 	ix := &vw.ix
-	ui.Column(c.Key("composer")).Padding(8, 12).Gap(6).Background(t.Surface).Children(func() {
+	ui.Box(c).Height(1).Shrink(0).Background(t.Border)
+	ui.Column(c.Key("composer")).Padding(10, 12, 12).Gap(6).Children(func() {
 		if !vw.signedIn() {
-			ui.Text(c, "登录后可以发评论").FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, "登录后参与评论").FontSize(12).TextColor(t.TextMuted).Padding(6, 4)
 			return
 		}
 		if r := ix.replyTo; r != nil {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "回复 @"+r.Author.Name).FontSize(12).TextColor(t.TextMuted).Grow(1).SingleLine().Ellipsis("…")
-				if pill(ui.Button(c.Key("reply-cancel"), "取消")).Clicked() {
-					ix.replyTo = nil
+			ui.Row(c.Key("reply-bar")).Gap(6).Padding(2, 2, 2, 10).Radius(7).Background(t.Surface).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "回复 @"+r.Author.Name).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+				if metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
+					ix.replyTo, ix.replyRoot = nil, ""
 				}
 			})
 		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			submitted := ui.TextInput(c.Key("comment-draft"), &ix.draft).Placeholder("发一条友善的评论").Grow(1).Submitted()
-			if (pill(ui.Button(c.Key("comment-send"), "发送")).Disabled(strings.TrimSpace(ix.draft) == "").Clicked() || submitted) && strings.TrimSpace(ix.draft) != "" {
+		ui.Row(c.Key("compose-row")).Gap(4).Padding(4, 4, 4, 12).Radius(10).Background(t.Surface).AlignItems(ui.Center).Children(func() {
+			hint := "发一条友善的评论"
+			if r := ix.replyTo; r != nil {
+				hint = "回复 @" + r.Author.Name
+			}
+			submitted := ui.TextInputBase(c.Key("comment-draft"), &ix.draft).Grow(1).Shrink(1).MinWidth(0).Height(28).
+				FontSize(13).TextColor(t.Text).Placeholder(hint).PlaceholderColor(colFaint).Label("评论内容").Submitted()
+			empty := strings.TrimSpace(ix.draft) == ""
+			send := ui.ButtonBase(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(empty).DimDisabled(false)
+			fg, bg := colFaint, ui.Transparent
+			if !empty {
+				fg, bg = t.AccentText, t.Accent
+				if send.Hovered() {
+					bg = t.AccentHover
+				}
+			}
+			send.Background(bg).TextColor(fg).Children(func() { ui.Icon(c, iconSend).Size(16, 16) })
+			if (send.Clicked() || submitted) && !empty {
 				text, target := strings.TrimSpace(ix.draft), vw.target()
 				var root, parent string
 				if r := ix.replyTo; r != nil {
-					root, parent = r.ID, r.ID
+					root, parent = ix.replyRoot, r.ID
+					if root == "" {
+						root = r.ID
+					}
 				}
 				var posted vod.Comment
 				vw.act(func(ctx context.Context) (err error) {
@@ -309,9 +343,15 @@ func (vw *videoWindow) composer(c *ui.Context) {
 						vw.sayErr("评论", err)
 						return
 					}
-					ix.draft, ix.replyTo = "", nil
-					if posted.ID != "" && root == "" {
-						vw.comments.items = append([]vod.Comment{posted}, vw.comments.items...)
+					ix.draft, ix.replyTo, ix.replyRoot = "", nil, ""
+					cl := &vw.comments
+					switch {
+					case posted.ID == "" || cl.target != target:
+					case root == "":
+						cl.items = append([]vod.Comment{posted}, cl.items...)
+					case cl.threads[root] != nil && cl.threads[root].started:
+						th := cl.threads[root]
+						th.items = append(th.items, posted)
 					}
 					vw.say("评论已发送")
 				})

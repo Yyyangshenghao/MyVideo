@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,7 +156,7 @@ func TestCommentsResolveAidOnce(t *testing.T) {
 
 func TestLoginOnlyFeeds(t *testing.T) {
 	p := newProvider(&fake{})
-	for _, id := range []string{feedDynamic, feedWatchLater} {
+	for _, id := range []string{feedDynamic, feedWatchLater, feedHistory, feedFavorites, feedLiked} {
 		if _, err := p.Feed(context.Background(), id, ""); !errors.Is(err, vod.ErrLoginRequired) {
 			t.Errorf("%s: %v", id, err)
 		}
@@ -265,5 +266,74 @@ func TestResolve(t *testing.T) {
 		if got, ok := p.Resolve(in); ok {
 			t.Errorf("%q resolved to %q", in, got)
 		}
+	}
+}
+
+// library stands in for the account's lists.
+type library struct {
+	fake
+	folders []bili.FavFolder
+	res     map[int64][][]bili.Video // folder → its pages
+	hist    bili.HistoryCursor
+}
+
+func (l *library) FavFolders(context.Context, int64) ([]bili.FavFolder, error) { return l.folders, nil }
+func (l *library) FavResources(_ context.Context, id int64, n int) ([]bili.Video, bool, error) {
+	pages := l.res[id]
+	if n > len(pages) {
+		return nil, false, nil
+	}
+	return pages[n-1], n < len(pages), nil
+}
+func (l *library) History(_ context.Context, c bili.HistoryCursor) (bili.HistoryPage, error) {
+	l.hist = c
+	return bili.HistoryPage{
+		Items:   []bili.HistoryItem{{Video: bili.Video{BVID: "BV1", Title: "a", Duration: time.Minute}, Progress: 30 * time.Second}, {Video: bili.Video{Title: "番"}, SeasonID: 9, Progress: -time.Second}},
+		Next:    bili.HistoryCursor{Max: 5, ViewAt: 6, Business: "archive"},
+		HasMore: true,
+	}, nil
+}
+
+func TestFavoritesWalkFolders(t *testing.T) {
+	l := &library{fake: fake{loggedIn: true},
+		folders: []bili.FavFolder{{ID: 1, Title: "默认", Count: 3}, {ID: 2, Title: "空", Count: 0}, {ID: 3, Title: "失效", Count: 1}, {ID: 4, Title: "学习", Count: 1}},
+		res:     map[int64][][]bili.Video{1: {{{BVID: "BVa"}, {BVID: "BVb"}}, {{BVID: "BVc"}}}, 4: {{{BVID: "BVd"}}}},
+	}
+	p := newProvider(l)
+	var got []string
+	cursor := ""
+	for i := 0; i < 10; i++ {
+		pg, err := p.Feed(context.Background(), feedFavorites, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range pg.Videos {
+			got = append(got, v.ID+"/"+v.Reason)
+		}
+		if cursor = pg.Next; cursor == "" {
+			break
+		}
+	}
+	want := []string{"BVa/默认", "BVb/默认", "BVc/默认", "BVd/学习"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	l := &library{fake: fake{loggedIn: true}}
+	p := newProvider(l)
+	pg, err := p.Feed(context.Background(), feedHistory, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pg.Videos) != 2 || pg.Videos[0].ID != "BV1" || pg.Videos[0].Reason != "看到 0:30" || pg.Videos[1].ID != seasonVideoID(9) || pg.Videos[1].Reason != "已看完" {
+		t.Fatalf("page %+v", pg.Videos)
+	}
+	if _, err := p.Feed(context.Background(), feedHistory, pg.Next); err != nil {
+		t.Fatal(err)
+	}
+	if l.hist != (bili.HistoryCursor{Max: 5, ViewAt: 6, Business: "archive"}) {
+		t.Fatalf("cursor %+v from %q", l.hist, pg.Next)
 	}
 }

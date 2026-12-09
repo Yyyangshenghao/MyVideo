@@ -121,14 +121,7 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 		return false
 	}
 	if _, in := auth.Account(); !in {
-		b := ui.ButtonBase(c.Key("dm-login")).Height(34).Padding(0, 14).Radius(pillRadius).Cursor(ui.CursorPointer).
-			Label("登录" + pw.site.Name() + "发弹幕").Background(ui.RGBA(255, 255, 255, 0.12))
-		if b.Hovered() {
-			b.Background(ui.RGBA(255, 255, 255, 0.24))
-		}
-		if b.Children(func() {
-			ui.Text(c, "登录后发弹幕").FontSize(12).TextColor(colOnMedia)
-		}).Clicked() {
+		if iconButton(c.Key("dm-login"), iconLogin, "登录"+pw.site.Name()+"后发弹幕", nil).Clicked() {
 			// The login is a sheet of the browser window.
 			pw.app.startLogin(pw.site.Name(), auth, nil)
 			pw.app.win.Focus()

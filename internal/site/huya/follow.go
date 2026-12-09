@@ -62,7 +62,7 @@ func parseFollowed(body []byte) (site.RoomPage, error) {
 		if pic == "" {
 			pic = d.Avatar180
 		}
-		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Intro, d.Nick), Cover: cover(pic), User: d.Nick, Online: int64(d.TotalCount), Offline: !d.IsLive})
+		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Intro, d.Nick), Cover: cover(pic), User: d.Nick, Avatar: site.HTTPS(d.Avatar180), Online: int64(d.TotalCount), Offline: !d.IsLive})
 	}
 	return out, nil
 }

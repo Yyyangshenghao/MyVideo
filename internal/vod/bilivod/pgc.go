@@ -42,11 +42,7 @@ func seasons(ss []bili.PGCSeason) []vod.Video {
 		if s.SeasonID <= 0 {
 			continue
 		}
-		reason := s.IndexShow
-		if s.Score != "" {
-			reason = strings.TrimSpace(s.Score + "分 " + reason)
-		}
-		out = append(out, vod.Video{ID: seasonVideoID(s.SeasonID), Title: s.Title, Cover: s.Cover, Reason: reason, PubText: s.Badge})
+		out = append(out, vod.Video{ID: seasonVideoID(s.SeasonID), Title: s.Title, Cover: s.Cover, Reason: s.IndexShow, Score: s.Score, PubText: s.Badge})
 	}
 	return out
 }

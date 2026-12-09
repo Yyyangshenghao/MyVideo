@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
 
-	"myvideo/internal/media"
 	"myvideo/internal/vod"
 )
 
@@ -19,75 +18,185 @@ import (
 // swipeQueue is where in a list a swiping window is. The list is the
 // browser's own, so that both read its pages through the same cursor.
 type swipeQueue struct {
-	list *videoList
-	idx  int
-	warm *warmNext // the next video, preloaded while this one plays
+	list  *videoList
+	idx   int
+	ready map[string]*readyVideo // the videos about idx opened ahead, by ID
 }
 
-// warmNext is a video whose stream was opened ahead (media.PreloadStream),
-// as MyDouyin's preloadNextVideo does, so that going on to it starts at
-// once instead of after its CDN's redirects and first bytes.
-type warmNext struct {
-	id, url string
-	w       *media.WarmVideo // nil while its address is read
+// readyVideo is a video of the list opened ahead of being gone to, as
+// Douyin's own app keeps the next ones: its detail, its stream and a player
+// paused on its first picture, with its sound's pipeline built, so that
+// going to it plays at once. Measured on macOS (2026-12): opened cold, a
+// feed video shows its first picture after 0.4 to 6 s and moves 0.5 s
+// later; handed over from here, it moves within a frame.
+type readyVideo struct {
+	detail *vod.Detail
+	stream vod.Stream
+	cand   int
+	pl     *streamPlayer // nil while it opens
+	failed bool          // it would not open: going to it opens it anew
+	cancel context.CancelFunc
+	then   func() // what the window gone to it meanwhile does once it opened, or failed
 }
 
-func (q *swipeQueue) closeWarm() {
-	if q.warm != nil {
-		q.warm.w.Close() // a nil WarmVideo closes as nothing
-		q.warm = nil
+func (r *readyVideo) close() {
+	if r.cancel != nil {
+		r.cancel()
+	}
+	if r.pl != nil {
+		r.pl.Close()
+		r.pl = nil
 	}
 }
 
-// takeWarm hands over the preloaded stream of video id, if it is that one.
-func (q *swipeQueue) takeWarm(id string) *warmNext {
-	wn := q.warm
-	if wn == nil || wn.id != id || wn.w == nil {
+// Which videos about the one playing are kept open: the next two, as a
+// swiper often goes on twice in a row, and the one before, to go back to.
+const (
+	readyAhead  = 2
+	readyBehind = 1
+)
+
+// closeWarm lets go of the videos opened ahead.
+func (q *swipeQueue) closeWarm() {
+	for id, r := range q.ready {
+		r.close()
+		delete(q.ready, id)
+	}
+}
+
+// takeWarm hands over the opened video id, if it is ready.
+func (q *swipeQueue) takeWarm(id string) *readyVideo {
+	r := q.ready[id]
+	if r == nil || r.pl == nil {
 		return nil
 	}
-	q.warm = nil
-	return wn
+	delete(q.ready, id)
+	return r
 }
 
-// preloadNext opens the stream of the video after the one playing, once
-// that one plays.
+// opening is video id while it is being opened ahead.
+func (q *swipeQueue) opening(id string) *readyVideo {
+	if r := q.ready[id]; r != nil && r.pl == nil && !r.failed {
+		return r
+	}
+	return nil
+}
+
+// keep holds what played, paused where it is, to go back to, as the window
+// goes on to another video of the list.
+func (vw *videoWindow) keep() {
+	q, pl := vw.swipe, vw.player
+	if q == nil || pl == nil || vw.detail == nil || pl.Err() != nil || vw.part != 0 {
+		return
+	}
+	if q.ready == nil {
+		q.ready = map[string]*readyVideo{}
+	}
+	if old := q.ready[vw.video.ID]; old != nil {
+		old.close()
+	}
+	pl.Pause()
+	if pl.Ended() {
+		pl.Seek(0)
+	}
+	q.ready[vw.video.ID] = &readyVideo{detail: vw.detail, stream: vw.stream, cand: vw.cand, pl: pl}
+	vw.player = nil
+}
+
+// preloadNext opens the videos about the one playing, one at a time and
+// nearest first, once that one plays, and lets go of those further off.
 func (vw *videoWindow) preloadNext() {
 	q := vw.swipe
 	if q == nil || vw.player == nil {
 		return
 	}
-	i := q.idx + 1
-	if i >= len(q.list.videos) {
-		return // the next page will bring it: this asks again each frame
+	want := map[string]bool{}
+	var order []string
+	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
+		if i := q.idx + d; i >= 0 && i < len(q.list.videos) && d <= readyAhead && -d <= readyBehind {
+			id := q.list.videos[i].ID
+			want[id] = true
+			order = append(order, id)
+		}
 	}
-	id := q.list.videos[i].ID
-	if q.warm != nil && q.warm.id == id {
-		return
+	opening := false
+	for id, r := range q.ready {
+		if !want[id] {
+			r.close()
+			delete(q.ready, id)
+		} else if r.pl == nil && !r.failed {
+			opening = true
+		}
 	}
-	q.closeWarm()
-	wn := &warmNext{id: id}
-	q.warm = wn
+	if opening {
+		return // one at a time: the one playing needs the network too
+	}
+	for _, id := range order {
+		if q.ready[id] == nil {
+			vw.open(q, id)
+			return
+		}
+	}
+}
+
+// open opens video id of q ahead, as readyVideo says.
+func (vw *videoWindow) open(q *swipeQueue, id string) {
+	if q.ready == nil {
+		q.ready = map[string]*readyVideo{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &readyVideo{cancel: cancel}
+	q.ready[id] = r
 	p := vw.st.p
 	go func() {
-		ctx := context.Background()
-		d, err := p.Detail(ctx, id)
-		if err != nil || len(d.Parts) == 0 {
-			return
-		}
-		s, err := p.Stream(ctx, id, d.Parts[0].ID, 0)
-		if err != nil || len(s.Candidates) == 0 {
-			return
-		}
-		c := s.Candidates[0]
-		w := media.PreloadStream(ctx, c.URL, c.Options)
+		d, s, pl, cand := prepare(ctx, p, id)
 		vw.win.Update(func() {
-			if q.warm != wn {
-				w.Close() // the window went elsewhere meanwhile
+			if q.ready[id] != r || ctx.Err() != nil {
+				if pl != nil {
+					pl.Close() // let go of meanwhile
+				}
 				return
 			}
-			wn.url, wn.w = c.URL, w
+			if pl == nil {
+				r.failed = true
+			} else {
+				r.detail, r.stream, r.pl, r.cand = d, s, pl, cand
+			}
+			if r.then != nil {
+				r.then()
+			}
 		})
 	}()
+}
+
+// prepare opens video id and leaves it paused on its first picture; pl is
+// nil if it would not open.
+func prepare(ctx context.Context, p vod.Provider, id string) (d *vod.Detail, s vod.Stream, pl *streamPlayer, cand int) {
+	d, err := p.Detail(ctx, id)
+	if err != nil || len(d.Parts) == 0 {
+		return nil, s, nil, 0
+	}
+	if s, err = p.Stream(ctx, id, d.Parts[0].ID, 0); err != nil {
+		return nil, s, nil, 0
+	}
+	for i, c := range s.Candidates {
+		cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
+		pl, err = openMedia(cctx, c.URL, c.Options, true)
+		ccancel()
+		if ctx.Err() != nil {
+			if pl != nil {
+				pl.Close()
+			}
+			return nil, s, nil, 0
+		}
+		if err != nil {
+			continue
+		}
+		pl.preroll(ctx)
+		pl.Pause()
+		return d, s, pl, i
+	}
+	return nil, s, nil, 0
 }
 
 // swipeAhead is how near its end a list reads its next page. Douyin's
@@ -121,6 +230,7 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 	}
 	key := st.p.ID() + "/swipe"
 	if vw := a.videos[key]; vw != nil && !vw.win.IsDestroyed() {
+		vw.swipe.closeWarm()
 		vw.swipe = q
 		vw.show(q.idx)
 		vw.win.Focus()
@@ -167,6 +277,7 @@ func (vw *videoWindow) show(i int) {
 		return
 	}
 	vw.report(true)
+	vw.keep()
 	q.idx = i
 	v := q.list.videos[i]
 	vw.video, vw.detail, vw.part, vw.stream = v, nil, 0, vod.Stream{}
@@ -348,7 +459,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	if vw == nil {
 		q := &swipeQueue{list: l}
 		vw = &videoWindow{app: a, st: st, key: st.p.ID() + "/swipe-page", video: l.videos[0], win: a.win, embed: sw,
-			volume: 1, speed: "1.0x", status: "正在读取视频…", swipe: q}
+			volume: 1, speed: 1, boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
 		vw.load(0, 0, -1)
 		a.readAhead(q)
@@ -376,13 +487,16 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 				c.After(time.Millisecond) // the view's height comes with the next frame
 				return
 			}
+			// Every page in sight shows something, not only those next to
+			// the one playing: a quick swipe goes by others on its way.
+			top := int(sw.scroll.Y / sw.h)
 			for i, v := range l.videos {
 				page := ui.Column(c.Key("sp-" + v.ID)).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Clip()
 				switch {
 				case i == q.idx:
 					page.Children(func() { vw.stage(c) })
-				case i >= q.idx-1 && i <= q.idx+1:
-					page.Children(func() { swipeCover(c, v) })
+				case i >= q.idx-1 && i <= q.idx+1 || i >= top && i <= top+1:
+					page.Children(func() { swipeCover(c, v, q.ready[v.ID]) })
 				}
 			}
 			if l.more() || l.err != nil {
@@ -404,32 +518,66 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	sw.settle(c)
 }
 
-// settle plays the page the scrolling came to rest at.
+// settle plays the page the scrolling comes to rest at.
+//
+// As on Douyin's own page, a swipe goes one page on at most: the wheel or
+// the touchpad's momentum beyond it is dropped, so that the page it comes
+// to is one opened ahead (readyVideo). And it plays as the page snaps in,
+// not once the snapping's easing ends, which creeps the last pixels for
+// half a second more.
 func (sw *swipePane) settle(c *ui.Context) {
+	q := sw.vw.swipe
 	y := sw.scroll.Y
-	moved := y != sw.lastY
+	if sw.h > 0 && !sw.scroll.Scrolling() { // not ↑ ↓ or a ScrollTo on their way
+		lo, hi := float32(max(q.idx-1, 0))*sw.h, float32(q.idx+1)*sw.h
+		if y < lo || y > hi {
+			y = min(max(y, lo), hi)
+			sw.scroll.Y = y
+		}
+	}
+	step := y - sw.lastY
+	moved := step != 0
 	sw.lastY = y
 	if moved {
 		c.After(50 * time.Millisecond) // whether it rests is for the next frame to tell
-		return
 	}
 	if sw.h <= 0 || sw.scroll.Scrolling() {
 		return
 	}
 	i := int(y/sw.h + 0.5)
-	if d := y - float32(i)*sw.h; d > 1 || d < -1 {
+	d := y - float32(i)*sw.h
+	// At rest on a page; or nearly there, and slowing as a snap does.
+	near := moved && abs32(d) < snapNear*sw.h && abs32(step) < snapSlow*sw.h
+	if !near && (moved || abs32(d) > 1) {
 		return // between pages, as a page taller than the view lets it rest
 	}
-	if q := sw.vw.swipe; i != q.idx && i < len(q.list.videos) {
+	if i != q.idx && i < len(q.list.videos) {
 		sw.vw.show(i)
 	}
 }
 
-// swipeCover is a page's cover while another plays.
-func swipeCover(c *ui.Context, v vod.Video) {
+// A page snapping in plays once it is within snapNear of a page's height
+// of its place and moves less than snapSlow of it a frame.
+const (
+	snapNear = 0.06
+	snapSlow = 0.02
+)
+
+func abs32(f float32) float32 {
+	if f < 0 {
+		return -f
+	}
+	return f
+}
+
+// swipeCover is a page's cover while another plays: the picture of r, the
+// video opened ahead, when it has one, which is what shows once it plays.
+func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 	ui.Box(c).Grow(1).Clip().Children(func() {
 		stageWait(c, v.Cover, func() {})
-		if v.Cover != "" {
+		if r != nil && r.pl != nil && r.pl.bitmap != nil {
+			ui.Image(c, r.pl.bitmap).Fill().Fit(ui.Contain).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		} else if v.Cover != "" {
 			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
 		ui.Text(c, v.Title).FontSize(15).FontWeight(700).TextColor(colOnMedia).MaxLines(2).Ellipsis("…").

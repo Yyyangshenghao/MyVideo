@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
@@ -35,6 +36,8 @@ type siteState struct {
 	recommend *roomList
 	followed  *roomList // nil until shown, and again for another account
 	followAs  string    // the account followed lists
+	watched   *roomList // the rooms watched lately, as followed
+	watchedAs string
 	cats      []site.Category
 	catsErr   error
 	catsBusy  bool
@@ -120,6 +123,9 @@ func (a *App) view(c *ui.Context) {
 			a.platformPill(c)
 			ui.Spacer(c)
 			a.searchBox(c, p)
+			a.followsButton(c)
+			a.historyButton(c)
+			a.windowsButton(c)
 			a.accountButton(c)
 			windowControls(c, a.win)
 		})
@@ -127,14 +133,23 @@ func (a *App) view(c *ui.Context) {
 		a.pageView(c, p)
 	})
 	a.platformMenu(c, left)
-	a.manageSheet(c)
+	a.windowsPanel(c, right)
+	a.followsPanel(c, right)
+	a.historyPanel(c, right)
+	a.minePanel(c, right)
+	a.settingsSheet(c)
 	a.loginSheet(c)
 	a.verifyView(c)
 }
 
 // pageChips are the platform's pages under the title bar: its feeds of
-// videos, then its live rooms and their areas.
+// videos, then its live rooms and their areas; for a platform whose pages
+// come in groups, the groups and, under them, the pages of the one chosen.
 func (a *App) pageChips(c *ui.Context, p *platform) {
+	if gs := p.pageGroups(); len(gs) > 1 {
+		a.groupedChips(c, p, gs)
+		return
+	}
 	names := p.pageNames()
 	if len(names) < 2 {
 		return
@@ -145,12 +160,120 @@ func (a *App) pageChips(c *ui.Context, p *platform) {
 			split = p.feeds() // the live pages, after the videos
 		}
 		if chips(c, "pages-"+p.id, &p.page, split, names...) {
-			if p.vod != nil {
-				p.vod.author = nil
+			a.pageShown(p)
+		}
+	})
+}
+
+// groupedChips are the groups of p's pages as text tabs, and under them
+// the pages of the one showing as chips (none for a group of one page);
+// a group chosen comes back to the page last shown of it.
+func (a *App) groupedChips(c *ui.Context, p *platform, gs []pageGroup) {
+	cur, sub := -1, -1 // a search's results are of no group
+	names := make([]string, len(gs))
+	for i, g := range gs {
+		names[i] = g.name
+		for j, n := range g.pages {
+			if n == p.page {
+				cur, sub = i, j
 			}
-			if p.page == p.followPage() {
-				a.state(p.live).followed = nil // who is live has changed since
+		}
+	}
+	if cur >= 0 {
+		if p.lastIn == nil {
+			p.lastIn = map[string]int{}
+		}
+		p.lastIn[gs[cur].name] = p.page
+	}
+	ui.Row(c).Shrink(0).Padding(0, 24, 0, 14).Children(func() { // the first word lines up with the chips
+		chosen := cur
+		if groupTabs(c, "groups-"+p.id, &chosen, names...) {
+			g := gs[chosen]
+			p.page = g.pages[0]
+			if last, ok := p.lastIn[g.name]; ok {
+				p.page = last
 			}
+			a.pageShown(p)
+		}
+	})
+	if cur < 0 || len(gs[cur].pages) < 2 {
+		ui.Box(c).Height(16 - cardPadTop).Shrink(0)
+		return
+	}
+	g := gs[cur]
+	ui.Row(c).Wrap().Shrink(0).Padding(12, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
+		if chips(c, "pages-"+p.id+"-"+g.name, &sub, -1, g.labels...) {
+			p.page = g.pages[sub]
+			a.pageShown(p)
+		}
+	})
+}
+
+// pageShown readies the page of p just chosen: a feed shows its list
+// rather than an uploader opened from it, and followed rooms and rooms
+// watched are read anew, as they will have changed since.
+func (a *App) pageShown(p *platform) {
+	if p.vod != nil {
+		p.vod.author = nil
+	}
+	switch p.page {
+	case p.followPage():
+		a.state(p.live).followed = nil
+	case p.historyPage():
+		a.state(p.live).watched = nil
+	}
+}
+
+// refreshable is the list of videos the page of p shows, when it is a
+// feed's grid a refresh can read anew; nil otherwise.
+func (a *App) refreshable(p *platform) *videoList {
+	if p.vod == nil || p.page >= p.feeds() || p.vod.author != nil {
+		return nil
+	}
+	f := p.vod.p.Feeds()[p.page]
+	if f.Swipe {
+		return nil
+	}
+	if f.NeedsLogin && p.vod.auth != nil {
+		if _, ok := p.vod.auth.Account(); !ok {
+			return nil
+		}
+	}
+	return p.vod.list(f)
+}
+
+// refreshCorner shows page with a refresh button in its bottom right
+// corner, light and see-through, half there: it comes out in full as the
+// pointer comes near.
+func refreshCorner(c *ui.Context, l *videoList, page func()) {
+	const zoneW, zoneH = 160, 120 // how near the corner the pointer brings it out
+	box := ui.Column(c.Key("refresh-corner")).Grow(1).Basis(0).MinHeight(0)
+	x, y, over := box.PointerPosition()
+	b := box.Bounds()
+	near := over && x >= b.W-zoneW && y >= b.H-zoneH
+	box.Children(func() {
+		page()
+		btn := ui.ButtonBase(c.Key("feed-refresh")).Absolute().Right(24).Bottom(24).ZIndex(10).
+			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新").Transition(hoverFade)
+		shown := float32(0.4)
+		if near {
+			shown = 1
+		}
+		shown = btn.AnimateTo("shown", shown, ui.Animation{Duration: 180 * time.Millisecond})
+		bg := ui.RGBA(255, 255, 255, 0.12)
+		switch {
+		case btn.Pressed():
+			bg = ui.RGBA(255, 255, 255, 0.28)
+		case btn.Hovered():
+			bg = ui.RGBA(255, 255, 255, 0.2)
+		}
+		btn.Background(bg).Border(1, ui.RGBA(255, 255, 255, 0.18)).TextColor(colOnMedia).
+			Opacity(shown).Translate(0, (1-shown)*8).Center().Children(func() {
+			ui.Icon(c, iconReload).Size(18, 18)
+		})
+		if btn.Clicked() {
+			l.reset()
+			l.grid = ui.GridState{} // back to the top
 		}
 	})
 }
@@ -161,6 +284,10 @@ func (a *App) pageView(c *ui.Context, p *platform) {
 	switch {
 	case p.page < nf:
 		p.vod.feed = p.page
+		if l := a.refreshable(p); l != nil {
+			refreshCorner(c, l, func() { a.vodView(c, p.vod) })
+			return
+		}
 		a.vodView(c, p.vod)
 	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil:
 		p.vod.feed = nf // vodView shows what the search found
@@ -171,6 +298,8 @@ func (a *App) pageView(c *ui.Context, p *platform) {
 		a.rooms(c, p.live, a.state(p.live).recommend)
 	case p.page == p.followPage():
 		a.followView(c, p)
+	case p.page == p.historyPage():
+		a.historyView(c, p)
 	default:
 		a.areas(c, p.live, a.state(p.live))
 	}
@@ -189,7 +318,7 @@ func (a *App) followView(c *ui.Context, p *platform) {
 	if !signed {
 		st.followed = nil
 		emptyState(c, "follow-login", iconEmptyLogin, "登录"+p.name+"后才能看「关注」", func() {
-			if pill(ui.PrimaryButton(c.Key("follow-login-"+p.id), "扫码登录")).Clicked() {
+			if iconPill(c.Key("follow-login-"+p.id), iconQR, "扫码登录", true).Clicked() {
 				a.loginTo(p)
 			}
 		})
@@ -203,13 +332,39 @@ func (a *App) followView(c *ui.Context, p *platform) {
 	a.rooms(c, p.live, st.followed)
 }
 
+// historyView is the rooms the platform's account watched lately; signed
+// out, it asks to sign in.
+func (a *App) historyView(c *ui.Context, p *platform) {
+	st := a.state(p.live)
+	auth := p.auth()
+	var acct vod.Account
+	signed := auth == nil
+	if auth != nil {
+		acct, signed = auth.Account()
+	}
+	if !signed {
+		st.watched = nil
+		emptyState(c, "history-login", iconEmptyLogin, "登录"+p.name+"后才能看「历史」", func() {
+			if iconPill(c.Key("history-login-"+p.id), iconQR, "扫码登录", true).Clicked() {
+				a.loginTo(p)
+			}
+		})
+		return
+	}
+	if st.watched == nil || st.watchedAs != acct.ID {
+		st.watched, st.watchedAs = newRoomList(p.histories().History), acct.ID
+		st.watched.empty = "还没有看过的直播间"
+	}
+	a.rooms(c, p.live, st.watched)
+}
+
 // searchBox is the search in the title bar: of rooms while the platform
 // shows live rooms, else of its videos.
 func (a *App) searchBox(c *ui.Context, p *platform) {
 	if !p.onLive() {
 		vs := p.vod
 		if ui.SearchField(c.Key("vq-"+p.id), &vs.query).Placeholder("搜索" + p.name + "视频，或粘贴链接").
-			Label("搜索视频").Width(280).Radius(pillRadius).Submitted() {
+			Label("搜索视频").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Submitted() {
 			a.submitSearch(vs)
 			if vs.feed >= p.feeds() {
 				p.showSearch(false)
@@ -220,7 +375,7 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 	}
 	s, st := p.live, a.state(p.live)
 	if ui.SearchField(c.Key("q-"+p.id), &st.query).Placeholder("搜索" + p.name + "直播间或房间号").
-		Label("搜索直播间").Width(280).Radius(pillRadius).Submitted() {
+		Label("搜索直播间").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Submitted() {
 		q := strings.TrimSpace(st.query)
 		if q == "" {
 			return
@@ -262,7 +417,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		switch {
 		case l.err != nil:
 			emptyState(c, key, iconEmptyError, l.err.Error(), func() {
-				if pill(ui.Button(c.Key("retry"), "重试")).Clicked() {
+				if iconPill(c.Key("retry"), iconReload, "重试", false).Clicked() {
 					l.reset()
 					a.more(l)
 				}
@@ -288,29 +443,31 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		}
 		return "tail"
 	}
-	cardGrid(c, ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
-		if i >= len(l.rooms) {
-			ui.Column(c).Grow(1).Center().Children(func() {
-				if l.err != nil {
-					if pill(ui.Button(c.Key("more-retry"), "加载失败，重试")).Clicked() {
-						l.more, l.err = true, nil
-						a.more(l)
+	cardGrid(c, func() ui.Element {
+		return ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
+			if i >= len(l.rooms) {
+				ui.Column(c).Grow(1).Center().Children(func() {
+					if l.err != nil {
+						if iconPill(c.Key("more-retry"), iconReload, "加载失败，重试", false).Clicked() {
+							l.more, l.err = true, nil
+							a.more(l)
+						}
+						return
 					}
-					return
-				}
-				a.more(l) // the tail shows: read the next page
-				ui.Spinner(c)
-			})
-			return
-		}
-		a.roomCard(c, s, l.rooms[i])
-	}))
+					a.more(l) // the tail shows: read the next page
+					ui.Spinner(c)
+				})
+				return
+			}
+			a.roomCard(c, s, l.rooms[i])
+		})
+	})
 }
 
 func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 	t := c.Theme()
 	card, hovered := coverCard(c, r.Title)
-	card.OnClick(func() { a.openRoom(s, r) }).Children(func() {
+	a.playOnClick(card, func() { a.openRoom(s, r) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, r.Cover, hovered)
 			if r.Offline {
@@ -320,8 +477,21 @@ func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
 			}
 			coverPlay(c, hovered)
 		})
-		ui.Text(c, r.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
-		ui.Text(c, r.User).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		info := func() {
+			ui.Text(c, r.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
+			ui.Text(c, r.User).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		}
+		if r.Avatar == "" {
+			info()
+			return
+		}
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+			// The circle holds the place while the avatar comes.
+			ui.Box(c).Size(34, 34).Radius(17).Shrink(0).Clip().Background(t.Surface).Children(func() {
+				avatarImage(c, r.Avatar, 34)
+			})
+			ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(info)
+		})
 	})
 }
 
@@ -330,7 +500,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 	if st.cats == nil {
 		if st.catsErr != nil {
 			emptyState(c, "cats-err", iconEmptyError, st.catsErr.Error(), func() {
-				if pill(ui.Button(c.Key("cats-retry"), "重试")).Clicked() {
+				if iconPill(c.Key("cats-retry"), iconReload, "重试", false).Clicked() {
 					st.catsErr = nil
 				}
 			})
@@ -350,7 +520,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 	}
 	if st.sub != nil {
 		ui.Row(c).Padding(4, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
-			if backPill(c.Key("back"), "全部分区").Clicked() {
+			if backPill(c.Key("back"), "返回全部分区").Clicked() {
 				st.sub, st.area = nil, nil
 			}
 			if st.sub != nil {
@@ -422,9 +592,9 @@ func (a *App) searchView(c *ui.Context, p *platform, st *siteState) {
 			p.closeSearch()
 		}
 		if digits(q) {
-			if pill(ui.PrimaryButton(c.Key("open-rid"), "打开房间 "+q)).Clicked() {
+			a.playOnClick(iconPill(c.Key("open-rid"), iconEnter, "打开房间 "+q, true), func() {
 				a.openRoom(s, site.Room{ID: q, Title: q, User: q})
-			}
+			})
 		}
 	})
 	a.rooms(c, s, st.search)

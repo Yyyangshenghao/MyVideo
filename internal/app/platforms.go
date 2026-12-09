@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -31,6 +32,8 @@ type platform struct {
 	page       int
 	liveSearch bool // the results are rooms, not videos
 	before     int  // the page the search took the place of
+
+	lastIn map[string]int // the page last shown of each group of pages, to come back to
 }
 
 // showSearch shows what the search found in place of the page showing.
@@ -56,10 +59,26 @@ func (p *platform) feeds() int {
 	return len(p.vod.p.Feeds())
 }
 
-// follows is the platform's list of followed rooms, or nil.
+// follows is the platform's list of followed rooms, or nil: the live
+// site's own, or, for one signed out, its videos' account's.
 func (p *platform) follows() site.FollowLister {
-	f, _ := p.live.(site.FollowLister)
-	return f
+	if p.live == nil {
+		return nil
+	}
+	if f, ok := p.live.(site.FollowLister); ok {
+		return f
+	}
+	if p.vod != nil {
+		f, _ := p.vod.p.(site.FollowLister)
+		return f
+	}
+	return nil
+}
+
+// histories is the platform's list of rooms watched lately, or nil.
+func (p *platform) histories() site.HistoryLister {
+	h, _ := p.live.(site.HistoryLister)
+	return h
 }
 
 func (p *platform) pageCount() int {
@@ -68,6 +87,9 @@ func (p *platform) pageCount() int {
 		n += 2
 	}
 	if p.follows() != nil {
+		n++
+	}
+	if p.histories() != nil {
 		n++
 	}
 	return n
@@ -81,6 +103,70 @@ func (p *platform) followPage() int {
 	return p.feeds() + 1
 }
 
+// historyPage is the index of the page of rooms watched lately, after
+// 关注, or -1.
+func (p *platform) historyPage() int {
+	if p.histories() == nil {
+		return -1
+	}
+	n := p.feeds() + 1
+	if p.follows() != nil {
+		n++
+	}
+	return n
+}
+
+// pageGroup is a kind of page of a platform, as 视频 or 直播: the pages
+// it holds, by index, and their names under it.
+type pageGroup struct {
+	name   string
+	pages  []int
+	labels []string
+}
+
+// pageGroups are the platform's pages by kind, the feeds of its videos by
+// their Group and then its live pages as 直播; nil when its feeds have no
+// groups, as they show in one row. A group only of feeds that need
+// signing in, the account's own as 我的, comes last, after 直播.
+func (p *platform) pageGroups() []pageGroup {
+	if p.vod == nil {
+		return nil
+	}
+	feeds := p.vod.p.Feeds()
+	var gs []pageGroup
+	at := map[string]int{}
+	own := map[string]bool{} // the groups only of feeds needing sign-in
+	for i, f := range feeds {
+		if f.Group == "" {
+			return nil
+		}
+		j, ok := at[f.Group]
+		if !ok {
+			j = len(gs)
+			at[f.Group] = j
+			gs = append(gs, pageGroup{name: f.Group})
+			own[f.Group] = true
+		}
+		own[f.Group] = own[f.Group] && f.NeedsLogin
+		gs[j].pages = append(gs[j].pages, i)
+		gs[j].labels = append(gs[j].labels, f.Name)
+	}
+	if p.live != nil {
+		// Under 直播 they need not say so.
+		g := pageGroup{name: "直播", pages: []int{len(feeds)}, labels: []string{"推荐"}}
+		if n := p.followPage(); n >= 0 {
+			g.pages, g.labels = append(g.pages, n), append(g.labels, "关注")
+		}
+		if n := p.historyPage(); n >= 0 {
+			g.pages, g.labels = append(g.pages, n), append(g.labels, "历史")
+		}
+		g.pages, g.labels = append(g.pages, p.pageCount()-1), append(g.labels, "分区")
+		gs = append(gs, g)
+	}
+	sort.SliceStable(gs, func(i, j int) bool { return !own[gs[i].name] && own[gs[j].name] })
+	return gs
+}
+
 // pageNames are the chips over the platform's pages.
 func (p *platform) pageNames() []string {
 	var names []string
@@ -90,13 +176,16 @@ func (p *platform) pageNames() []string {
 		}
 	}
 	if p.live != nil {
-		rec, areas := "推荐", "分区"
+		rec, follow, areas := "推荐", "关注", "分区"
 		if p.vod != nil {
-			rec, areas = "直播", "直播分区"
+			rec, follow, areas = "直播", "直播关注", "直播分区" // its videos have a 关注 of their own
 		}
 		names = append(names, rec)
 		if p.follows() != nil {
-			names = append(names, "关注")
+			names = append(names, follow)
+		}
+		if p.histories() != nil {
+			names = append(names, "历史")
 		}
 		names = append(names, areas)
 	}
@@ -161,8 +250,12 @@ func newPlatforms(live []site.Site, vods []*vodState) []*platform {
 
 // prefs is what MyVideo keeps of the window between runs, in settings.json.
 type prefs struct {
-	Platform string   `json:"platform,omitempty"` // the one showing
-	Disabled []string `json:"disabled,omitempty"` // left out of the switcher
+	Platform string            `json:"platform,omitempty"`    // the one showing
+	Disabled []string          `json:"disabled,omitempty"`    // left out of the switcher
+	Solo     bool              `json:"soloAudio,omitempty"`   // 播放窗口's 声音独占
+	Multi    bool              `json:"multiWindow,omitempty"` // a click opens a window of its own
+	Hotkeys  map[string]string `json:"hotkeys,omitempty"`     // 全局快捷键, by action; "" is none
+	Special  []*specialFollow  `json:"special,omitempty"`     // 特别关注
 }
 
 func prefsPath() string {
@@ -186,6 +279,14 @@ func loadPrefs(path string) prefs {
 // applyPrefs turns platforms off and picks the one showing as pr says;
 // with every platform off, the first comes back.
 func (a *App) applyPrefs(pr prefs) {
+	a.soloAudio, a.multiWindow = pr.Solo, pr.Multi
+	a.hotkeys = defaultHotkeys(pr.Hotkeys)
+	a.follow.special = map[string]*specialFollow{}
+	for _, s := range pr.Special {
+		if s != nil && s.ID != "" {
+			a.follow.special[s.key()] = s
+		}
+	}
 	for _, p := range a.platforms {
 		for _, id := range pr.Disabled {
 			if p.id == id {
@@ -209,7 +310,11 @@ func (a *App) savePrefs() {
 	if path == "" {
 		return
 	}
-	pr := prefs{Platform: a.cur.id}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Hotkeys: a.hotkeys}
+	for _, s := range a.follow.special {
+		pr.Special = append(pr.Special, s)
+	}
+	sort.Slice(pr.Special, func(i, j int) bool { return pr.Special[i].key() < pr.Special[j].key() })
 	for _, p := range a.platforms {
 		if p.off {
 			pr.Disabled = append(pr.Disabled, p.id)
@@ -364,7 +469,7 @@ func shortcutName(i int) string {
 }
 
 // platformShortcuts are the window's keys for the switcher: a number for
-// each platform turned on, and Esc to close the menu or 平台与账号.
+// each platform turned on, ⌘, for 设置, and Esc to close the menu or 设置.
 func (a *App) platformShortcuts(c *ui.Context) {
 	for i, p := range a.shownPlatforms() {
 		if i >= len(numberKeys) {
@@ -372,13 +477,24 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		}
 		c.OnShortcut(ui.Cmd, numberKeys[i], func() { a.switchTo(p) })
 	}
-	if (a.menuOpen || a.manageOpen) && a.login == nil { // the login's own 取消 comes first
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.windowsOpen = !a.windowsOpen })
+	c.OnShortcut(ui.Cmd, ui.KeyComma, func() {
+		if a.settingsOpen {
+			a.closeSettings()
+		} else {
+			a.openSettings(a.settingsTab)
+		}
+	})
+	if (a.menuOpen || a.settingsOpen || a.windowsOpen) && a.login == nil && a.recording == "" { // the login's own 取消 comes first
 		c.OnShortcut(0, ui.KeyEscape, func() {
-			if a.menuOpen {
+			switch {
+			case a.menuOpen:
 				a.menuOpen = false
-				return
+			case a.settingsOpen:
+				a.closeSettings()
+			default:
+				a.windowsOpen = false
 			}
-			a.manageOpen = false
 		})
 	}
 }
@@ -419,7 +535,7 @@ var menuMotion = ui.ElementTransition{Colors: true, Duration: 180 * time.Millise
 	Enter: &ui.Motion{Opacity: 0, Y: -6, Scale: 0.97}, Exit: &ui.Motion{Opacity: 0, Y: -4, Scale: 0.98}, ExitDuration: 120 * time.Millisecond}
 
 // platformMenu is the switcher's menu under the pill at x: the platforms
-// turned on, and the way to 平台与账号.
+// turned on, and the way to 设置.
 func (a *App) platformMenu(c *ui.Context, x float32) {
 	if !a.menuOpen {
 		return
@@ -475,88 +591,34 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 			}
 		}
 		ui.Box(c).Height(1).Margin(4, 6).Background(t.Border)
-		m := ui.ButtonBase(c.Key("platform-manage")).Row().Padding(8, 10).Gap(10).Radius(10).
-			AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("平台与账号")
+		m := ui.ButtonBase(c.Key("platform-settings")).Row().Padding(8, 10).Gap(10).Radius(10).
+			AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("设置")
 		if m.Hovered() {
 			m.Background(t.SurfaceHover)
 		}
 		m.Children(func() {
 			ui.Box(c).Size(32, 32).Center().Children(func() { ui.Icon(c, iconSettings).Size(18, 18).TextColor(t.TextMuted) })
-			ui.Text(c, "平台与账号…").FontSize(14).Grow(1)
+			ui.Text(c, "设置…").FontSize(14).Grow(1)
+			ui.Text(c, settingsName()).FontSize(11).TextColor(t.TextMuted).SingleLine()
+			ui.Box(c).Size(16, 16)
 		})
 		if m.Clicked() {
-			a.menuOpen, a.manageOpen = false, true
+			a.openSettings(settingsAccounts)
 		}
 	})
 }
 
-// accountButton is the account of the platform showing, at the top
-// right: its avatar, which opens 平台与账号, or the way to sign in.
-func (a *App) accountButton(c *ui.Context) {
-	p := a.cur
-	auth := p.auth()
-	if auth == nil {
-		return
-	}
+// manageSection is 平台与账号 in 设置: each platform, whether the switcher
+// offers it, and its account.
+func (a *App) manageSection(c *ui.Context) {
 	t := c.Theme()
-	acct, ok := auth.Account()
-	if !ok {
-		if pill(ui.Button(c.Key("acct-login-"+p.id), "登录")).Tooltip("扫码登录" + p.name).Clicked() {
-			a.loginTo(p)
+	last := len(a.shownPlatforms()) == 1
+	for i, p := range a.platforms {
+		if i > 0 {
+			ui.Box(c).Height(1).Margin(0, 8).Background(t.Border)
 		}
-		return
+		a.manageRow(c, p, last)
 	}
-	b := ui.ButtonBase(c.Key("acct-"+p.id)).Size(36, 36).Radius(18).Shrink(0).Cursor(ui.CursorPointer).
-		Label(acct.Name).Tooltip(p.name + " · " + acct.Name)
-	if b.Hovered() {
-		b.Background(t.SurfaceHover)
-	}
-	b.Center().Children(func() {
-		if !avatarImage(c, acct.Avatar, 28) {
-			platformLogo(c, p, 28)
-		}
-	})
-	if b.Clicked() {
-		a.manageOpen = true
-	}
-}
-
-// manageSheet is 平台与账号: each platform, whether the switcher offers
-// it, and its account.
-func (a *App) manageSheet(c *ui.Context) {
-	if !a.manageOpen {
-		return
-	}
-	t := c.Theme()
-	w, h := c.Size()
-	cw := min(520, w-48)
-	ui.Box(c.Key("manage-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(colScrim).ZIndex(40).
-		HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputPointerDown {
-				a.manageOpen = false
-				return true
-			}
-			return false
-		})
-	ui.Column(c.Key("manage-card")).Absolute().Left((w-cw)/2).Top(max(24, h/2-220)).Width(cw).
-		Padding(20, 20, 16).Gap(4).Radius(14).Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(41).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).MarginBottom(8).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, "平台与账号").FontSize(17).FontWeight(700)
-				ui.Text(c, "关掉的平台不出现在切换菜单里，至少留一个").FontSize(12).TextColor(t.TextMuted)
-			})
-			if frameButton(c.Key("manage-close"), iconClose, "关闭", false).Clicked() {
-				a.manageOpen = false
-			}
-		})
-		last := len(a.shownPlatforms()) == 1
-		for i, p := range a.platforms {
-			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 8).Background(t.Border)
-			}
-			a.manageRow(c, p, last)
-		}
-	})
 }
 
 func (a *App) manageRow(c *ui.Context, p *platform, last bool) {
@@ -593,10 +655,10 @@ func (a *App) manageRow(c *ui.Context, p *platform, last bool) {
 		})
 		if auth != nil {
 			if signed {
-				if pill(ui.Button(c.Key("manage-logout-"+p.id), "退出")).Label("退出" + p.name).Clicked() {
+				if iconPill(c.Key("manage-logout-"+p.id), iconLogout, "退出"+p.name, false).Clicked() {
 					a.logout(auth)
 				}
-			} else if pill(ui.Button(c.Key("manage-login-"+p.id), "扫码登录")).Label("登录" + p.name).Clicked() {
+			} else if iconPill(c.Key("manage-login-"+p.id), iconQR, "扫码登录"+p.name, false).Clicked() {
 				a.loginTo(p)
 			}
 		}

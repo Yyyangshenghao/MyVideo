@@ -20,8 +20,6 @@ const (
 	reportEvery      = 15 * time.Second
 )
 
-var speeds = []string{"0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x"}
-
 // videoWindow is one video in a window of its own, with its parts,
 // danmaku, comments and related videos beside it.
 type videoWindow struct {
@@ -31,33 +29,41 @@ type videoWindow struct {
 	video vod.Video
 	win   *mygo.Window
 
-	detail    *vod.Detail
-	part      int
-	stream    vod.Stream
-	cand      int
-	quality   string // the chosen quality's name, for the Select
-	player    *streamPlayer
-	danmaku   *danmakuLayer
-	status    string
-	err       error
-	cancel    context.CancelFunc
-	muted     bool
-	volume    float64
-	speed     string
-	seek      float64 // the slider's position in seconds
-	sidebar   bool
-	side      int // 0 简介 1 选集 2 评论 3 相关
-	reported  time.Time
-	comments  commentList
-	related   []vod.Video
-	relLoaded bool
-	seriesFor *vod.Detail // the detail whose collection was asked for (vod.SeriesLoader)
-	ix        interactState
-	swipe     *swipeQueue // the list the window steps through, for a Swiper; nil: one video
-	embed     *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
-	hud       hud
-	refocus   bool // give the focus back to the picture, which a side tab took, for ↑ ↓
-	hudHeld   bool // the pointer is on the controls, or a danmaku is being typed
+	detail     *vod.Detail
+	part       int
+	stream     vod.Stream
+	cand       int
+	quality    string // the chosen quality's name, for the Select
+	player     *streamPlayer
+	danmaku    *danmakuLayer
+	status     string
+	err        error
+	cancel     context.CancelFunc
+	muted      bool
+	volume     float64
+	speed      float64 // how fast it plays, but while → is held
+	sidebar    bool
+	side       int         // 0 简介 1 选集 2 评论 3 相关
+	author     *authorPage // the uploader's page the side panel shows over its tabs; nil: the tabs
+	authorPos  ui.ScrollState
+	reported   time.Time
+	comments   commentList
+	related    []vod.Video
+	relLoaded  bool
+	seriesFor  *vod.Detail // the detail whose collection was asked for (vod.SeriesLoader)
+	ix         interactState
+	swipe      *swipeQueue // the list the window steps through, for a Swiper; nil: one video
+	embed      *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
+	seq        int         // the order it opened in, for 播放窗口
+	hud        hud
+	refocus    bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
+	hudHeld    bool    // the pointer is on the controls, or a danmaku is being typed
+	typing     bool    // a danmaku is being typed: the letters are its
+	fwdHeld    bool    // → is down: let go soon it seeks, held it plays at boostSpeed
+	boost      bool    // → is held: plays at boostSpeed until it is let go of
+	boostSpeed float64 // how fast it plays while → is held
+	wheel      speedWheel
+	bar        barState
 }
 
 type commentList struct {
@@ -70,7 +76,9 @@ type commentList struct {
 	total   int64
 	limited bool
 	gen     int
-	target  vod.Target // what the comments are on: an episode of a season has its own
+	target  vod.Target              // what the comments are on: an episode of a season has its own
+	threads map[string]*replyThread // the replies opened, by the comment they answer
+	pos     ui.ScrollState
 }
 
 // openVideo plays v in a window of its own, or, for a Swiper, in the
@@ -90,9 +98,10 @@ func (a *App) openVideo(st *vodState, l *videoList, v vod.Video) {
 }
 
 func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipeQueue) *videoWindow {
-	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: 1, speed: "1.0x", sidebar: true, status: "正在读取视频…", swipe: swipe}
+	old := a.windowToReplace()
+	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: 1, speed: 1, boostSpeed: boostDefault, sidebar: true, status: "正在读取视频…", swipe: swipe}
 	a.videos[key] = vw
-	vw.win = mygo.NewWindow(framed(mygo.WindowOptions{
+	vw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           v.Title,
 		Width:           1240,
 		Height:          720,
@@ -100,9 +109,11 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 		MinHeight:       400,
 		BackgroundColor: "#000000",
 		Content:         ui.View(vw.view),
-	}, 48)) // the picture runs to the top: the title bar is the HUD's
+	}, 48))) // the picture runs to the top: the title bar is the HUD's
 	watchFrame(vw.win)
+	vw.seq = a.track(vw)
 	vw.win.OnClosed(func() {
+		a.untrack(vw)
 		vw.report(true)
 		vw.stop()
 		if vw.swipe != nil {
@@ -112,6 +123,7 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 			delete(a.videos, key)
 		}
 	})
+	takePlace(old, vw.win)
 	vw.load(0, 0, -1)
 	return vw
 }
@@ -150,16 +162,29 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 		vw.status = "正在读取视频…"
 	}
 	p, videoID, detail, stream := vw.st.p, vw.video.ID, vw.detail, vw.stream
-	var warm *warmNext // the stream preloaded for it, when it is gone on to (swipe.go)
-	if vw.swipe != nil && !sameStream && cand == 0 && quality == 0 {
-		warm = vw.swipe.takeWarm(videoID)
-	}
-	go func() {
-		defer func() {
-			if warm != nil {
-				warm.w.Close() // not taken: as after an error, or another candidate
+	if q := vw.swipe; q != nil && !sameStream && cand == 0 && quality == 0 {
+		if r := q.takeWarm(videoID); r != nil {
+			vw.adopt(r) // opened ahead (swipe.go): it plays at once
+			return
+		}
+		if r := q.opening(videoID); r != nil {
+			// Being opened ahead: wait for it rather than open it twice.
+			r.then = func() {
+				if ctx.Err() != nil {
+					return // the window went on meanwhile: it stays ready for it
+				}
+				if r := q.takeWarm(videoID); r != nil {
+					vw.adopt(r)
+				} else {
+					delete(q.ready, videoID)
+					vw.loadFrom(part, quality, pos, cand, false)
+				}
 			}
-		}()
+			return
+		}
+	}
+	fresh := detail == nil && part == 0 && pos < 0 && vw.embed == nil // just opened: go on where it was left
+	go func() {
 		var err error
 		if detail == nil {
 			if detail, err = p.Detail(ctx, videoID); err != nil {
@@ -178,6 +203,15 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 				vw.setTitle(detail.Title)
 			})
 		}
+		var left time.Duration // where 观看记录 has it left, when the platform says not
+		if fresh {
+			lpart, lpos := vw.app.watchLog.resume(p.ID(), videoID)
+			for i, pt := range detail.Parts {
+				if lpart != "" && pt.ID == lpart {
+					part, left = i, lpos
+				}
+			}
+		}
 		part = min(max(part, 0), len(detail.Parts)-1)
 		partID := detail.Parts[part].ID
 		if !sameStream {
@@ -187,19 +221,17 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 			}
 		}
 		vw.win.Update(func() {
-			if ctx.Err() != nil {
-				return
+			if ctx.Err() == nil {
+				vw.useStream(part, partID, stream)
 			}
-			if vw.danmaku == nil || vw.danmaku.partID != partID {
-				on := vw.danmaku == nil && vw.embed == nil || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
-				vw.danmaku = newDanmakuLayer(p, partID, vw.win.Update)
-				vw.danmaku.on = on
-			}
-			vw.part, vw.stream, vw.quality = part, stream, stream.Quality.Name
 		})
 		if pos < 0 {
 			pos = 0
-			if r := stream.Resume; r > 5*time.Second && (stream.Duration == 0 || r < stream.Duration-10*time.Second) {
+			r := stream.Resume
+			if r <= 0 {
+				r = left
+			}
+			if r > 5*time.Second && (stream.Duration == 0 || r < stream.Duration-watchedTail) {
 				pos = r
 			}
 		}
@@ -207,19 +239,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 			c := stream.Candidates[i]
 			vw.setStatus(fmt.Sprintf("正在缓冲（%s，线路 %d/%d）…", stream.Quality.Name, i+1, len(stream.Candidates)))
 			cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
-			var pl *streamPlayer
-			var err error
-			if warm != nil && i == cand && c.URL == warm.url {
-				w := warm.w
-				warm = nil
-				if pl, err = openWarm(cctx, w); err != nil {
-					log.Printf("%s preloaded: %v", vw.key, err)
-					w.Close()
-				}
-			}
-			if pl == nil && cctx.Err() == nil {
-				pl, err = openMedia(cctx, c.URL, c.Options, true)
-			}
+			pl, err := openMedia(cctx, c.URL, c.Options, true)
 			ccancel()
 			if ctx.Err() != nil {
 				if pl != nil {
@@ -236,19 +256,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 					pl.Close()
 					return
 				}
-				pl.SetMuted(vw.muted)
-				pl.SetVolume(vw.volume)
-				pl.SetSpeed(speedOf(vw.speed))
-				if pos > 0 {
-					pl.Seek(pos)
-				}
-				if sw := vw.embed; sw != nil && sw.shown != vw.app.frame {
-					sw.resume = true // the browser went to another page meanwhile: play on its return
-				} else {
-					pl.Play()
-				}
-				vw.player, vw.cand, vw.status = pl, i, ""
-				vw.reported = time.Now()
+				vw.play(pl, i, pos)
 			})
 			return
 		}
@@ -256,12 +264,39 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 	}()
 }
 
-func speedOf(s string) float64 {
-	var f float64
-	if _, err := fmt.Sscanf(s, "%gx", &f); err != nil || f <= 0 {
-		return 1
+// adopt plays r, a video of the list opened ahead.
+func (vw *videoWindow) adopt(r *readyVideo) {
+	vw.detail, vw.video = r.detail, r.detail.Video
+	vw.setTitle(r.detail.Title)
+	vw.useStream(0, r.detail.Parts[0].ID, r.stream)
+	vw.play(r.pl, r.cand, 0)
+}
+
+// useStream notes stream as what plays part partID, with its danmaku.
+func (vw *videoWindow) useStream(part int, partID string, stream vod.Stream) {
+	if vw.danmaku == nil || vw.danmaku.partID != partID {
+		on := vw.danmaku == nil && vw.embed == nil || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
+		vw.danmaku = newDanmakuLayer(vw.st.p, partID, vw.win.Update)
+		vw.danmaku.on = on
 	}
-	return f
+	vw.part, vw.stream, vw.quality = part, stream, stream.Quality.Name
+}
+
+// play plays pl, of the stream's candidate cand, from pos (0: where it is).
+func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
+	pl.SetMuted(vw.muted)
+	pl.SetVolume(vw.volume)
+	pl.SetSpeed(min(vw.speed, pl.MaxSpeed()))
+	if pos > 0 {
+		pl.Seek(pos)
+	}
+	if sw := vw.embed; sw != nil && sw.shown != vw.app.frame {
+		sw.resume = true // the browser went to another page meanwhile: play on its return
+	} else {
+		pl.Play()
+	}
+	vw.player, vw.cand, vw.status = pl, cand, ""
+	vw.reported = time.Now()
 }
 
 // frameWin is the window whose frame vw draws, nil when it plays in the
@@ -300,6 +335,7 @@ func (vw *videoWindow) report(now bool) {
 	}
 	vw.reported = time.Now()
 	p, id, part, at := vw.st.p, vw.video.ID, vw.partID(), pl.Position()
+	vw.noteWatched(part, at, pl.Duration())
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -309,8 +345,28 @@ func (vw *videoWindow) report(now bool) {
 	}()
 }
 
+// noteWatched puts the video in 观看记录, left at at of part. A video
+// swiped past in the browser is noted only once watched a while.
+func (vw *videoWindow) noteWatched(part string, at, dur time.Duration) {
+	if vw.embed != nil && at < 10*time.Second {
+		return
+	}
+	if dur <= 0 {
+		dur = vw.stream.Duration
+	}
+	v := vw.video
+	vw.app.watchLog.note(watchEntry{
+		Platform: vw.st.p.ID(), ID: v.ID, Title: v.Title, Cover: v.Cover,
+		User: v.Author.Name, UserID: v.Author.ID, Avatar: v.Author.Avatar,
+		Part: part, Pos: at, Dur: dur,
+	})
+}
+
 func (vw *videoWindow) view(c *ui.Context) {
 	c.SetTheme(appTheme)
+	if vw.embed == nil {
+		vw.app.watch(vw)
+	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
 		vw.stage(c)
 		if vw.sidebar {
@@ -322,13 +378,50 @@ func (vw *videoWindow) view(c *ui.Context) {
 
 // keys are the player's keys, wherever the focus is in its window.
 func (vw *videoWindow) keys(c *ui.Context) {
-	c.OnWindowShortcut(0, ui.KeySpace, vw.togglePlay)
+	b := &vw.bar
 	c.OnWindowShortcut(0, ui.KeyLeft, func() { vw.nudge(-5 * time.Second) })
-	c.OnWindowShortcut(0, ui.KeyRight, func() { vw.nudge(5 * time.Second) })
-	if vw.swipe != nil {
+	// → let go of at once seeks; held, the video plays fast until it is.
+	c.OnWindowShortcut(0, ui.KeyRight, func() {
+		if !c.ShortcutRepeated() {
+			vw.fwdHeld = true
+			return
+		}
+		if vw.fwdHeld && !vw.boost && vw.player != nil && !vw.player.Paused() && !vw.player.Ended() {
+			vw.startBoost()
+		}
+	})
+	if vw.fwdHeld && !c.KeyDown(ui.KeyRight) {
+		vw.fwdHeld = false
+		if vw.boost {
+			vw.stopBoost()
+		} else {
+			vw.nudge(5 * time.Second)
+		}
+	}
+	if vw.win.IsFullScreen() && vw.embed == nil {
+		c.OnWindowShortcut(0, ui.KeyEscape, func() { vw.win.SetFullScreen(false) })
+	}
+	switch {
+	case vw.boost: // ↑ ↓ are how fast while → is held
+		c.OnWindowShortcut(0, ui.KeyUp, func() { vw.stepSpeed(1) })
+		c.OnWindowShortcut(0, ui.KeyDown, func() { vw.stepSpeed(-1) })
+	case vw.swipe != nil:
 		c.OnWindowShortcut(0, ui.KeyUp, func() { vw.step(-1) })
 		c.OnWindowShortcut(0, ui.KeyDown, func() { vw.step(1) })
+	default:
+		c.OnWindowShortcut(0, ui.KeyUp, func() { vw.hud.poke(time.Now()); nudgeVolume(b, &vw.muted, &vw.volume, 0.1, vw.setSound) })
+		c.OnWindowShortcut(0, ui.KeyDown, func() { vw.hud.poke(time.Now()); nudgeVolume(b, &vw.muted, &vw.volume, -0.1, vw.setSound) })
 	}
+	if vw.typing {
+		return // the letters are the danmaku's
+	}
+	c.OnWindowShortcut(0, ui.KeySpace, vw.togglePlay)
+	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &vw.muted, &vw.volume, vw.setSound) })
+	c.OnWindowShortcut(0, ui.KeyF, vw.toggleFull)
+	c.OnWindowShortcut(0, ui.KeyD, vw.toggleDanmaku)
+	c.OnWindowShortcut(0, ui.KeyBracketLeft, func() { vw.stepSpeed(-1) })
+	c.OnWindowShortcut(0, ui.KeyBracketRight, func() { vw.stepSpeed(1) })
+	c.OnWindowShortcut(0, ui.KeyEqual, func() { vw.setSpeed(1, true) })
 }
 
 // stage is the picture filling what the side panel leaves, with the title
@@ -342,6 +435,9 @@ func (vw *videoWindow) stage(c *ui.Context) {
 	}
 	hold := pl == nil || pl.Paused() || pl.Ended() || vw.hudHeld
 	shown := vw.hud.show(c, stage, hold)
+	if vw.embed == nil {
+		trafficLights(vw.win, shown)
+	}
 	if !shown {
 		stage.Cursor(ui.CursorNone)
 	}
@@ -370,10 +466,19 @@ func (vw *videoWindow) stage(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf("%d / %d", q.idx+1, len(q.list.videos))).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).Shrink(0)
 				}
 			})
+		}, func() {
+			if vw.embed == nil {
+				windowActions(c, vw.app, vw.win)
+			}
 		})
+		if vw.swipe != nil && vw.player != nil {
+			vw.actionRail(c)
+		}
 		bottom := fade(hudBottom(c), shown)
-		vw.hudHeld = bottom.Hovered()
+		vw.hudHeld = bottom.Hovered() || vw.typing || vw.bar.held()
 		bottom.Children(func() { vw.controls(c) })
+		vw.bar.flashView(c)
+		vw.speedView(c)
 		vw.noticeView(c)
 	})
 }
@@ -385,7 +490,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		stageWait(c, vw.video.Cover, func() {
 			if vw.err != nil {
 				stageError(c, vw.err)
-				if pill(ui.PrimaryButton(c.Key("vretry"), "重试")).Clicked() {
+				if iconPill(c.Key("vretry"), iconReload, "重试", true).Clicked() {
 					vw.detail = nil
 					vw.load(vw.part, 0, -1)
 				}
@@ -396,7 +501,9 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		})
 		return
 	}
-	pl.view(c).OnClick(vw.togglePlay)
+	if pl.view(c).OnClick(vw.togglePlay).DoubleClicked() {
+		vw.toggleFull()
+	}
 	if err := pl.Err(); err != nil {
 		// This line failed: go on from the next at the same place.
 		log.Printf("%s candidate %d: %v", vw.key, vw.cand+1, err)
@@ -421,7 +528,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		}
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).Background(colScrim).Children(func() {
 			ui.Text(c, "播放结束").FontSize(17).FontWeight(700).TextColor(colOnMedia)
-			if pill(ui.PrimaryButton(c.Key("replay"), "重新播放")).Clicked() {
+			if iconPill(c.Key("replay"), iconReload, "重新播放", true).Clicked() {
 				pl.Seek(0)
 				pl.Play()
 			}
@@ -439,22 +546,42 @@ func (vw *videoWindow) picture(c *ui.Context) {
 	}
 }
 
+// toggleFull goes in and out of full screen: the browser's swipe page, or
+// the window of its own.
+func (vw *videoWindow) toggleFull() {
+	if vw.embed != nil {
+		vw.embed.toggleFull()
+	} else {
+		vw.win.ToggleFullScreen()
+	}
+}
+
 func (vw *videoWindow) togglePlay() {
 	pl := vw.player
 	if pl == nil {
 		return
 	}
-	if pl.Paused() {
+	switch {
+	case pl.Ended():
+		pl.Seek(0)
 		pl.Play()
-	} else {
+		vw.bar.say(iconPlay, "")
+	case pl.Paused():
+		pl.Play()
+		vw.bar.say(iconPlay, "")
+	default:
 		pl.Pause()
 		vw.report(true)
+		vw.bar.say(iconPause, "")
 	}
 }
 
-// controls are the progress and the buttons over the bottom of the picture.
+// controls are the progress and the bar over the bottom of the picture:
+// what plays on the left, how on the right; typing a danmaku, the speed,
+// the definition and the danmaku give way, in that order, as it narrows.
 func (vw *videoWindow) controls(c *ui.Context) {
 	pl := vw.player
+	b := &vw.bar
 	var pos, dur time.Duration
 	if pl != nil {
 		pos, dur = pl.Position(), pl.Duration()
@@ -462,13 +589,28 @@ func (vw *videoWindow) controls(c *ui.Context) {
 	if dur <= 0 {
 		dur = vw.stream.Duration
 	}
-	vw.seek = pos.Seconds()
-	sl := ui.Slider(c.Key("seek"), &vw.seek, 0, max(dur.Seconds(), 1)).Label("进度").Disabled(pl == nil)
-	if sl.Changed() && pl != nil {
-		pl.Seek(time.Duration(vw.seek * float64(time.Second)))
-	}
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		if playButton(c.Key("play"), pl != nil && !pl.Paused()).Disabled(pl == nil).MarginRight(6).Clicked() {
+	seekBar(c, b, pos, dur, pl != nil, func(at time.Duration) {
+		if vw.player != nil {
+			vw.player.Seek(at)
+		}
+	})
+	vw.typing = false
+	barRow(c, b, func() {
+		// Always: play, the time, the volume, the side panel, full screen,
+		// and stepping through the list or the parts.
+		base := float32(38 + 8 + 104 + 34*3 + 4*7)
+		if vw.swipe != nil {
+			base += 34 * 2
+		} else if vw.detail != nil && len(vw.detail.Parts) > 1 {
+			base += 34
+		}
+		fit := newBarFit(b, base)
+		showDm := vw.danmaku != nil && fit.take(38)
+		showQuality := len(vw.stream.Qualities) > 0 && fit.take(84)
+		showSpeed := fit.take(60)
+		showInput := showDm && fit.take(196)
+
+		if barPlay(c, pl != nil && !pl.Paused() && !pl.Ended()).Disabled(pl == nil).Clicked() {
 			vw.togglePlay()
 		}
 		vw.swipeButtons(c)
@@ -477,26 +619,26 @@ func (vw *videoWindow) controls(c *ui.Context) {
 				vw.load(vw.part+1, 0, 0)
 			}
 		}
-		ui.Text(c, clock(time.Duration(vw.seek*float64(time.Second)))+" / "+clock(dur)).
-			FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).MarginLeft(8).Shrink(0)
-		ui.Spacer(c)
-		if vw.danmaku != nil {
-			on := vw.danmaku.on
-			if glyphButton(c.Key("dm"), "弹", "弹幕", &on).Clicked() {
-				vw.danmaku.on = !vw.danmaku.on
+		barTime(c, b.shown(pos, dur), dur)
+		if showDm {
+			barGap(c)
+			if barDanmaku(c.Key("dm"), vw.danmaku.on).Clicked() {
+				vw.toggleDanmaku()
 			}
-			if vw.danmakuInput(c) {
-				vw.hudHeld = true // typing: keep the controls
+			if showInput {
+				vw.typing = vw.danmakuInput(c)
 			}
 		}
-		if n := len(vw.stream.Qualities); n > 0 {
-			names := make([]string, 0, n)
+		ui.Spacer(c)
+		if showQuality {
+			names := make([]string, 0, len(vw.stream.Qualities))
 			for _, q := range vw.stream.Qualities {
 				names = append(names, q.Name)
 			}
-			if hudSelect(c.Key("vquality"), &vw.quality, names, "清晰度", 104).Changed() {
+			if o := barPick(c, "vquality", "清晰度", vw.quality, names, &b.qualityOpen); o != "" && o != vw.quality {
 				for _, q := range vw.stream.Qualities {
-					if q.Name == vw.quality {
+					if q.Name == o {
+						vw.quality = o
 						at := time.Duration(0)
 						if pl != nil {
 							at = pl.Position()
@@ -506,41 +648,48 @@ func (vw *videoWindow) controls(c *ui.Context) {
 				}
 			}
 		}
-		if hudSelect(c.Key("speed"), &vw.speed, speeds, "倍速", 76).Changed() && pl != nil {
-			pl.SetSpeed(speedOf(vw.speed))
+		if showSpeed {
+			vw.speedMenu(c)
 		}
-		volumeControl(c, &vw.muted, &vw.volume, func(m bool) {
-			if pl != nil {
-				pl.SetMuted(m)
-			}
-		}, func(v float64) {
-			if pl != nil {
-				pl.SetVolume(v)
-			}
-		})
+		barVolume(c, b, &vw.muted, &vw.volume, vw.setSound)
 		if iconButton(c.Key("sidebar"), iconSidebar, "侧栏", &vw.sidebar).Clicked() {
 			vw.sidebar = !vw.sidebar
 		}
+		label := "全屏（F）"
 		if vw.embed != nil {
-			if iconButton(c.Key("full"), iconFullScreen, "全屏（Esc 退出）", nil).Clicked() {
-				vw.embed.toggleFull()
-			}
-			return
+			label = "全屏（F，Esc 退出）"
 		}
-		top := vw.win.IsAlwaysOnTop()
-		if iconButton(c.Key("vtop"), iconPin, "置顶", &top).Clicked() {
-			vw.win.SetAlwaysOnTop(!top)
-		}
-		if iconButton(c.Key("full"), iconFullScreen, "全屏", nil).Clicked() {
-			vw.win.ToggleFullScreen()
+		if iconButton(c.Key("full"), iconFullScreen, label, nil).Clicked() {
+			vw.toggleFull()
 		}
 	})
+}
+
+// setSound plays the video muted or not, at volume.
+func (vw *videoWindow) setSound(muted bool, volume float64) {
+	if pl := vw.player; pl != nil {
+		pl.SetMuted(muted)
+		pl.SetVolume(volume)
+	}
+}
+
+func (vw *videoWindow) toggleDanmaku() {
+	if vw.danmaku == nil {
+		return
+	}
+	vw.danmaku.on = !vw.danmaku.on
+	vw.bar.sayDanmaku(vw.danmaku.on)
 }
 
 func (vw *videoWindow) nudge(d time.Duration) {
 	vw.hud.poke(time.Now())
 	if pl := vw.player; pl != nil {
 		pl.Seek(max(0, pl.Position()+d))
+		if d > 0 {
+			vw.bar.say(iconSeekFwd, fmt.Sprintf("+%d 秒", int(d/time.Second)))
+		} else {
+			vw.bar.say(iconSeekBack, fmt.Sprintf("−%d 秒", int(-d/time.Second)))
+		}
 	}
 }
 
@@ -555,11 +704,33 @@ func (vw *videoWindow) side_(c *ui.Context) {
 				windowControls(c, vw.win)
 			})
 		}
-		ui.Row(c).Height(48).Shrink(0).Padding(0, 12).AlignItems(ui.Center).DragWindow().Children(func() {
-			if ui.Segmented(c.Key("side-tab"), &vw.side, "简介", "选集", "评论", "相关").FillEqually().Label("侧栏").Grow(1).Changed() && vw.swipe != nil {
-				// The tabs would take ↑ ↓ from the swiping.
-				vw.refocus = true
-				c.After(time.Millisecond)
+		if vw.author != nil {
+			vw.authorSide(c, vw.author)
+			return
+		}
+		// 选集 shows only with more than one part or a collection.
+		names := []string{"简介", "选集", "评论", "相关"}
+		shown := []int{0, 1, 2, 3}
+		if !vw.hasParts() {
+			names, shown = []string{"简介", "评论", "相关"}, []int{0, 2, 3}
+			if vw.side == 1 {
+				vw.side = 0
+			}
+		}
+		ui.Row(c).Height(48).Shrink(0).Padding(0, 12).AlignItems(ui.Stretch).DragWindow().Children(func() {
+			at := 0
+			for i, side := range shown {
+				if side == vw.side {
+					at = i
+				}
+			}
+			if tabs(c, "side-tab", "侧栏", &at, names...) {
+				vw.side = shown[at]
+				if vw.swipe != nil {
+					// The tabs would take ↑ ↓ from the swiping.
+					vw.refocus = true
+					c.After(time.Millisecond)
+				}
 			}
 		})
 		ui.Divider(c)
@@ -576,6 +747,13 @@ func (vw *videoWindow) side_(c *ui.Context) {
 	})
 }
 
+// hasParts is whether the video has more than one part, or a collection,
+// for the 选集 tab.
+func (vw *videoWindow) hasParts() bool {
+	d := vw.detail
+	return d != nil && (len(d.Parts) > 1 || d.Series != "" || len(d.SeriesItems) > 0)
+}
+
 func (vw *videoWindow) infoView(c *ui.Context) {
 	t := c.Theme()
 	d := vw.detail
@@ -584,48 +762,112 @@ func (vw *videoWindow) infoView(c *ui.Context) {
 			ui.Spinner(c)
 			return
 		}
-		ui.Text(c, d.Title).FontWeight(700).FontSize(17).Selectable()
-		au := ui.Row(c).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("作者主页")
-		au.OnClick(func() { vw.app.showAuthor(vw.st, d.Author) }).Children(func() {
-			if d.Author.Avatar != "" {
-				netimage.Image(c, d.Author.Avatar, netimage.Options{MaxSide: 96}).Size(36, 36).Radius(18)
-			}
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, d.Author.Name).FontWeight(700)
-				ui.Text(c, "点击查看作者的视频").FontSize(11).TextColor(t.TextMuted)
-			})
-		})
-		s := d.Stats
-		if line := stats("播放", s.Views, "弹幕", s.Danmaku, "评论", s.Comments); line != "" {
-			ui.Text(c, line).FontSize(12).TextColor(t.TextMuted)
+		title := ui.Text(c, d.Title).FontWeight(700).FontSize(16).LineHeight(1.4).Selectable()
+		desc := d.Desc != "" && d.Desc != d.Title
+		if desc && strings.Contains(d.Desc, strings.TrimSpace(d.Title)) {
+			title.MaxLines(3) // 抖音的标题就是简介开头，全文在下面的简介卡里
 		}
-		if line := stats("点赞", s.Likes, "投币", s.Coins, "收藏", s.Favorites, "分享", s.Shares); line != "" {
-			ui.Text(c, line).FontSize(12).TextColor(t.TextMuted)
-		}
+		vw.authorRow(c, d)
+		vw.statGrid(c, d.Stats)
 		vw.actions(c)
-		if when := published(d.Video); when != "" {
-			ui.Text(c, "发布于 "+when).FontSize(12).TextColor(t.TextMuted)
+		when := published(d.Video)
+		if !desc && len(d.Tags) == 0 {
+			if when != "" {
+				ui.Text(c, "发布于 "+when).FontSize(12).TextColor(t.TextMuted)
+			}
+			return
 		}
-		if d.Desc != "" && d.Desc != d.Title {
-			ui.Text(c, d.Desc).FontSize(13).Selectable()
-		}
-		if len(d.Tags) > 0 {
-			ui.Row(c).Wrap().Gap(6).Children(func() {
-				for _, tag := range d.Tags {
-					tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).Padding(4, 10).Radius(pillRadius).Background(t.Surface).Cursor(ui.CursorPointer)
-					if tg.Hovered() {
-						tg.Background(t.SurfaceHover)
-					}
-					tg.OnClick(func() {
-						vw.st.query = tag
-						vw.st.feed = len(vw.st.p.Feeds())
-						vw.app.submitSearch(vw.st)
-						for i, x := range vw.app.vods {
-							if x == vw.st {
-								vw.app.selectVOD(i)
-							}
+		ui.Column(c).Padding(12).Gap(8).Radius(10).Background(t.Surface).Children(func() {
+			if when != "" {
+				ui.Text(c, "发布于 "+when).FontSize(12).FontWeight(700).TextColor(t.TextMuted)
+			}
+			if desc {
+				ui.Text(c, d.Desc).FontSize(13).LineHeight(1.6).Selectable()
+			}
+			if len(d.Tags) > 0 {
+				ui.Row(c).Wrap().Gap(6).Children(func() {
+					for _, tag := range d.Tags {
+						tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).Padding(4, 10).Radius(pillRadius).Background(t.SurfaceHover).Cursor(ui.CursorPointer).Transition(hoverFade)
+						if tg.Hovered() {
+							tg.Background(t.SurfacePressed)
 						}
-						vw.app.win.Focus()
+						tg.OnClick(func() {
+							vw.st.query = tag
+							vw.st.feed = len(vw.st.p.Feeds())
+							vw.app.submitSearch(vw.st)
+							for i, x := range vw.app.vods {
+								if x == vw.st {
+									vw.app.selectVOD(i)
+								}
+							}
+							vw.app.win.Focus()
+						})
+					}
+				})
+			}
+		})
+	})
+}
+
+var iconChevronRight = svgIcon(`<path d="M10 7l5 5-5 5"/>`)
+
+// authorRow is the author's avatar and name; a click opens their videos.
+func (vw *videoWindow) authorRow(c *ui.Context, d *vod.Detail) {
+	t := c.Theme()
+	au := ui.Row(c.Key("author")).Padding(8).Gap(10).Radius(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("作者主页").Transition(hoverFade)
+	bg := t.SurfaceHover.Alpha(0)
+	if au.Hovered() {
+		bg = t.SurfaceHover
+	}
+	au.Background(bg).OnClick(func() { vw.openAuthor(d.Author) }).Children(func() {
+		if d.Author.Avatar != "" {
+			netimage.Image(c, d.Author.Avatar, netimage.Options{MaxSide: 96}).Size(40, 40).Radius(20).Shrink(0)
+		}
+		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
+			ui.Text(c, d.Author.Name).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
+			ui.Text(c, "查看作者主页").FontSize(12).TextColor(t.TextMuted).SingleLine()
+		})
+		ui.Icon(c, iconChevronRight).Size(18, 18).Shrink(0).TextColor(t.TextMuted)
+	})
+}
+
+// stat is a count and its name, as a statCard shows it.
+type stat struct {
+	label string
+	n     int64
+}
+
+// statGrid is the video's counts the platform gives.
+func (vw *videoWindow) statGrid(c *ui.Context, s vod.Stats) {
+	var all []stat
+	for _, x := range []stat{{"播放", s.Views}, {"弹幕", s.Danmaku}, {"点赞", s.Likes}, {"评论", s.Comments},
+		{"投币", s.Coins}, {"收藏", s.Favorites}, {"分享", s.Shares}} {
+		if x.n > 0 {
+			all = append(all, x)
+		}
+	}
+	statCard(c, all)
+}
+
+// statCard is counts four to a row on a surface card: the number over its
+// name.
+func statCard(c *ui.Context, all []stat) {
+	if len(all) == 0 {
+		return
+	}
+	t := c.Theme()
+	const per = 4
+	ui.Column(c).Padding(12, 4).Gap(12).Radius(10).Background(t.Surface).Children(func() {
+		for i := 0; i < len(all); i += per {
+			ui.Row(c).Children(func() {
+				for j := i; j < i+per; j++ {
+					col := ui.Column(c).Grow(1).Basis(0).AlignItems(ui.Center).Gap(2)
+					if j >= len(all) {
+						continue // keeps the columns of a short last row in line
+					}
+					col.Children(func() {
+						ui.Text(c, count(all[j].n)).FontSize(15).FontWeight(700).FontFeatures("tnum").SingleLine()
+						ui.Text(c, all[j].label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					})
 				}
 			})
@@ -634,64 +876,161 @@ func (vw *videoWindow) infoView(c *ui.Context) {
 }
 
 func (vw *videoWindow) partsView(c *ui.Context) {
-	t := c.Theme()
 	d := vw.detail
-	ui.Scroll(c.Key("parts")).Grow(1).Padding(8).Gap(2).Children(func() {
-		if d == nil {
-			return
-		}
-		for i, p := range d.Parts {
-			row := ui.Row(c.Key("part-"+p.ID)).Padding(8, 10).Gap(8).Radius(6).Cursor(ui.CursorPointer)
-			if i == vw.part {
-				row.Background(t.Surface)
-			} else if row.Hovered() {
-				row.Background(t.SurfaceHover)
-			}
-			row.OnClick(func() {
-				if i != vw.part {
+	if d == nil {
+		ui.Column(c).Grow(1).Center().Children(func() { ui.Spinner(c) })
+		return
+	}
+	vw.loadSeries(d)
+	if len(d.Parts) <= 1 && len(d.SeriesItems) == 0 && d.Series == "" {
+		emptyState(c, "parts-empty", iconEmptyVideo, "这个视频只有一个分P")
+		return
+	}
+	ui.Scroll(c.Key("parts")).Grow(1).Padding(4, 8, 16).Gap(2).Children(func() {
+		if len(d.Parts) > 1 {
+			partsHead(c, "分P", fmt.Sprintf("%d", len(d.Parts)), "")
+			for i, p := range d.Parts {
+				if partRow(c, "part-"+p.ID, i+1, p.Title, p.Duration, i == vw.part) && i != vw.part {
 					vw.load(i, 0, -1)
 				}
-			}).Children(func() {
-				col, w := t.TextMuted, 400
-				if i == vw.part {
-					col, w = t.Text, 700
-				}
-				ui.Text(c, fmt.Sprintf("P%d %s", i+1, p.Title)).FontWeight(w).TextColor(col).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
-				ui.Text(c, clock(p.Duration)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted)
-			})
-		}
-		vw.loadSeries(d)
-		if d.Series != "" && len(d.SeriesItems) == 0 && vw.seriesFor == d {
-			ui.Text(c, "合集："+d.Series).FontWeight(700).Padding(16, 10, 6)
-			ui.Spinner(c)
-		}
-		if len(d.SeriesItems) > 0 {
-			ui.Text(c, "合集："+d.Series).FontWeight(700).Padding(16, 10, 6)
-			for _, v := range d.SeriesItems {
-				row := ui.Row(c.Key("series-"+v.ID)).Padding(8, 10).Radius(6).Cursor(ui.CursorPointer)
-				cur := v.ID == vw.video.ID
-				if cur {
-					row.Background(t.Surface)
-				} else if row.Hovered() {
-					row.Background(t.SurfaceHover)
-				}
-				row.OnClick(func() {
-					if v.ID != vw.video.ID {
-						vw.app.openVideo(vw.st, fixedList(d.SeriesItems), v)
-					}
-				}).Children(func() {
-					col, w := t.TextMuted, 400
-					if cur {
-						col, w = t.Text, 700
-					}
-					ui.Text(c, v.Title).FontWeight(w).TextColor(col).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
-				})
 			}
 		}
-		if len(d.Parts) <= 1 && len(d.SeriesItems) == 0 && d.Series == "" {
-			ui.Text(c, "这个视频只有一个分P").TextColor(t.TextMuted).Padding(10)
+		if d.Series == "" {
+			return
+		}
+		n := ""
+		if len(d.SeriesItems) > 0 {
+			n = fmt.Sprintf("%d", len(d.SeriesItems))
+		}
+		partsHead(c, "合集", n, d.Series)
+		if len(d.SeriesItems) == 0 {
+			ui.Row(c).Padding(16).Center().Children(func() { ui.Spinner(c) })
+			return
+		}
+		for _, v := range d.SeriesItems {
+			cur := v.ID == vw.video.ID
+			vw.app.playOnClick(seriesRow(c, v, cur), func() {
+				if !cur {
+					vw.app.openVideo(vw.st, fixedList(d.SeriesItems), v)
+				}
+			})
 		}
 	})
+}
+
+// partsHead heads a list of the 选集 tab: its name 15/700 and faint count,
+// then what it is called, if it is a collection.
+func partsHead(c *ui.Context, name, n, sub string) {
+	ui.Column(c).Padding(14, 8, 8).Gap(3).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+			ui.Text(c, name).FontSize(15).FontWeight(700)
+			if n != "" {
+				ui.Text(c, n).FontSize(13).FontFeatures("tnum").TextColor(colFaint)
+			}
+		})
+		if sub != "" {
+			ui.Text(c, sub).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine().Ellipsis("…")
+		}
+	})
+}
+
+// partRow is a part of a multi-part video: its number in a square, near
+// white with a play mark on the one playing, then its title and length.
+// It reports a click.
+func partRow(c *ui.Context, key string, n int, title string, length time.Duration, cur bool) bool {
+	t := c.Theme()
+	row := ui.Row(c.Key(key)).Padding(8).Gap(12).Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label(title).AccessSelected(cur).Transition(hoverFade)
+	hovered := row.Hovered()
+	switch {
+	case cur:
+		row.Background(t.Surface)
+	case hovered:
+		row.Background(t.SurfaceHover)
+	default:
+		row.Background(t.SurfaceHover.Alpha(0))
+	}
+	row.Children(func() {
+		sq := ui.Box(c).Size(28, 28).Radius(6).Shrink(0).Center()
+		switch {
+		case cur:
+			sq.Background(t.Accent).TextColor(t.AccentText).Children(func() {
+				ui.Icon(c, iconPlay).Size(12, 12)
+			})
+		default:
+			bg := t.Surface
+			if hovered {
+				bg = t.SurfacePressed
+			}
+			sq.Background(bg).Children(func() {
+				ui.Text(c, fmt.Sprintf("%d", n)).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(t.TextMuted)
+			})
+		}
+		ink, w := t.TextMuted, 400
+		switch {
+		case cur:
+			ink, w = t.Text, 700
+		case hovered:
+			ink = t.Text
+		}
+		ui.Text(c, title).FontSize(13).FontWeight(w).TextColor(ink).LineHeight(1.4).MaxLines(2).Ellipsis("…").Grow(1).Shrink(1)
+		if length > 0 {
+			ui.Text(c, clock(length)).FontSize(12).FontFeatures("tnum").TextColor(colFaint).Shrink(0)
+		}
+	})
+	return row.Clicked()
+}
+
+// seriesRow is a video of a collection: a 16:9 picture with its length,
+// its title and plays beside; the one playing on surface, its picture
+// dimmed under a play mark. It is the row, for its click.
+func seriesRow(c *ui.Context, v vod.Video, cur bool) ui.Element {
+	t := c.Theme()
+	row := ui.Row(c.Key("series-" + v.ID)).Padding(6).Gap(12).Radius(8).Cursor(ui.CursorPointer).
+		Label(v.Title).AccessSelected(cur).Transition(hoverFade)
+	hovered := row.Hovered()
+	switch {
+	case cur:
+		row.Background(t.Surface)
+	case hovered:
+		row.Background(t.SurfaceHover)
+	default:
+		row.Background(t.SurfaceHover.Alpha(0))
+	}
+	row.Children(func() {
+		ui.Box(c).Size(112, 63).Shrink(0).Radius(6).Clip().Background(t.Surface).Children(func() {
+			cover(c, v.Cover, hovered && !cur)
+			if cur {
+				ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).IgnoreInput(true).Children(func() {
+					ui.Box(c).Size(26, 26).Radius(13).Background(t.Accent).TextColor(t.AccentText).Center().Children(func() {
+						ui.Icon(c, iconPlay).Size(12, 12)
+					})
+				})
+			} else if v.Duration > 0 {
+				badge(c, clock(v.Duration)).Absolute().Right(4).Bottom(4)
+			}
+		})
+		ui.Column(c).Grow(1).Shrink(1).Gap(6).PaddingTop(2).Children(func() {
+			ink, w := t.TextMuted, 400
+			switch {
+			case cur:
+				ink, w = t.Text, 700
+			case hovered:
+				ink = t.Text
+			}
+			ui.Text(c, v.Title).FontSize(13).FontWeight(w).TextColor(ink).LineHeight(1.4).MaxLines(2).Ellipsis("…")
+			ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(colFaint).Children(func() {
+				switch {
+				case cur:
+					ui.Text(c, "正在播放").FontSize(11).FontWeight(700).TextColor(t.TextMuted)
+				case v.Views > 0:
+					ui.Icon(c, iconViews).Size(13, 13)
+					ui.Text(c, count(v.Views)).FontSize(11).FontFeatures("tnum").TextColor(colFaint)
+				}
+			})
+		})
+	})
+	return row
 }
 
 // loadSeries reads d's collection, which a vod.SeriesLoader's Detail
@@ -742,101 +1081,6 @@ func (vw *videoWindow) loadComments() {
 	}()
 }
 
-func (vw *videoWindow) commentsView(c *ui.Context) {
-	t := c.Theme()
-	cl := &vw.comments
-	if tg := vw.target(); tg != cl.target {
-		*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: tg}
-	}
-	ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, fmt.Sprintf("评论 %s", count(cl.total))).FontWeight(700).FontFeatures("tnum").Grow(1)
-		order := 0
-		if cl.newest {
-			order = 1
-		}
-		if ui.Segmented(c.Key("corder"), &order, "最热", "最新").Label("排序").Changed() {
-			cl.newest = order == 1
-			cl.gen++
-			cl.items, cl.next, cl.started, cl.loading, cl.err = nil, "", false, false, nil
-		}
-	})
-	ui.Scroll(c.Key("comments")).Grow(1).Padding(4, 12, 12).Gap(14).Children(func() {
-		for _, cm := range cl.items {
-			vw.commentView(c, cm)
-		}
-		switch {
-		case cl.err != nil:
-			ui.Text(c, cl.err.Error()).TextColor(t.TextMuted).MaxLines(3)
-			vw.app.retryButton(c, vw.st, "comments", cl.err, func() {
-				vw.win.Update(func() { // the check ends over the browser: redraw this window
-					*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: cl.target}
-				})
-			}, "重试")
-		case cl.loading || !cl.started:
-			vw.loadComments()
-			ui.Spinner(c)
-		case cl.next != "":
-			if pill(ui.Button(c.Key("cmore"), "加载更多")).Clicked() {
-				vw.loadComments()
-			}
-		case cl.limited:
-			ui.Text(c, "未登录只能看到部分评论").FontSize(12).TextColor(t.TextMuted)
-		case len(cl.items) == 0:
-			ui.Text(c, "还没有评论").TextColor(t.TextMuted)
-		}
-	})
-	vw.composer(c)
-}
-
-func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
-	t := c.Theme()
-	ui.Row(c.Key("c-" + cm.ID)).Gap(10).Children(func() {
-		if cm.Author.Avatar != "" {
-			netimage.Image(c, cm.Author.Avatar, netimage.Options{MaxSide: 96}).Size(32, 32).Radius(16)
-		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-			name := cm.Author.Name
-			if cm.Pinned {
-				name = "置顶 · " + name
-			}
-			nm := ui.Text(c, name).FontSize(12).FontWeight(700).TextColor(t.TextMuted).Cursor(ui.CursorPointer)
-			nm.OnClick(func() { vw.app.showAuthor(vw.st, cm.Author) })
-			ui.Text(c, cm.Content).FontSize(13).Selectable()
-			for _, pic := range cm.Pictures {
-				netimage.Image(c, pic, netimage.Options{MaxSide: 480, Fit: ui.Contain}).MaxWidthPercent(100).Height(120).Radius(6)
-			}
-			meta := fmt.Sprintf("%s · 赞 %s", cm.Created.Format("2006-01-02 15:04"), count(cm.Likes))
-			if cm.Location != "" {
-				meta += " · " + cm.Location
-			}
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, meta).FontSize(11).TextColor(t.TextMuted)
-				if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
-					rp := ui.Text(c, "回复").FontSize(11).FontWeight(700).TextColor(t.Text).Cursor(ui.CursorPointer)
-					rp.OnClick(func() {
-						r := cm
-						vw.ix.replyTo = &r
-					})
-				}
-			})
-			if len(cm.Replies) > 0 {
-				ui.Column(c).Gap(6).Padding(8).Radius(6).Background(t.Surface).Children(func() {
-					for _, r := range cm.Replies {
-						line := r.Author.Name + "："
-						if r.ReplyTo != "" {
-							line = r.Author.Name + " 回复 " + r.ReplyTo + "："
-						}
-						ui.Text(c.Key("r-"+r.ID), line+r.Content).FontSize(12).MaxLines(4).Ellipsis("…")
-					}
-					if cm.ReplyCount > int64(len(cm.Replies)) {
-						ui.Text(c, fmt.Sprintf("共 %d 条回复", cm.ReplyCount)).FontSize(11).TextColor(t.TextMuted)
-					}
-				})
-			}
-		})
-	})
-}
-
 func (vw *videoWindow) relatedView(c *ui.Context) {
 	t := c.Theme()
 	if !vw.relLoaded {
@@ -860,7 +1104,7 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			if row.Hovered() {
 				row.Background(t.SurfaceHover)
 			}
-			row.OnClick(func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
+			vw.app.playOnClick(row, func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
 				ui.Box(c).Size(128, 72).Shrink(0).Radius(6).Background(t.Surface).Children(func() {
 					netimage.Image(c, v.Cover, netimage.Options{MaxSide: 320}).Fill().Radius(6)
 					if v.Duration > 0 {
@@ -875,16 +1119,4 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			})
 		}
 	})
-}
-
-// stats joins the counts a platform gives, as 点赞 1.2万 · 收藏 30, from
-// pairs of a name and its count; a platform without a count gives 0.
-func stats(pairs ...any) string {
-	var parts []string
-	for i := 0; i+1 < len(pairs); i += 2 {
-		if n := pairs[i+1].(int64); n > 0 {
-			parts = append(parts, pairs[i].(string)+" "+count(n))
-		}
-	}
-	return strings.Join(parts, " · ")
 }

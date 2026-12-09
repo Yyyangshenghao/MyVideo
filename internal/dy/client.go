@@ -51,7 +51,11 @@ type Client struct {
 	nowFunc        func() time.Time
 }
 
-const replyPageCooldown = 10 * time.Minute
+// replyPageCooldown is how long reads stay on the page after a check or a
+// reply the page answered; each reply it answers extends it, so a session
+// passes Douyin's check once rather than every time the window lapses and
+// the client is held back again.
+const replyPageCooldown = 2 * time.Hour
 
 func (c *Client) now() time.Time {
 	if c.nowFunc != nil {
@@ -1431,6 +1435,18 @@ func SearchVerifyPath(keyword string) string {
 	return pagePath(searchPath, searchQuery(keyword, 0))
 }
 
+// RepliesVerifyPath is the path the page asks to pass the check Replies was
+// held back for.
+func RepliesVerifyPath(videoID, commentID string) string {
+	return pagePath(repliesPath, repliesQuery(videoID, commentID, 0))
+}
+
+const repliesPath = "/aweme/v1/web/comment/list/reply/"
+
+func repliesQuery(videoID, commentID string, cursor int) string {
+	return fmt.Sprintf("item_id=%s&comment_id=%s&cut_version=1&cursor=%d&count=20&item_type=0", videoID, commentID, cursor)
+}
+
 // Search pages through the videos found for keyword. Held back for Douyin's
 // verification, it asks the app's page, as Comments does, and is ErrVerify
 // while the page is held back too.
@@ -1926,16 +1942,19 @@ func (c *Client) Comments(videoID string) Pager[Comment] {
 // to pageGet in the WebView. Held back for verification, it is ErrVerify
 // (onPage).
 func (c *Client) Replies(videoID, commentID string) Pager[Comment] {
-	const path = "/aweme/v1/web/comment/list/reply/"
+	const path = repliesPath
 	cursor := 0
 	return pager(func() ([]Comment, bool, error) {
-		q := fmt.Sprintf("item_id=%s&comment_id=%s&cut_version=1&cursor=%d&count=20&item_type=0", videoID, commentID, cursor)
+		q := repliesQuery(videoID, commentID, cursor)
 		var b []byte
 		for try := 0; try < 2 && len(b) == 0; try++ {
 			if c.onPage() {
 				var err error
 				if b, err = c.pageGet(path, q); err != nil {
 					return nil, false, err
+				}
+				if len(b) > 0 {
+					c.KeepReplyPage() // the page still answers: stay on it
 				}
 				break
 			}

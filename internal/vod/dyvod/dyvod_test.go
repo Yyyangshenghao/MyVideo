@@ -21,12 +21,16 @@ type fake struct {
 	dmLength  time.Duration
 	byID      map[string]dy.Video
 	searchErr error
+	watched   []string
 }
 
 // signedOut is the part of the client a signed-out test does not reach.
 type signedOut struct{ liked map[string]bool }
 
 func (signedOut) FollowFeed() dy.Pager[dy.Video]                { return pagerOf[dy.Video](nil) }
+func (signedOut) History() dy.Pager[dy.Video]                   { return pagerOf[dy.Video](nil) }
+func (signedOut) Collected() dy.Pager[dy.Video]                 { return pagerOf[dy.Video](nil) }
+func (signedOut) Liked(string) dy.Pager[dy.Video]               { return pagerOf[dy.Video](nil) }
 func (signedOut) SetWeb(dy.Web)                                 {}
 func (signedOut) CheckLogin([]dy.Cookie) (bool, error)          { return false, nil }
 func (signedOut) SaveCookies([]dy.Cookie) error                 { return nil }
@@ -55,6 +59,7 @@ func pagerOf[T any](pages [][]T) dy.Pager[T] {
 }
 
 func (f *fake) Feed() ([]dy.Video, error)                { return f.feed, nil }
+func (f *fake) Watched(id, _ string, _ int) error        { f.watched = append(f.watched, id); return nil }
 func (f *fake) Picks(int) dy.Pager[dy.Video]             { return pagerOf(f.pages) }
 func (f *fake) Related(string) dy.Pager[dy.Video]        { return pagerOf(f.pages) }
 func (f *fake) MixVideos(string) dy.Pager[dy.Video]      { return pagerOf(f.pages) }
@@ -112,7 +117,7 @@ func TestListsLeaveOutWhatDoesNotPlay(t *testing.T) {
 func TestPagersByCursor(t *testing.T) {
 	p := newProvider(&fake{pages: [][]dy.Video{{clip("1")}, {clip("2")}}})
 	ctx := context.Background()
-	feed := p.Feeds()[2].ID // 精选
+	feed := p.Feeds()[5].ID // 精选, after 推荐 关注 历史 收藏 点赞
 	a, err := p.Feed(ctx, feed, "")
 	if err != nil || len(a.Videos) != 1 || a.Next == "" {
 		t.Fatalf("first %+v %v", a, err)
@@ -223,8 +228,31 @@ func TestLoginRequired(t *testing.T) {
 
 func TestFeedsAreKnownTabs(t *testing.T) {
 	fs := (&Provider{}).Feeds()
-	if len(fs) != 2+len(picksTabs) || fs[2].Name != "精选" || !fs[1].NeedsLogin {
+	if len(fs) != 5+len(picksTabs) || fs[5].Name != "精选" || !fs[1].NeedsLogin || !fs[4].NeedsLogin {
 		t.Errorf("feeds %+v", fs)
+	}
+}
+
+// Watching a video is told Douyin once, signed in, so that the recommend
+// feed does not bring it back.
+func TestReportProgressTellsWatchedOnce(t *testing.T) {
+	f := &fake{feed: []dy.Video{clip("1")}}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	p.ReportProgress(ctx, "1", "1", time.Second)
+	if len(f.watched) != 0 {
+		t.Fatalf("signed out told %v", f.watched)
+	}
+	p.signed = true
+	for range 3 {
+		if err := p.ReportProgress(ctx, "1", "1", time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.ReportProgress(ctx, "unknown", "unknown", 0)
+	if len(f.watched) != 1 || f.watched[0] != "1" {
+		t.Errorf("watched %v, want [1]", f.watched)
 	}
 }
 
@@ -290,5 +318,14 @@ func TestVerifyKeepsThePage(t *testing.T) {
 	b, err := p.videoPage(a.Next, nil) // after the check: the same page again
 	if err != nil || len(b.Videos) != 1 || b.Videos[0].ID != "2" {
 		t.Fatalf("again: %+v %v", b, err)
+	}
+}
+
+func TestLibraryFeedsNeedLogin(t *testing.T) {
+	p := newProvider(&fake{})
+	for _, id := range []string{feedHistory, feedSaved, feedLiked} {
+		if _, err := p.Feed(context.Background(), id, ""); !errors.Is(err, vod.ErrLoginRequired) {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
 }

@@ -120,20 +120,74 @@ type followSite struct{ fakeSite }
 
 func (followSite) Followed(context.Context, int) (site.RoomPage, error) { return site.RoomPage{}, nil }
 
+type historySite struct{ followSite }
+
+func (historySite) History(context.Context, int) (site.RoomPage, error) { return site.RoomPage{}, nil }
+
+func TestHistoryPage(t *testing.T) {
+	p := &platform{id: "huya", live: historySite{followSite{fakeSite{id: "huya"}}}}
+	if got := p.pageNames(); len(got) != 4 || got[1] != "关注" || got[2] != "历史" || p.historyPage() != 2 || p.pageCount() != 4 {
+		t.Fatalf("pages = %v, history at %d", got, p.historyPage())
+	}
+	if (&platform{live: followSite{fakeSite{id: "b"}}}).historyPage() != -1 {
+		t.Fatal("a site without history has no 历史")
+	}
+}
+
 func TestFollowPage(t *testing.T) {
 	solo := &platform{id: "huya", live: followSite{fakeSite{id: "huya"}}}
 	if got := solo.pageNames(); len(got) != 3 || got[1] != "关注" || solo.followPage() != 1 || solo.pageCount() != 3 {
 		t.Fatalf("huya pages = %v, follow at %d", got, solo.followPage())
 	}
 	both := &platform{id: "x", live: followSite{fakeSite{id: "x"}}, vod: &vodState{p: fakeVOD{id: "x"}}}
-	if got := both.pageNames(); len(got) != 5 || got[3] != "关注" || both.followPage() != 3 {
+	if got := both.pageNames(); len(got) != 5 || got[3] != "直播关注" || both.followPage() != 3 {
 		t.Fatalf("pages = %v, follow at %d", got, both.followPage())
 	}
 	both.page = 3
 	if !both.onLive() {
 		t.Fatal("关注 shows live rooms")
 	}
+	lent := &platform{id: "y", live: fakeSite{id: "y"}, vod: &vodState{p: followVOD{fakeVOD{id: "y"}}}}
+	if lent.followPage() != 3 {
+		t.Fatalf("follows of the videos' account: at %d", lent.followPage())
+	}
 	if plain := (&platform{live: fakeSite{id: "b"}}); plain.followPage() != -1 || plain.pageCount() != 2 {
 		t.Fatal("a site without follows has no 关注")
+	}
+}
+
+type followVOD struct{ fakeVOD }
+
+func (followVOD) Followed(context.Context, int) (site.RoomPage, error) { return site.RoomPage{}, nil }
+
+type groupedVOD struct{ fakeVOD }
+
+func (groupedVOD) Feeds() []vod.Feed {
+	return []vod.Feed{
+		{ID: "rec", Name: "推荐", Group: "视频"},
+		{ID: "later", Name: "稍后再看", Group: "我的", NeedsLogin: true},
+		{ID: "dyn", Name: "动态", Group: "视频", NeedsLogin: true},
+		{ID: "anime", Name: "番剧", Group: "影视"},
+	}
+}
+
+func TestPageGroups(t *testing.T) {
+	ps := newPlatforms([]site.Site{fakeSite{id: "bilibili", name: "哔哩哔哩"}}, []*vodState{{p: groupedVOD{fakeVOD{id: "bilibili"}}}})
+	gs := ps[0].pageGroups()
+	var got []string
+	for _, g := range gs {
+		got = append(got, g.name)
+	}
+	if len(gs) != 4 || got[0] != "视频" || got[1] != "影视" || got[2] != "直播" || got[3] != "我的" {
+		t.Fatalf("groups = %v", got)
+	}
+	if v := gs[0]; len(v.pages) != 2 || v.pages[0] != 0 || v.pages[1] != 2 {
+		t.Fatalf("视频 = %+v", v)
+	}
+	if l := gs[2]; l.pages[0] != 4 || l.labels[0] != "推荐" || l.pages[len(l.pages)-1] != ps[0].pageCount()-1 {
+		t.Fatalf("直播 = %+v", l)
+	}
+	if testApp(t).platforms[1].pageGroups() != nil {
+		t.Fatal("feeds without groups show in one row")
 	}
 }

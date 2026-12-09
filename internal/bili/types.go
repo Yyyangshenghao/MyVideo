@@ -479,6 +479,7 @@ type SpaceProfile struct {
 	Name         string
 	Avatar       string
 	Sign         string
+	Banner       string // the space's top photo
 	Level        int
 	VIPLabel     string
 	Official     string
