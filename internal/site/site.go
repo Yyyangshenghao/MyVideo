@@ -54,6 +54,9 @@ type Detail struct {
 	Live   bool
 	URL    string
 	Intro  string
+	// ChatID is the id the room's chat goes by, when it is not ID (抖音's
+	// room_id, ID being its web_rid).
+	ChatID string
 	Data   any
 }
 
@@ -94,6 +97,19 @@ type DanmakuReader interface {
 // account it is signed in to (it is a vod.Auth too).
 type DanmakuSender interface {
 	SendDanmaku(ctx context.Context, d *Detail, text string) error
+}
+
+// LiveChatReader is a platform's account (its vod.Provider) through which
+// its live rooms' chat is read, where the site cannot read it alone: 抖音's
+// goes through the signed client.
+type LiveChatReader interface {
+	LiveChatReader() DanmakuReader
+}
+
+// LiveChatSender is a platform's account (its vod.Provider) through which
+// danmaku are sent to its live rooms: B 站's, signed in to see videos.
+type LiveChatSender interface {
+	LiveChatSender() DanmakuSender
 }
 
 // FollowLister is a Site that lists the rooms its signed-in account

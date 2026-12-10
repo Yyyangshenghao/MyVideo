@@ -5,6 +5,7 @@
 //	go run ./cmd/sitecheck huya search 英雄联盟
 //	go run ./cmd/sitecheck huya room 660000  # detail, qualities, stream
 //	go run ./cmd/sitecheck huya danmaku 660000  # the room's chat for 20s
+//	SITECHECK_DOUYIN_DIR=<copy of a profile> go run ./cmd/sitecheck douyin danmaku <web_rid>
 //	go run ./cmd/sitecheck huya follow       # the signed-in app account's followed rooms
 package main
 
@@ -17,6 +18,7 @@ import (
 
 	"myvideo/internal/site"
 	"myvideo/internal/sites"
+	"myvideo/internal/vod/dyvod"
 )
 
 func main() {
@@ -119,6 +121,28 @@ func room(ctx context.Context, s site.Site, id string) error {
 
 func danmaku(ctx context.Context, s site.Site, id string) error {
 	r, ok := s.(site.DanmakuReader)
+	if !ok && s.ID() == "douyin" {
+		// 抖音直播's chat goes through the videos' signed client: a fresh
+		// profile, signed out, or a copy of one in SITECHECK_DOUYIN_DIR
+		// (its cookies.json and device.json), never the app's own.
+		dir, err := os.MkdirTemp("", "sitecheck-douyin")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if from := os.Getenv("SITECHECK_DOUYIN_DIR"); from != "" {
+			for _, f := range []string{"cookies.json", "device.json"} {
+				if b, err := os.ReadFile(filepath.Join(from, f)); err == nil {
+					_ = os.WriteFile(filepath.Join(dir, f), b, 0o600)
+				}
+			}
+		}
+		p, err := dyvod.New(dir)
+		if err != nil {
+			return err
+		}
+		r, ok = p.LiveChatReader(), true
+	}
 	if !ok {
 		return fmt.Errorf("%s has no danmaku", s.ID())
 	}

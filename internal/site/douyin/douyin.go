@@ -331,6 +331,7 @@ func (s *Site) Detail(ctx context.Context, roomID string) (*site.Detail, error) 
 		Live:   live,
 		URL:    "https://live.douyin.com/" + roomID,
 		Intro:  room.Owner.Signature,
+		ChatID: room.IDStr,
 	}
 	if live {
 		d.Cover = room.Cover.first()

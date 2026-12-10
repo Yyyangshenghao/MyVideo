@@ -83,11 +83,41 @@ func (d *liveDanmaku) view(c *ui.Context) {
 	})
 }
 
+// chatReader is what reads the room's chat: the site, or the platform's
+// account where the site cannot alone (抖音); nil for none.
+func (pw *playerWindow) chatReader() site.DanmakuReader {
+	if r, ok := pw.site.(site.DanmakuReader); ok {
+		return r
+	}
+	if st := pw.app.vodFor(pw.site.ID()); st != nil {
+		if r, ok := st.p.(site.LiveChatReader); ok {
+			return r.LiveChatReader()
+		}
+	}
+	return nil
+}
+
+// chatSender is what sends danmaku to the room, and the account it sends
+// as: the site's own (虎牙), or the platform's videos' (B 站); nil for none.
+func (pw *playerWindow) chatSender() (site.DanmakuSender, vod.Auth) {
+	if s, ok := pw.site.(site.DanmakuSender); ok {
+		if auth, ok := pw.site.(vod.Auth); ok {
+			return s, auth
+		}
+	}
+	if st := pw.app.vodFor(pw.site.ID()); st != nil && st.auth != nil {
+		if s, ok := st.p.(site.LiveChatSender); ok {
+			return s.LiveChatSender(), st.auth
+		}
+	}
+	return nil, nil
+}
+
 // startChat reads the room's chat into pw.chat until the window closes,
 // connecting again when it drops. It runs once, for a site that has a chat.
 func (pw *playerWindow) startChat(d *site.Detail) {
-	r, ok := pw.site.(site.DanmakuReader)
-	if !ok || pw.chatCancel != nil {
+	r := pw.chatReader()
+	if r == nil || pw.chatCancel != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -119,15 +149,14 @@ func (pw *playerWindow) startChat(d *site.Detail) {
 // danmakuInput sends a danmaku to the room, for a site that can: a field
 // signed in, else the way to sign in. It reports whether one is being typed.
 func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
-	sender, ok := pw.site.(site.DanmakuSender)
-	auth, isAuth := pw.site.(vod.Auth)
-	if !ok || !isAuth || pw.detail == nil {
+	sender, auth := pw.chatSender()
+	if sender == nil || pw.detail == nil {
 		return false
 	}
 	if _, in := auth.Account(); !in {
 		if iconButton(c.Key("dm-login"), iconLogin, "登录"+pw.site.Name()+"后发弹幕", nil).Clicked() {
 			// The login is a sheet of the browser window.
-			pw.app.startLogin(pw.site.Name(), auth, nil)
+			pw.app.loginTo(pw.app.platformFor(pw.site.ID()))
 			pw.app.win.Focus()
 		}
 		return false

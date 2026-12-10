@@ -424,7 +424,7 @@ func (pw *playerWindow) picture(c *ui.Context) {
 // way, in that order backwards, as the window narrows.
 func (pw *playerWindow) controls(c *ui.Context) {
 	b := &pw.bar
-	_, canDm := pw.site.(site.DanmakuReader)
+	canDm := pw.chatReader() != nil
 	pw.typing = false
 	barRow(c, b, func() {
 		// Always: play, the state, the volume, reload, full screen.
@@ -535,7 +535,7 @@ func (pw *playerWindow) keys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeySpace, pw.togglePlay)
 	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &pw.muted, &pw.volume, pw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyF, pw.win.ToggleFullScreen)
-	if _, ok := pw.site.(site.DanmakuReader); ok {
+	if pw.chatReader() != nil {
 		c.OnWindowShortcut(0, ui.KeyD, pw.toggleDanmaku)
 	}
 }
