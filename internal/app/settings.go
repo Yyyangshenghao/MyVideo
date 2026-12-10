@@ -62,6 +62,52 @@ func (a *App) danmakuSection(c *ui.Context) {
 		[]string{"慢", "标准", "快", "极快"}, []float64{0.7, 1, 1.4, 1.8})
 	a.danmakuChoice(c, "area", "显示区域", "弹幕占画面的高度，越小越不挡画面", &d.Area, 0.75,
 		[]string{"1/4", "半屏", "3/4", "全屏"}, []float64{0.25, 0.5, 0.75, 1})
+	settingRow(c, "setting-dm-merge", "合并重复弹幕", "5 秒内内容相同的弹幕只显示一条", func() {
+		on := d.Merge
+		if ui.Switch(c.Key("setting-dm-merge-switch"), &on).Label("合并重复弹幕").Changed() {
+			d.Merge = on
+			a.savePrefs()
+		}
+	})
+	a.blockWords(c)
+}
+
+// blockWords is 屏蔽词 in 设置 › 弹幕: a field adding a word, and the
+// words, each with its × to take it away.
+func (a *App) blockWords(c *ui.Context) {
+	t := c.Theme()
+	d := &a.danmaku
+	settingRow(c, "setting-dm-block", "屏蔽词", "含这些词的弹幕不显示，直播里也按发送者名字屏蔽；/正则/ 也可以", func() {
+		in := ui.TextInput(c.Key("setting-dm-block-input"), &a.blockDraft).Placeholder("输入后回车添加").Width(180).
+			Radius(pillRadius).PaddingX(12)
+		if in.Submitted() {
+			if d.addBlock(a.blockDraft) {
+				a.savePrefs()
+			}
+			a.blockDraft = ""
+		}
+	})
+	if len(d.Block) == 0 {
+		return
+	}
+	ui.Row(c.Key("setting-dm-block-list")).Wrap().Gap(6).Padding(0, 8, 8).Children(func() {
+		for _, w := range d.Block {
+			b := ui.ButtonBase(c.Key("block:"+w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).Label("移除屏蔽词 " + w).Tooltip("移除").Transition(hoverFade)
+			bg := t.SurfacePressed
+			if b.Hovered() {
+				bg = t.SurfaceHover
+			}
+			b.Background(bg).Children(func() {
+				ui.Text(c, w).FontSize(12).SingleLine()
+				ui.Icon(c, iconClose).Size(12, 12).TextColor(t.TextMuted)
+			})
+			if b.Clicked() {
+				d.removeBlock(w)
+				a.savePrefs()
+			}
+		}
+	})
 }
 
 // playbackSection is 播放 in 设置: whether a click opens a player window

@@ -23,6 +23,7 @@ type liveDanmaku struct {
 	style    *danmakuPrefs // the App's, read each frame so 设置 shows at once
 	flying   []flyingDanmaku
 	laneFree [liveDanmakuLanes]time.Time // when each lane last took a comment
+	said     map[string]time.Time         // when each text was last flown, for 合并重复弹幕
 }
 
 type flyingDanmaku struct {
@@ -35,8 +36,21 @@ func newLiveDanmaku(style *danmakuPrefs) *liveDanmaku {
 	return &liveDanmaku{on: !style.Hide, style: style}
 }
 
-// add flies dm from now, in the lane that has been quiet longest.
+// add flies dm from now, in the lane that has been quiet longest; a
+// blocked one, or with 合并重复弹幕 one said just now, is left out.
 func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
+	if d.style.blocked(dm.Text, dm.User) {
+		return
+	}
+	if d.style.Merge {
+		if at, ok := d.said[dm.Text]; ok && now.Sub(at) <= dmMergeWithin {
+			return
+		}
+		if d.said == nil || len(d.said) > 2000 {
+			d.said = map[string]time.Time{}
+		}
+		d.said[dm.Text] = now
+	}
 	lane := 0
 	for i, t := range d.laneFree {
 		if t.Before(d.laneFree[lane]) {

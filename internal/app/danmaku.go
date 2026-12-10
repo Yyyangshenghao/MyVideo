@@ -21,11 +21,13 @@ const (
 // danmakuPrefs is 设置's 弹幕, shared by every platform's live and video
 // windows; the zero value is the default look.
 type danmakuPrefs struct {
-	Hide    bool    `json:"hide,omitempty"`    // new windows open with danmaku off
-	Opacity float64 `json:"opacity,omitempty"` // 0 is 0.9
-	Scale   float64 `json:"scale,omitempty"`   // font size against danmakuSize; 0 is 1
-	Speed   float64 `json:"speed,omitempty"`   // against danmakuScroll; 0 is 1
-	Area    float64 `json:"area,omitempty"`    // share of the picture scrolling ones use; 0 is 0.75
+	Hide    bool     `json:"hide,omitempty"`    // new windows open with danmaku off
+	Opacity float64  `json:"opacity,omitempty"` // 0 is 0.9
+	Scale   float64  `json:"scale,omitempty"`   // font size against danmakuSize; 0 is 1
+	Speed   float64  `json:"speed,omitempty"`   // against danmakuScroll; 0 is 1
+	Area    float64  `json:"area,omitempty"`    // share of the picture scrolling ones use; 0 is 0.75
+	Block   []string `json:"block,omitempty"`   // words whose danmaku are not shown (dmfilter.go)
+	Merge   bool     `json:"merge,omitempty"`   // the same words within dmMergeWithin shown once
 }
 
 func orDefault(v, def float64) float64 {
@@ -54,6 +56,7 @@ type danmakuLayer struct {
 	p       vod.Provider
 	partID  string
 	segs    map[int][]vod.Danmaku // by segment index, sorted by time
+	dups    map[int][]bool        // each of segs that repeats one before it (repeats)
 	loading map[int]bool
 	update  func(func()) // runs on the window's main thread
 	on      bool
@@ -61,7 +64,7 @@ type danmakuLayer struct {
 }
 
 func newDanmakuLayer(p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
-	return &danmakuLayer{p: p, partID: partID, segs: map[int][]vod.Danmaku{}, loading: map[int]bool{}, update: update, on: true, style: style}
+	return &danmakuLayer{p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, update: update, on: true, style: style}
 }
 
 // want reads segment i if it is not read or reading.
@@ -77,8 +80,10 @@ func (d *danmakuLayer) want(i int) {
 	go func() {
 		ds, _ := p.DanmakuSegment(context.Background(), part, i)
 		sort.Slice(ds, func(a, b int) bool { return ds[a].At < ds[b].At })
+		dups := repeats(ds)
 		d.update(func() {
 			d.segs[i] = ds // a failed segment stays empty rather than asked again each frame
+			d.dups[i] = dups
 			d.loading[i] = false
 		})
 	}()
@@ -99,13 +104,16 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool) {
 	scroll, size, laneH := st.scroll(), st.size(), st.lane()
 	var due []vod.Danmaku
 	for _, j := range []int{i - 1, i} {
-		seg := d.segs[j]
+		seg, dups := d.segs[j], d.dups[j]
 		// Sorted by time: skip those long gone rather than walk them each frame.
 		from := sort.Search(len(seg), func(k int) bool { return pos-seg[k].At < max(scroll, danmakuStill) })
-		for _, dm := range seg[from:] {
+		for k, dm := range seg[from:] {
 			age := pos - dm.At
 			if age < 0 {
 				break
+			}
+			if st.Merge && from+k < len(dups) && dups[from+k] || st.blocked(dm.Text, "") {
+				continue
 			}
 			life := scroll
 			if dm.Mode == 4 || dm.Mode == 5 {

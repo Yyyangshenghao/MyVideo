@@ -57,6 +57,7 @@ type App struct {
 	inPlace         managed            // what opens now takes the place of this window (autoplay)
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
+	blockDraft      string             // the block word being typed in 设置 › 弹幕
 	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)
 	lastPlayer      managed            // the player window last in front
 	openSeq         int                // player windows opened, for their order
