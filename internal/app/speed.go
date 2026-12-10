@@ -113,6 +113,7 @@ func (vw *videoWindow) setSpeed(s float64, noted bool) {
 	l := vw.speedList(false)
 	from := nearest(l, vw.speed)
 	vw.speed = s
+	vw.app.rememberSpeed(s)
 	if noted && len(l) > 0 {
 		vw.hud.poke(time.Now())
 		vw.wheel.turn(false, from, nearest(l, s))

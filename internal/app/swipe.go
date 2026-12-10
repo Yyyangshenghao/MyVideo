@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -459,7 +458,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	if vw == nil {
 		q := &swipeQueue{list: l}
 		vw = &videoWindow{app: a, st: st, key: st.p.ID() + "/swipe-page", video: l.videos[0], win: a.win, embed: sw,
-			volume: 1, speed: 1, boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
+			volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
 		vw.load(0, 0, -1)
 		a.readAhead(q)
@@ -502,7 +501,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 			if l.more() || l.err != nil {
 				ui.Column(c.Key("sp-tail")).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {
 					if l.err != nil {
-						ui.Text(c, l.err.Error()).TextColor(colOnMediaMuted).MaxLines(2)
+						ui.Text(c, humanErr(l.err)).TextColor(colOnMediaMuted).MaxLines(2)
 						a.retryButton(c, st, "swipe-more", l.err, func() { l.err = nil }, "加载失败，重试")
 						return
 					}
@@ -605,10 +604,7 @@ func (a *App) swipeEmpty(c *ui.Context, st *vodState, l *videoList) {
 	ui.Column(c.Key("swipe-empty-" + st.p.ID())).Grow(1).Center().Gap(10).Background(colSidebar).Children(func() {
 		switch {
 		case l.err != nil:
-			msg := l.err.Error()
-			if errors.Is(l.err, vod.ErrLoginRequired) {
-				msg = "需要登录"
-			}
+			msg := humanErr(l.err)
 			emptyNote(c, msg).MaxLines(3)
 			a.retryButton(c, st, "swipe-empty", l.err, func() {
 				if l.next != "" {

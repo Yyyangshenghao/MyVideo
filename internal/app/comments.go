@@ -85,7 +85,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		vw.loadComments()
 		commentSkeleton(c)
 	case cl.err != nil && len(cl.items) == 0:
-		emptyState(c, "c-err", iconEmptyError, cl.err.Error(), func() { vw.commentRetry(c, cl) })
+		emptyState(c, "c-err", iconEmptyError, humanErr(cl.err), func() { vw.commentRetry(c, cl) })
 	case len(cl.items) == 0:
 		emptyState(c, "c-empty", iconEmptyComment, "还没有评论")
 	default:
@@ -310,7 +310,7 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 		case open && th.loading:
 			ui.Spinner(c).Size(14, 14)
 		case open && th.err != nil:
-			ui.Text(c, th.err.Error()).FontSize(cmSmall).TextColor(colFaint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, humanErr(th.err)).FontSize(cmSmall).TextColor(colFaint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if k, ok := verifyKey(vw.st, th.err); ok {
 				if threadLink(c, "verify", "", iconShield, "去验证").Clicked() {
 					vw.app.openVerify(vw.st, k, func(err error) {

@@ -329,8 +329,11 @@ func title(desc string) string {
 }
 
 func likes(n int) string {
-	if n >= 10000 {
-		return fmt.Sprintf("%.1f万赞", float64(n)/10000)
+	switch {
+	case n >= 1e8-5e3:
+		return strings.TrimSuffix(strconv.FormatFloat(float64(n)/1e8, 'f', 1, 64), ".0") + "亿赞"
+	case n >= 10000:
+		return strings.TrimSuffix(strconv.FormatFloat(float64(n)/1e4, 'f', 1, 64), ".0") + "万赞"
 	}
 	return strconv.Itoa(n) + "赞"
 }

@@ -100,7 +100,7 @@ func (a *App) openVideo(st *vodState, l *videoList, v vod.Video) {
 
 func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipeQueue) *videoWindow {
 	old := a.windowToReplace()
-	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: 1, speed: 1, boostSpeed: boostDefault, sidebar: true, status: "正在读取视频…", swipe: swipe}
+	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, sidebar: true, status: "正在读取视频…", swipe: swipe}
 	a.videos[key] = vw
 	vw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           v.Title,
@@ -684,6 +684,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 
 // setSound plays the video muted or not, at volume.
 func (vw *videoWindow) setSound(muted bool, volume float64) {
+	vw.app.rememberSound(muted, volume)
 	if pl := vw.player; pl != nil {
 		pl.SetMuted(muted)
 		pl.SetVolume(volume)

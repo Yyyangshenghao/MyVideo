@@ -149,7 +149,7 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 		pw.win.Update(func() {
 			pw.sending = false
 			if err != nil {
-				pw.say("弹幕没发出去：" + err.Error())
+				pw.say("弹幕没发出去：" + humanErr(err))
 				return
 			}
 			pw.dmDraft = ""

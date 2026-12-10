@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -45,6 +47,18 @@ type playerWindow struct {
 
 	cancel context.CancelFunc // the load in flight
 
+	// Dropping streams: drops in a row back off (reconnectWait), and a
+	// streamer gone off air is waited for.
+	drops    int       // the stream's drops since it last played a while
+	playedAt time.Time // when the stream last started to play
+	retryGen int       // bumped by stop: a retry timer of an older gen does nothing
+	offline  bool      // the streamer is off air: the window asks every offlinePoll
+
+	// 后台直播省流 (saver.go).
+	saving        bool        // it plays at its least quality, being behind
+	chosenQuality string      // the quality it played at before it saved
+	saveTimer     *time.Timer // the save waiting saverAfter
+
 	chat       *liveDanmaku
 	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
 	dmDraft    string             // the danmaku being typed
@@ -61,7 +75,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		return
 	}
 	old := a.windowToReplace()
-	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…", chat: newLiveDanmaku(&a.danmaku)}
+	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: a.volume(), muted: a.sound.Muted, status: "正在进入直播间…", chat: newLiveDanmaku(&a.danmaku)}
 	a.players[key] = pw
 	pw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           pw.title(),
@@ -75,6 +89,9 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 	watchFrame(pw.win)
 	pw.seq = a.track(pw)
 	pw.win.OnClosed(func() {
+		if pw.saveTimer != nil {
+			pw.saveTimer.Stop()
+		}
 		a.untrack(pw)
 		pw.stop()
 		if pw.chatCancel != nil {
@@ -96,8 +113,9 @@ func (pw *playerWindow) title() string {
 	return fmt.Sprintf("%s · %s", name, pw.site.Name())
 }
 
-// stop cancels the load in flight and closes the stream.
+// stop cancels the load in flight, a retry waiting, and closes the stream.
 func (pw *playerWindow) stop() {
+	pw.retryGen++
 	if pw.cancel != nil {
 		pw.cancel()
 		pw.cancel = nil
@@ -115,8 +133,9 @@ func (pw *playerWindow) load(line int) {
 	pw.stop()
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.cancel = cancel
-	pw.err, pw.paused = nil, false
+	pw.err, pw.paused, pw.offline = nil, false, false
 	detail, qualities, quality := pw.detail, pw.qualities, pw.quality
+	pref := pw.app.liveQualityFor(pw.site.ID())
 	stream := pw.stream
 	if line < 0 {
 		stream = site.Stream{} // a new quality: ask for its lines
@@ -135,7 +154,9 @@ func (pw *playerWindow) load(line int) {
 				pw.fail(ctx, err)
 				return
 			}
-			quality = qualities[0].Name
+			if !hasQuality(qualities, quality) { // the first read, or what was chosen is gone
+				quality = pickLiveQuality(qualities, pref)
+			}
 		}
 		q := qualities[0]
 		for _, c := range qualities {
@@ -178,6 +199,7 @@ func (pw *playerWindow) load(line int) {
 				p.SetVolume(pw.volume)
 				p.Play()
 				pw.player, pw.line, pw.status = p, i, ""
+				pw.playedAt = time.Now()
 				pw.noteWatched()
 			})
 			return
@@ -201,14 +223,95 @@ func (pw *playerWindow) setStatus(s string) {
 	pw.win.Update(func() { pw.status = s })
 }
 
+// fail shows err; a streamer off air is waited for instead.
 func (pw *playerWindow) fail(ctx context.Context, err error) {
 	if ctx.Err() != nil {
 		return
 	}
 	if errors.Is(err, site.ErrOffline) {
-		err = errors.New("主播未开播")
+		pw.win.Update(func() {
+			if ctx.Err() == nil {
+				pw.offline, pw.err, pw.status, pw.drops = true, nil, "", 0
+			}
+		})
+		go pw.waitLive(ctx)
+		return
 	}
 	pw.win.Update(func() { pw.err, pw.status = err, "" })
+}
+
+// offlinePoll is how often a window whose streamer is off air asks whether
+// they are on again.
+const offlinePoll = 30 * time.Second
+
+// waitLive asks every offlinePoll whether the room is live again, and
+// plays it once it is; it ends with ctx, as when the window closes or
+// loads anew.
+func (pw *playerWindow) waitLive(ctx context.Context) {
+	t := time.NewTicker(offlinePoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		live, err := pw.site.LiveStatus(ctx, pw.room.ID)
+		if err != nil || !live {
+			continue
+		}
+		pw.win.Update(func() {
+			if ctx.Err() == nil && pw.offline {
+				pw.detail = nil // a new show: its title, its streams
+				pw.load(-1)
+			}
+		})
+		return
+	}
+}
+
+// reconnectWait is how long to wait before the drops-th try in a row: the
+// next lines at once, then longer each time, up to half a minute.
+func reconnectWait(drops int) time.Duration {
+	if drops <= 2 {
+		return 0
+	}
+	return min(time.Second<<(drops-2), 30*time.Second)
+}
+
+// dropped plays on after the stream stopped: the next line, then fresh
+// lines from the first, waiting longer the more it drops in a row; after
+// a few drops the room is read anew, which finds a streamer gone off air.
+func (pw *playerWindow) dropped() {
+	if time.Since(pw.playedAt) > time.Minute {
+		pw.drops = 0 // it played a while: this is a new drop, not the same one
+	}
+	pw.drops++
+	next := pw.line + 1
+	if next >= len(pw.stream.URLs) {
+		next = -1 // ask for fresh, newly signed lines
+	}
+	if pw.drops > 3 {
+		pw.detail, next = nil, -1
+	}
+	wait := reconnectWait(pw.drops)
+	if wait == 0 {
+		pw.load(next)
+		return
+	}
+	pw.stop()
+	pw.status = fmt.Sprintf("连接中断，%d 秒后重连（第 %d 次）…", int(wait/time.Second), pw.drops)
+	gen := pw.retryGen
+	time.AfterFunc(wait, func() {
+		if pw.win.IsDestroyed() {
+			return
+		}
+		pw.win.Update(func() {
+			if pw.retryGen == gen && pw.player == nil && !pw.paused {
+				pw.load(next)
+			}
+		})
+	})
 }
 
 func (pw *playerWindow) view(c *ui.Context) {
@@ -278,11 +381,7 @@ func (pw *playerWindow) picture(c *ui.Context) {
 		if err := p.Err(); err != nil {
 			// The line stopped: try the next one, then from the first.
 			log.Printf("%s line %d: %v", pw.key, pw.line+1, err)
-			next := pw.line + 1
-			if next >= len(pw.stream.URLs) {
-				next = -1 // ask for fresh, newly signed lines
-			}
-			pw.load(next)
+			pw.dropped()
 		}
 		return
 	}
@@ -292,10 +391,13 @@ func (pw *playerWindow) picture(c *ui.Context) {
 			if iconPill(c.Key("resume"), iconPlay, "继续播放", true).Clicked() {
 				pw.setPlaying(true)
 			}
+		case pw.offline:
+			ui.Text(c, "主播未开播").TextColor(colOnMedia).FontSize(15).FontWeight(700)
+			ui.Text(c, "开播后会自动播放").TextColor(colOnMediaMuted)
 		case pw.err != nil:
 			stageError(c, pw.err)
 			if iconPill(c.Key("retry"), iconReload, "重试", true).Clicked() {
-				pw.detail = nil
+				pw.detail, pw.drops = nil, 0
 				pw.load(-1)
 			}
 		default:
@@ -363,7 +465,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 				names[i] = q.Name
 			}
 			if o := barPick(c, "quality", "清晰度", pw.quality, names, &b.qualityOpen); o != "" && o != pw.quality {
-				pw.quality = o
+				pw.quality, pw.saving = o, false // chosen: it stays at it
 				pw.load(-1)
 			}
 		}
@@ -379,6 +481,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 
 // setSound plays the stream muted or not, at volume.
 func (pw *playerWindow) setSound(muted bool, volume float64) {
+	pw.app.rememberSound(muted, volume)
 	if pw.player != nil {
 		pw.player.SetMuted(muted)
 		pw.player.SetVolume(volume)
@@ -425,10 +528,34 @@ func (pw *playerWindow) keys(c *ui.Context) {
 	}
 }
 
-// count is a number of viewers as 1.2万.
+// count is a number of viewers as 1.2万, 3亿: one decimal at most, none
+// when it is 0.
 func count(n int64) string {
-	if n >= 10000 {
-		return fmt.Sprintf("%.1f万", float64(n)/10000)
+	switch {
+	case n >= 1e8-5e3: // what would round to 10000万
+		return oneDecimal(float64(n)/1e8) + "亿"
+	case n >= 1e4:
+		return oneDecimal(float64(n)/1e4) + "万"
 	}
-	return fmt.Sprint(n)
+	return strconv.FormatInt(n, 10)
+}
+
+func oneDecimal(f float64) string {
+	return strings.TrimSuffix(strconv.FormatFloat(f, 'f', 1, 64), ".0")
+}
+
+// networkBack plays on the players a lost network left with an error, now
+// that it is back.
+func (a *App) networkBack() {
+	for _, pw := range a.players {
+		if pw.err != nil && !pw.paused && !pw.win.IsDestroyed() {
+			pw.detail, pw.drops = nil, 0
+			pw.load(-1)
+		}
+	}
+	for _, vw := range a.videos {
+		if vw.err != nil && !vw.win.IsDestroyed() {
+			vw.load(vw.part, 0, -1)
+		}
+	}
 }

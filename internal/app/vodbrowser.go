@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -234,10 +233,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		key := fmt.Sprintf("vempty-%p", l)
 		switch {
 		case l.err != nil:
-			msg := l.err.Error()
-			if errors.Is(l.err, vod.ErrLoginRequired) {
-				msg = "需要登录"
-			}
+			msg := humanErr(l.err)
 			emptyState(c, key, iconEmptyError, msg, func() {
 				a.retryButton(c, st, "vempty", l.err, func() {
 					if l.next != "" {
@@ -270,7 +266,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 			if i >= len(l.videos) {
 				ui.Column(c).Grow(1).Center().Children(func() {
 					if l.err != nil {
-						ui.Text(c, l.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
+						ui.Text(c, humanErr(l.err)).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
 						a.retryButton(c, st, "vmore", l.err, func() { l.err = nil }, "加载失败，重试")
 						return
 					}
@@ -438,7 +434,7 @@ func authorBanner(c *ui.Context, ap *authorPage) {
 				}
 				note := pr.Sign
 				if ap.err != nil {
-					note = ap.err.Error()
+					note = humanErr(ap.err)
 				}
 				if note != "" {
 					ui.Text(c, note).FontSize(12).TextColor(colOnMediaMuted).SingleLine().Ellipsis("…")

@@ -23,7 +23,7 @@ const (
 var settingsSections = []settingsSection{
 	settingsAccounts: {name: "平台与账号", note: "关掉的平台不出现在切换菜单里，至少留一个", icon: iconSettings, view: (*App).manageSection},
 	settingsHotkeys:  {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
-	settingsPlayback: {name: "播放", note: "播放窗口怎么开，视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
+	settingsPlayback: {name: "播放", note: "播放窗口怎么开，直播和视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
 	settingsDanmaku:  {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
 }
 
@@ -82,6 +82,32 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	settingRow(c, "setting-saver", "后台直播省流", "同时开着两个以上直播间时，不在最前面的窗口 10 秒后降到最低清晰度，回到最前面时恢复", func() {
+		on := a.saver
+		if ui.Switch(c.Key("setting-saver-switch"), &on).Label("后台直播省流").Changed() {
+			a.saver = on
+			a.savePrefs()
+			a.economize()
+		}
+	})
+	for _, p := range a.platforms {
+		if p.live == nil {
+			continue
+		}
+		id := p.id
+		settingRow(c, "setting-live-quality-"+id, p.name+" 直播默认清晰度", "打开直播间时用的清晰度，没有这一档就用低一档；播放时仍可切换", func() {
+			chosen := 0
+			for i, q := range liveQualities {
+				if q == a.liveQualityFor(id) {
+					chosen = i
+				}
+			}
+			if chips(c, "setting-live-quality-chips-"+id, &chosen, -1, liveQualities...) {
+				a.liveQuality[id] = liveQualities[chosen]
+				a.savePrefs()
+			}
+		})
+	}
 	for _, p := range a.platforms {
 		if p.vod == nil {
 			continue // no videos: nothing to choose

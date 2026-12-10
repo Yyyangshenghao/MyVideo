@@ -468,7 +468,7 @@ func stageWait(c *ui.Context, cover string, body func()) {
 
 // stageError is a player's error: at most three lines, centred.
 func stageError(c *ui.Context, err error) ui.Element {
-	return ui.Text(c, err.Error()).TextColor(colOnMedia).FontSize(15).FontWeight(700).MaxLines(3).Ellipsis("…").
+	return ui.Text(c, humanErr(err)).TextColor(colOnMedia).FontSize(15).FontWeight(700).MaxLines(3).Ellipsis("…").
 		TextAlign(ui.Center).MaxWidth(420)
 }
 

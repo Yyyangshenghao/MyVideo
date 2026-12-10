@@ -2,7 +2,8 @@ package app
 
 import (
 	"encoding/json"
-	"os"
+	"log"
+	"maps"
 	"path/filepath"
 	"sort"
 	"time"
@@ -255,6 +256,9 @@ type prefs struct {
 	Solo     bool              `json:"soloAudio,omitempty"`       // 播放窗口's 声音独占
 	Multi    bool              `json:"multiWindow,omitempty"`     // a click opens a window of its own
 	Quality  map[string]string `json:"qualities,omitempty"`       // 默认清晰度 by platform; none the first of defaultQualities
+	Live     map[string]string `json:"liveQualities,omitempty"`   // 直播默认清晰度 by platform; none 最高
+	Sound    soundPrefs        `json:"sound,omitzero"`            // the volume, muted and speed the last player was left at
+	Saver    bool              `json:"backgroundSaver,omitempty"` // 后台直播省流
 	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`          // 弹幕, for every platform
 	Detailed bool              `json:"windowsDetailed,omitempty"` // 播放窗口's rows with covers
 	Hotkeys  map[string]string `json:"hotkeys,omitempty"`         // 全局快捷键, by action; "" is none
@@ -269,12 +273,12 @@ func prefsPath() string {
 	return filepath.Join(dir, "settings.json")
 }
 
+// loadPrefs reads settings.json; one that does not decode is moved aside
+// (readJSON) and the defaults are used.
 func loadPrefs(path string) prefs {
 	var pr prefs
-	if path != "" {
-		if b, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(b, &pr)
-		}
+	if readJSON(path, &pr) != nil {
+		return prefs{}
 	}
 	return pr
 }
@@ -285,10 +289,14 @@ func (a *App) applyPrefs(pr prefs) {
 	a.soloAudio, a.multiWindow, a.windowsDetailed = pr.Solo, pr.Multi, pr.Detailed
 	a.hotkeys = defaultHotkeys(pr.Hotkeys)
 	a.danmaku = pr.Danmaku
-	a.quality = map[string]string{}
-	for id, q := range pr.Quality {
-		a.quality[id] = q
+	a.quality, a.liveQuality = maps.Clone(pr.Quality), maps.Clone(pr.Live)
+	if a.quality == nil {
+		a.quality = map[string]string{}
 	}
+	if a.liveQuality == nil {
+		a.liveQuality = map[string]string{}
+	}
+	a.sound, a.saver = pr.Sound, pr.Saver
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -318,7 +326,7 @@ func (a *App) savePrefs() {
 	if path == "" {
 		return
 	}
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Danmaku: a.danmaku}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Danmaku: a.danmaku}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}
@@ -329,7 +337,9 @@ func (a *App) savePrefs() {
 		}
 	}
 	if b, err := json.MarshalIndent(pr, "", "  "); err == nil {
-		_ = os.WriteFile(path, b, 0o600)
+		if err := writeFileAtomic(path, b); err != nil {
+			log.Printf("myvideo: settings: %v", err)
+		}
 	}
 }
 

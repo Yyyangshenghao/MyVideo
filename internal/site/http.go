@@ -12,8 +12,12 @@ import (
 	"time"
 )
 
-// UserAgent is a desktop Chrome's, which every site serves its web API to.
-const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0"
+// UserAgent is a current desktop Chrome's, which every site serves its web
+// API to; every site package uses this one. Keep it near Chrome's stable
+// release (158 in December 2026): one far behind is more likely to be
+// treated as a bot. The copied clients (internal/bili, internal/dy) keep
+// their own.
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
 
 // maxBody caps what a site's answer may hold.
 const maxBody = 8 << 20

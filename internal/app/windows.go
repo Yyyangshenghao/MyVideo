@@ -62,11 +62,13 @@ func (a *App) track(m managed) int {
 		if a.soloAudio {
 			a.solo(m)
 		}
+		a.economize()
 	})
 	a.lastPlayer = m // the new window is the one in front
 	if a.soloAudio {
 		a.solo(m)
 	}
+	a.economize()
 	a.windowsChanged()
 	return a.openSeq
 }
@@ -77,6 +79,9 @@ func (a *App) untrack(m managed) {
 		a.lastPlayer = nil
 	}
 	delete(a.windowStates, m)
+	if a.win != nil && !a.win.IsDestroyed() {
+		a.win.Update(a.economize) // once m is gone from a.players: one room left plays as chosen
+	}
 	a.windowsChanged()
 }
 
@@ -453,9 +458,13 @@ func (pw *playerWindow) state() string {
 	s := "正在进入…"
 	switch {
 	case pw.err != nil:
-		s = pw.err.Error()
+		s = humanErr(pw.err)
 	case pw.paused:
 		s = "已暂停"
+	case pw.offline:
+		s = "未开播，开播后自动播放"
+	case pw.player != nil && pw.saving:
+		s = "直播中（后台省流）"
 	case pw.player != nil:
 		s = "直播中"
 	case pw.status != "":
@@ -516,7 +525,7 @@ func (vw *videoWindow) state() string {
 	s := "正在读取…"
 	switch pl := vw.player; {
 	case vw.err != nil:
-		s = vw.err.Error()
+		s = humanErr(vw.err)
 	case pl != nil && pl.Ended():
 		s = "播放结束"
 	case pl != nil && pl.Paused():

@@ -416,7 +416,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		key := fmt.Sprintf("empty-%p", l)
 		switch {
 		case l.err != nil:
-			emptyState(c, key, iconEmptyError, l.err.Error(), func() {
+			emptyState(c, key, iconEmptyError, humanErr(l.err), func() {
 				if iconPill(c.Key("retry"), iconReload, "重试", false).Clicked() {
 					l.reset()
 					a.more(l)
@@ -499,7 +499,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 	t := c.Theme()
 	if st.cats == nil {
 		if st.catsErr != nil {
-			emptyState(c, "cats-err", iconEmptyError, st.catsErr.Error(), func() {
+			emptyState(c, "cats-err", iconEmptyError, humanErr(st.catsErr), func() {
 				if iconPill(c.Key("cats-retry"), iconReload, "重试", false).Clicked() {
 					st.catsErr = nil
 				}

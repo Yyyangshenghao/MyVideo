@@ -72,7 +72,7 @@ func (vw *videoWindow) sayErr(what string, err error) {
 		vw.say("请先在主窗口登录" + vw.st.p.Name())
 		return
 	}
-	vw.say(what + "失败：" + err.Error())
+	vw.say(what + "失败：" + humanErr(err))
 }
 
 // act runs fn off the main thread and then done on it.

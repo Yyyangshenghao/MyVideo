@@ -2,7 +2,7 @@ package app
 
 import (
 	"encoding/json"
-	"os"
+	"log"
 	"path/filepath"
 	"sync"
 	"time"
@@ -48,18 +48,16 @@ type watchLog struct {
 	mu      sync.Mutex
 	path    string // "" keeps it in memory
 	list    []watchEntry
-	gen     int    // changes, for the writes to land in order
-	changed func() // after each change, on the caller's thread
-	saveMu  sync.Mutex
-	saveGen int
+	changed func()     // after each change, on the caller's thread
+	pending []byte     // the list to write, nil when written
+	writing bool       // a writer runs: it writes pending until there is none
+	wmu     sync.Mutex // held while a list is taken and written, for the writes to land in order
 }
 
 func loadWatchLog(path string) *watchLog {
 	l := &watchLog{path: path}
-	if path != "" {
-		if b, err := os.ReadFile(path); err == nil {
-			_ = json.Unmarshal(b, &l.list)
-		}
+	if readJSON(path, &l.list) != nil {
+		l.list = nil
 	}
 	return l
 }
@@ -154,31 +152,57 @@ func (l *watchLog) clear() {
 }
 
 // changedLocked writes the list out, off the caller's thread, and unlocks
-// l.mu. Writes land in the order of the changes.
+// l.mu. One writer at a time writes the latest list, so that a burst of
+// changes is written once or twice, not once each.
 func (l *watchLog) changedLocked() {
-	l.gen++
-	gen := l.gen
 	b, err := json.Marshal(l.list)
+	start := false
+	if l.path != "" && err == nil {
+		l.pending = b
+		start, l.writing = !l.writing, true
+	}
 	changed := l.changed
 	l.mu.Unlock()
 	if changed != nil {
 		changed()
 	}
-	if l.path == "" || err != nil {
-		return
+	if start {
+		go l.write()
 	}
-	go func() {
-		l.saveMu.Lock()
-		defer l.saveMu.Unlock()
-		if gen <= l.saveGen {
-			return // a later change was written already
-		}
-		l.saveGen = gen
-		tmp := l.path + ".tmp"
-		if os.WriteFile(tmp, b, 0o600) == nil {
-			_ = os.Rename(tmp, l.path)
-		}
-	}()
+}
+
+// write writes l.pending until there is none left.
+func (l *watchLog) write() {
+	for l.writePending(true) {
+	}
+}
+
+// writePending writes what is pending, reporting whether there was any;
+// the last call of the writer (last) lets another start.
+func (l *watchLog) writePending(last bool) bool {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	l.mu.Lock()
+	b := l.pending
+	l.pending = nil
+	if b == nil && last {
+		l.writing = false
+	}
+	l.mu.Unlock()
+	if b == nil {
+		return false
+	}
+	if err := writeFileAtomic(l.path, b); err != nil {
+		log.Printf("myvideo: history: %v", err)
+	}
+	return true
+}
+
+// flush writes what is pending now, as the app quits.
+func (l *watchLog) flush() {
+	if l != nil {
+		l.writePending(false)
+	}
 }
 
 func watchLogPath() string {

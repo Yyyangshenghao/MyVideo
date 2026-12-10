@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"myvideo/internal/site"
 	"myvideo/internal/vod"
 )
 
@@ -99,4 +100,79 @@ func openStreamAt(ctx context.Context, p vod.Provider, videoID, partID string, q
 		}
 	}
 	return s, nil
+}
+
+// liveQualities are the choices of 设置 › 播放 › 直播默认清晰度: the
+// platforms name a live stream's qualities their own way (蓝光10M, 原画,
+// 超清…), so the choice is of a tier, the first the finest there is.
+var liveQualities = []string{"最高", "蓝光", "超清", "流畅"}
+
+// liveQualityFor is 直播默认清晰度 of platform id.
+func (a *App) liveQualityFor(id string) string {
+	for _, q := range liveQualities {
+		if q == a.liveQuality[id] {
+			return q
+		}
+	}
+	return liveQualities[0]
+}
+
+// liveTier is how fine a live quality's name says it is, 5 for 原画 down
+// to 1 for 流畅; 0 when it does not say.
+func liveTier(name string) int {
+	switch {
+	case strings.Contains(name, "原画"):
+		return 5
+	case strings.Contains(name, "蓝光"):
+		return 4
+	case strings.Contains(name, "超清"):
+		return 3
+	case strings.Contains(name, "高清"):
+		return 2
+	case strings.Contains(name, "流畅"), strings.Contains(name, "标清"):
+		return 1
+	}
+	switch h := qualityHeight(name); {
+	case h >= 1080:
+		return 4
+	case h >= 720:
+		return 3
+	case h >= 480:
+		return 2
+	case h > 0:
+		return 1
+	}
+	return 0
+}
+
+// pickLiveQuality is the name of the quality of qs, finest first, that pref
+// asks for: 最高 the first, 流畅 the last, else the finest not above its
+// tier (the least there is when all are finer).
+func pickLiveQuality(qs []site.Quality, pref string) string {
+	if len(qs) == 0 {
+		return ""
+	}
+	switch pref {
+	case "", "最高":
+		return qs[0].Name
+	case "流畅":
+		return qs[len(qs)-1].Name
+	}
+	limit := liveTier(pref)
+	for _, q := range qs {
+		if t := liveTier(q.Name); t > 0 && t <= limit {
+			return q.Name
+		}
+	}
+	return qs[len(qs)-1].Name
+}
+
+// hasQuality reports whether qs has a quality named name.
+func hasQuality(qs []site.Quality, name string) bool {
+	for _, q := range qs {
+		if q.Name == name {
+			return true
+		}
+	}
+	return false
 }

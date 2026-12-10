@@ -40,7 +40,7 @@ func (a *App) startLogin(name string, auth vod.Auth, page *webpage.Page) {
 		// Its code shows only on a page laid out: make it now, for this
 		// frame to lay it out under the sheet; LoginQR goes on from there.
 		if err := l.page.Open(""); err != nil {
-			l.status = "登录页打不开：" + err.Error()
+			l.status = "登录页打不开：" + humanErr(err)
 			return
 		}
 		l.page.SetShown(true)
@@ -63,12 +63,12 @@ func (a *App) pollLogin(ctx context.Context, l *login) {
 			return
 		}
 		if err != nil {
-			set(func() { l.status = "二维码生成失败：" + err.Error() })
+			set(func() { l.status = "二维码生成失败：" + humanErr(err) })
 			return
 		}
 		bmp, err := qrBitmap(qr)
 		if err != nil {
-			set(func() { l.status = "二维码生成失败：" + err.Error() })
+			set(func() { l.status = "二维码生成失败：" + humanErr(err) })
 			return
 		}
 		set(func() {

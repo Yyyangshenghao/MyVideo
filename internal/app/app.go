@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -34,9 +35,10 @@ type App struct {
 	// The platforms the window switches between, at its top left.
 	platforms []*platform
 	cur       *platform
-	menuOpen  bool   // the switcher's menu
-	mineOpen  bool   // 我的: the account of the platform showing
-	prefsFile string // where prefs are kept; empty keeps none
+	menuOpen  bool        // the switcher's menu
+	mineOpen  bool        // 我的: the account of the platform showing
+	prefsFile string      // where prefs are kept; empty keeps none
+	saveTimer *time.Timer // a save savePrefsSoon waits to make
 
 	// 设置: its sections, 平台与账号 and 全局快捷键.
 	settingsOpen bool
@@ -49,6 +51,9 @@ type App struct {
 	soloAudio       bool               // only the window in front is heard
 	multiWindow     bool               // a click opens a window of its own, not in place of the last
 	quality         map[string]string  // 默认清晰度 by platform id: one of defaultQualities
+	liveQuality     map[string]string  // 直播默认清晰度 by platform id: one of liveQualities
+	saver           bool               // live rooms behind the one in front play at their least quality
+	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)
 	lastPlayer      managed            // the player window last in front
@@ -122,6 +127,7 @@ func Run() error {
 		log.Println("myvideo: already running")
 		return nil
 	}
+	startLog(logDir()) // after the lock: a second instance would rotate the first's log
 	mygo.App.OnSecondInstance(func([]string, string) { mygo.App.Focus() })
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
 	for _, s := range a.sites2 {
@@ -186,6 +192,15 @@ func Run() error {
 			}
 		}
 		a.startFollowWatch()
+		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
+			if s.Online {
+				a.win.Update(a.networkBack)
+			}
+		})
+		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			a.flushPrefs()
+			a.watchLog.flush()
+		})
 	})
 	return mygo.App.Run()
 }

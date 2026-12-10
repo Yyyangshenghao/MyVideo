@@ -62,7 +62,7 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 		}
 		switch {
 		case l.err != nil:
-			ui.Text(c, l.err.Error()).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
+			ui.Text(c, humanErr(l.err)).FontSize(12).TextColor(t.TextMuted).MaxLines(3)
 			vw.app.retryButton(c, vw.st, "author-side", l.err, func() {
 				vw.win.Update(func() { l.err = nil }) // redraw this window, not only the browser
 			}, "重试")
@@ -109,7 +109,7 @@ func authorSideHead(c *ui.Context, ap *authorPage) {
 	})
 	note := pr.Sign
 	if ap.err != nil {
-		note = ap.err.Error()
+		note = humanErr(ap.err)
 	}
 	if note != "" {
 		ui.Text(c, note).FontSize(12).LineHeight(1.5).TextColor(t.TextMuted).MaxLines(3).Ellipsis("…").Selectable()
