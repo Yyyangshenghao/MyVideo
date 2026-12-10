@@ -66,6 +66,9 @@ type videoWindow struct {
 	wheel      speedWheel
 	bar        barState
 	surface    nativeSurface // where its picture's layer shows, in a window of its own
+
+	nextAt       time.Time // when the next video plays, the video having ended (autoplay.go)
+	nextCanceled bool      // 取消连播 was clicked: it stays ended
 }
 
 type commentList struct {
@@ -306,6 +309,7 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 		pl.Play()
 	}
 	vw.player, vw.cand, vw.status = pl, cand, ""
+	vw.nextAt, vw.nextCanceled = time.Time{}, false
 	vw.reported = time.Now()
 }
 
@@ -547,13 +551,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		if vw.swipe != nil && vw.step(1) {
 			return
 		}
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(14).Background(colScrim).Children(func() {
-			ui.Text(c, "播放结束").FontSize(17).FontWeight(700).TextColor(colOnMedia)
-			if iconPill(c.Key("replay"), iconReload, "重新播放", true).Clicked() {
-				pl.Seek(0)
-				pl.Play()
-			}
-		})
+		vw.endedView(c, pl)
 		return
 	}
 	if vw.danmaku != nil {
@@ -1108,17 +1106,7 @@ func (vw *videoWindow) loadComments() {
 
 func (vw *videoWindow) relatedView(c *ui.Context) {
 	t := c.Theme()
-	if !vw.relLoaded {
-		vw.relLoaded = true
-		p, id := vw.st.p, vw.video.ID
-		go func() {
-			vs, err := p.Related(context.Background(), id)
-			if err != nil {
-				log.Printf("%s related: %v", id, err)
-			}
-			vw.win.Update(func() { vw.related = vs })
-		}()
-	}
+	vw.loadRelated()
 	ui.Scroll(c.Key("related")).Grow(1).Padding(8).Gap(4).Children(func() {
 		if vw.related == nil {
 			ui.Spinner(c)

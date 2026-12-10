@@ -53,6 +53,8 @@ type App struct {
 	quality         map[string]string  // 默认清晰度 by platform id: one of defaultQualities
 	liveQuality     map[string]string  // 直播默认清晰度 by platform id: one of liveQualities
 	saver           bool               // live rooms behind the one in front play at their least quality
+	autoplay        string             // 播完后: one of autoplayChoices
+	inPlace         managed            // what opens now takes the place of this window (autoplay)
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)

@@ -82,6 +82,18 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	settingRow(c, "setting-autoplay", "视频播完后", "最后一P播完时：连播合集的下一个；或没有合集时再播相关推荐的第一个。5 秒倒计时内可取消", func() {
+		chosen := 0
+		for i, m := range autoplayChoices {
+			if m == a.autoplayMode() {
+				chosen = i
+			}
+		}
+		if chips(c, "setting-autoplay-chips", &chosen, -1, autoplayChoices...) {
+			a.autoplay = autoplayChoices[chosen]
+			a.savePrefs()
+		}
+	})
 	settingRow(c, "setting-saver", "后台直播省流", "同时开着两个以上直播间时，不在最前面的窗口 10 秒后降到最低清晰度，回到最前面时恢复", func() {
 		on := a.saver
 		if ui.Switch(c.Key("setting-saver-switch"), &on).Label("后台直播省流").Changed() {

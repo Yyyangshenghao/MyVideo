@@ -12,6 +12,9 @@ import (
 // of: the one last in front, unless a click opens windows of their own
 // (multiWindow) or this one does (forceNew); nil for none.
 func (a *App) windowToReplace() managed {
+	if m := a.inPlace; m != nil && !m.window().IsDestroyed() {
+		return m
+	}
 	if a.multiWindow || a.forceNew {
 		return nil
 	}
