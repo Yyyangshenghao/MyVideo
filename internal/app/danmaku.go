@@ -18,6 +18,36 @@ const (
 	danmakuLane   = 30
 )
 
+// danmakuPrefs is 设置's 弹幕, shared by every platform's live and video
+// windows; the zero value is the default look.
+type danmakuPrefs struct {
+	Hide    bool    `json:"hide,omitempty"`    // new windows open with danmaku off
+	Opacity float64 `json:"opacity,omitempty"` // 0 is 0.9
+	Scale   float64 `json:"scale,omitempty"`   // font size against danmakuSize; 0 is 1
+	Speed   float64 `json:"speed,omitempty"`   // against danmakuScroll; 0 is 1
+	Area    float64 `json:"area,omitempty"`    // share of the picture scrolling ones use; 0 is 0.75
+}
+
+func orDefault(v, def float64) float64 {
+	if v <= 0 {
+		return def
+	}
+	return v
+}
+
+func (s *danmakuPrefs) opacity() float32 { return float32(orDefault(s.Opacity, 0.9)) }
+func (s *danmakuPrefs) size() float32    { return danmakuSize * float32(orDefault(s.Scale, 1)) }
+func (s *danmakuPrefs) lane() float32    { return danmakuLane * float32(orDefault(s.Scale, 1)) }
+func (s *danmakuPrefs) area() float32    { return float32(orDefault(s.Area, 0.75)) }
+
+// scroll is how long a scrolling comment takes to cross the picture.
+func (s *danmakuPrefs) scroll() time.Duration {
+	return time.Duration(float64(danmakuScroll) / orDefault(s.Speed, 1))
+}
+
+// lanes is how many lanes of lane height fit in area of h.
+func (s *danmakuPrefs) lanes(h float32) int { return max(1, int(h*s.area()/s.lane())) }
+
 // danmakuLayer flies a part's danmaku over the picture, reading its
 // segments as playback reaches them.
 type danmakuLayer struct {
@@ -27,11 +57,11 @@ type danmakuLayer struct {
 	loading map[int]bool
 	update  func(func()) // runs on the window's main thread
 	on      bool
-	opacity float64
+	style   *danmakuPrefs // the App's, read each frame so 设置 shows at once
 }
 
-func newDanmakuLayer(p vod.Provider, partID string, update func(func())) *danmakuLayer {
-	return &danmakuLayer{p: p, partID: partID, segs: map[int][]vod.Danmaku{}, loading: map[int]bool{}, update: update, on: true, opacity: 0.9}
+func newDanmakuLayer(p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
+	return &danmakuLayer{p: p, partID: partID, segs: map[int][]vod.Danmaku{}, loading: map[int]bool{}, update: update, on: true, style: style}
 }
 
 // want reads segment i if it is not read or reading.
@@ -65,14 +95,19 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool) {
 	if pos%seg > seg-30*time.Second {
 		d.want(i + 1)
 	}
+	st := d.style
+	scroll, size, laneH := st.scroll(), st.size(), st.lane()
 	var due []vod.Danmaku
 	for _, j := range []int{i - 1, i} {
-		for _, dm := range d.segs[j] {
+		seg := d.segs[j]
+		// Sorted by time: skip those long gone rather than walk them each frame.
+		from := sort.Search(len(seg), func(k int) bool { return pos-seg[k].At < max(scroll, danmakuStill) })
+		for _, dm := range seg[from:] {
 			age := pos - dm.At
 			if age < 0 {
 				break
 			}
-			life := danmakuScroll
+			life := scroll
 			if dm.Mode == 4 || dm.Mode == 5 {
 				life = danmakuStill
 			}
@@ -84,30 +119,30 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool) {
 	if playing {
 		c.AnimationFrame()
 	}
-	alpha := float32(d.opacity)
+	alpha := st.opacity()
 	ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-		lanes := max(1, int(r.H*0.75/danmakuLane))
+		lanes := st.lanes(r.H)
 		var top, bottom int
 		for _, dm := range due {
 			col := ui.RGBA(uint8(dm.Color>>16), uint8(dm.Color>>8), uint8(dm.Color), alpha)
 			shadow := ui.RGBA(0, 0, 0, alpha/2)
-			w := textWidth(dm.Text, danmakuSize)
+			w := textWidth(dm.Text, size)
 			var x, y float32
 			switch dm.Mode {
 			case 5: // top
-				x, y = r.X+(r.W-w)/2, r.Y+4+float32(top%lanes)*danmakuLane
+				x, y = r.X+(r.W-w)/2, r.Y+4+float32(top%lanes)*laneH
 				top++
 			case 4: // bottom
-				x, y = r.X+(r.W-w)/2, r.Y+r.H-danmakuLane-4-float32(bottom%lanes)*danmakuLane
+				x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(bottom%lanes)*laneH
 				bottom++
 			default:
-				f := float32(pos-dm.At) / float32(danmakuScroll)
+				f := float32(pos-dm.At) / float32(scroll)
 				x = r.X + r.W - f*(r.W+w)
 				// A lane from the comment itself, so that it keeps it frame to frame.
-				y = r.Y + 4 + float32(lane(dm, lanes))*danmakuLane
+				y = r.Y + 4 + float32(lane(dm, lanes))*laneH
 			}
-			p.Text(x+1, y+1, dm.Text, danmakuSize, shadow)
-			p.Text(x, y, dm.Text, danmakuSize, col)
+			p.Text(x+1, y+1, dm.Text, size, shadow)
+			p.Text(x, y, dm.Text, size, col)
 		}
 	})
 }

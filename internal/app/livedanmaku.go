@@ -20,7 +20,7 @@ const (
 // liveDanmaku flies a room's chat over the picture as it comes in.
 type liveDanmaku struct {
 	on       bool
-	opacity  float64
+	style    *danmakuPrefs // the App's, read each frame so 设置 shows at once
 	flying   []flyingDanmaku
 	laneFree [liveDanmakuLanes]time.Time // when each lane last took a comment
 }
@@ -31,7 +31,9 @@ type flyingDanmaku struct {
 	lane int
 }
 
-func newLiveDanmaku() *liveDanmaku { return &liveDanmaku{on: true, opacity: 0.9} }
+func newLiveDanmaku(style *danmakuPrefs) *liveDanmaku {
+	return &liveDanmaku{on: !style.Hide, style: style}
+}
 
 // add flies dm from now, in the lane that has been quiet longest.
 func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
@@ -40,7 +42,7 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 		if t.Before(d.laneFree[lane]) {
 			lane = i
 		}
-		if now.Sub(t) > danmakuScroll/6 { // its last comment is well clear of the edge
+		if now.Sub(t) > d.style.scroll()/6 { // its last comment is well clear of the edge
 			lane = i
 			break
 		}
@@ -55,8 +57,10 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 // view draws the comments in flight over the whole of its parent.
 func (d *liveDanmaku) view(c *ui.Context) {
 	now := time.Now()
+	st := d.style
+	scroll, size, laneH := st.scroll(), st.size(), st.lane()
 	i := 0
-	for i < len(d.flying) && now.Sub(d.flying[i].at) >= danmakuScroll {
+	for i < len(d.flying) && now.Sub(d.flying[i].at) >= scroll {
 		i++
 	}
 	d.flying = d.flying[i:]
@@ -64,17 +68,17 @@ func (d *liveDanmaku) view(c *ui.Context) {
 		return
 	}
 	c.AnimationFrame()
-	alpha := float32(d.opacity)
+	alpha := st.opacity()
 	flying := d.flying
 	ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
-		lanes := max(1, int(r.H*0.75/danmakuLane))
+		lanes := st.lanes(r.H)
 		for _, dm := range flying {
-			w := textWidth(dm.Text, danmakuSize)
-			f := float32(now.Sub(dm.at)) / float32(danmakuScroll)
+			w := textWidth(dm.Text, size)
+			f := float32(now.Sub(dm.at)) / float32(scroll)
 			x := r.X + r.W - f*(r.W+w)
-			y := r.Y + 4 + float32(dm.lane%lanes)*danmakuLane
-			p.Text(x+1, y+1, dm.Text, danmakuSize, ui.RGBA(0, 0, 0, alpha/2))
-			p.Text(x, y, dm.Text, danmakuSize, ui.RGBA(uint8(dm.Color>>16), uint8(dm.Color>>8), uint8(dm.Color), alpha))
+			y := r.Y + 4 + float32(dm.lane%lanes)*laneH
+			p.Text(x+1, y+1, dm.Text, size, ui.RGBA(0, 0, 0, alpha/2))
+			p.Text(x, y, dm.Text, size, ui.RGBA(uint8(dm.Color>>16), uint8(dm.Color>>8), uint8(dm.Color), alpha))
 		}
 	})
 }

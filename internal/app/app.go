@@ -48,6 +48,8 @@ type App struct {
 	windowsOpen     bool
 	soloAudio       bool               // only the window in front is heard
 	multiWindow     bool               // a click opens a window of its own, not in place of the last
+	quality         map[string]string  // 默认清晰度 by platform id: one of defaultQualities
+	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)
 	lastPlayer      managed            // the player window last in front
 	openSeq         int                // player windows opened, for their order

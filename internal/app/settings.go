@@ -1,6 +1,10 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // settingsSection is a part of 设置, chosen at its left.
 type settingsSection struct {
@@ -13,12 +17,51 @@ const (
 	settingsAccounts = iota // 平台与账号
 	settingsHotkeys         // 全局快捷键
 	settingsPlayback        // 播放
+	settingsDanmaku         // 弹幕
 )
 
 var settingsSections = []settingsSection{
 	settingsAccounts: {name: "平台与账号", note: "关掉的平台不出现在切换菜单里，至少留一个", icon: iconSettings, view: (*App).manageSection},
 	settingsHotkeys:  {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
-	settingsPlayback: {name: "播放", note: "播放窗口怎么开", icon: iconWindows, view: (*App).playbackSection},
+	settingsPlayback: {name: "播放", note: "播放窗口怎么开，视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
+	settingsDanmaku:  {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
+}
+
+// danmakuChoice is a row of 弹幕 in 设置: chips over labels for values,
+// def the one a zero *v stands for.
+func (a *App) danmakuChoice(c *ui.Context, key, name, note string, v *float64, def float64, labels []string, values []float64) {
+	settingRow(c, "setting-dm-"+key, name, note, func() {
+		chosen, cur := 0, orDefault(*v, def)
+		for i, x := range values {
+			if math.Abs(x-cur) < math.Abs(values[chosen]-cur) {
+				chosen = i
+			}
+		}
+		if chips(c, "setting-dm-chips-"+key, &chosen, -1, labels...) {
+			*v = values[chosen]
+			a.savePrefs()
+		}
+	})
+}
+
+// danmakuSection is 弹幕 in 设置: how danmaku looks in every window.
+func (a *App) danmakuSection(c *ui.Context) {
+	d := &a.danmaku
+	settingRow(c, "setting-dm-show", "默认显示弹幕", "新开的播放窗口是否显示弹幕，播放时仍可按 D 切换", func() {
+		on := !d.Hide
+		if ui.Switch(c.Key("setting-dm-show-switch"), &on).Label("默认显示弹幕").Changed() {
+			d.Hide = !on
+			a.savePrefs()
+		}
+	})
+	a.danmakuChoice(c, "opacity", "不透明度", "弹幕文字的浓淡", &d.Opacity, 0.9,
+		[]string{"30%", "50%", "70%", "90%", "100%"}, []float64{0.3, 0.5, 0.7, 0.9, 1})
+	a.danmakuChoice(c, "scale", "字号", "弹幕文字的大小", &d.Scale, 1,
+		[]string{"小", "标准", "大", "特大"}, []float64{0.8, 1, 1.25, 1.5})
+	a.danmakuChoice(c, "speed", "滚动速度", "滚动弹幕横穿画面的快慢", &d.Speed, 1,
+		[]string{"慢", "标准", "快", "极快"}, []float64{0.7, 1, 1.4, 1.8})
+	a.danmakuChoice(c, "area", "显示区域", "弹幕占画面的高度，越小越不挡画面", &d.Area, 0.75,
+		[]string{"1/4", "半屏", "3/4", "全屏"}, []float64{0.25, 0.5, 0.75, 1})
 }
 
 // playbackSection is 播放 in 设置: whether a click opens a player window
@@ -39,6 +82,27 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	for _, p := range a.platforms {
+		if p.vod == nil {
+			continue // no videos: nothing to choose
+		}
+		id := p.id
+		settingRow(c, "setting-quality-"+id, p.name+" 默认清晰度", "打开视频时用的清晰度，没有这一档就用低一档；智能交给平台选", func() {
+			chosen := 0
+			for i, q := range defaultQualities {
+				if q == a.qualityFor(id) {
+					chosen = i
+				}
+			}
+			if chips(c, "setting-quality-chips-"+id, &chosen, -1, defaultQualities...) {
+				if a.quality == nil {
+					a.quality = map[string]string{}
+				}
+				a.quality[id] = defaultQualities[chosen]
+				a.savePrefs()
+			}
+		})
+	}
 }
 
 // settingRow is a row of 设置: name and note at the left, its control at

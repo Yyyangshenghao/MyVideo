@@ -491,11 +491,23 @@ func (p *Provider) Logout(ctx context.Context) error { return p.c.Logout(ctx) }
 
 // --- conversions ---
 
+// keepIDs and keepSeasons bound what remember and seasonDetail hold over a
+// long session.
+const (
+	keepIDs     = 5000
+	keepSeasons = 64
+)
+
 func (p *Provider) remember(v bili.Video) {
 	if v.BVID == "" || v.AID <= 0 {
 		return
 	}
 	p.mu.Lock()
+	if len(p.aids) >= keepIDs {
+		// A miss reads the video's detail again, which remembers both anew.
+		clear(p.aids)
+		clear(p.mids)
+	}
 	p.aids[v.BVID] = v.AID
 	if v.Owner.MID > 0 {
 		p.mids[v.BVID] = v.Owner.MID

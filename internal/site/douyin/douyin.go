@@ -26,11 +26,15 @@ const (
 
 // Site is 抖音直播 as a signed-out visitor.
 type Site struct {
-	signer *sign.Signer
-	mu     sync.Mutex
-	cookie string
-	at     time.Time
+	signer  *sign.Signer
+	mu      sync.Mutex
+	cookie  string
+	at      time.Time
+	failAt  time.Time  // when the visit last gave no cookie: not tried again within visitorRetry
+	visitMu sync.Mutex // one visit at a time: the others wait for its cookie
 }
+
+const visitorRetry = 30 * time.Second
 
 func New() *Site { return &Site{signer: sign.New(userAgent)} }
 
@@ -45,10 +49,23 @@ func (s *Site) visitor(ctx context.Context) string {
 	if c != "" && time.Since(at) < 12*time.Hour {
 		return c
 	}
-	_, resp, err := site.Get(ctx, "https://live.douyin.com/", nil, map[string]string{"User-Agent": userAgent})
-	if resp == nil {
-		_ = err
+	s.visitMu.Lock()
+	defer s.visitMu.Unlock()
+	s.mu.Lock()
+	c, at, failAt := s.cookie, s.at, s.failAt
+	s.mu.Unlock()
+	if c != "" && time.Since(at) < 12*time.Hour || time.Since(failAt) < visitorRetry {
+		return c // read while this one waited, or failed just now
+	}
+	fail := func() string {
+		s.mu.Lock()
+		s.failAt = time.Now()
+		s.mu.Unlock()
 		return c
+	}
+	_, resp, _ := site.Get(ctx, "https://live.douyin.com/", nil, map[string]string{"User-Agent": userAgent})
+	if resp == nil {
+		return fail()
 	}
 	var parts []string
 	for _, ck := range resp.Cookies() {
@@ -58,7 +75,7 @@ func (s *Site) visitor(ctx context.Context) string {
 		}
 	}
 	if len(parts) == 0 {
-		return c
+		return fail()
 	}
 	c = strings.Join(parts, "; ")
 	s.mu.Lock()

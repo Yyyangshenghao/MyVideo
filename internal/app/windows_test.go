@@ -39,3 +39,22 @@ func TestPlayOnClick(t *testing.T) {
 		t.Error("forceNew left on")
 	}
 }
+
+// A page that grows, as the swipe page goes full screen, keeps the video
+// playing in view rather than resting on the one before.
+func TestSwipeResizeKeepsPage(t *testing.T) {
+	sw := &swipePane{}
+	sw.resize(600, 0)
+	sw.scroll.Y, sw.lastY = 3*600, 3*600
+	sw.resize(900, 3)
+	if sw.scroll.Y != 3*900 || sw.lastY != 3*900 || sw.h != 900 {
+		t.Fatalf("Y %v lastY %v h %v, want 2700 2700 900", sw.scroll.Y, sw.lastY, sw.h)
+	}
+	if i := int(sw.scroll.Y/sw.h + 0.5); i != 3 {
+		t.Fatalf("rests on page %d, want 3", i)
+	}
+	sw.resize(500, 3)
+	if sw.scroll.Y != 3*500 {
+		t.Fatalf("shrunk: Y %v, want 1500", sw.scroll.Y)
+	}
+}

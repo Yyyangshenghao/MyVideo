@@ -26,6 +26,7 @@ type Site struct {
 	imgKey, subKey string
 	keysAt         time.Time
 	accessID       string
+	accessAt       time.Time // when accessID was last read, found or not
 }
 
 func New() *Site { return &Site{} }
@@ -314,26 +315,31 @@ func (s *Site) LiveStatus(ctx context.Context, roomID string) (bool, error) {
 	return r.Data.LiveStatus == 1, nil
 }
 
-// webID is the w_webid the area lists ask for, read from a live page.
+// webID is the w_webid the area lists ask for, read from a live page. A
+// page without one is not read again for webIDRetry.
 func (s *Site) webID(ctx context.Context) string {
 	s.mu.Lock()
-	id := s.accessID
+	id, at := s.accessID, s.accessAt
 	s.mu.Unlock()
-	if id != "" {
+	if id != "" || time.Since(at) < webIDRetry {
 		return id
 	}
 	body, _, err := site.Get(ctx, "https://live.bilibili.com/lol", nil, s.headers(ctx))
 	if err != nil {
 		return ""
 	}
-	if m := regexp.MustCompile(`"access_id":"(.*?)"`).FindSubmatch(body); m != nil {
+	if m := accessIDRe.FindSubmatch(body); m != nil {
 		id = strings.ReplaceAll(string(m[1]), `\`, "")
 	}
 	s.mu.Lock()
-	s.accessID = id
+	s.accessID, s.accessAt = id, time.Now()
 	s.mu.Unlock()
 	return id
 }
+
+const webIDRetry = 10 * time.Minute
+
+var accessIDRe = regexp.MustCompile(`"access_id":"(.*?)"`)
 
 var mixinTab = []int{46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52}
 

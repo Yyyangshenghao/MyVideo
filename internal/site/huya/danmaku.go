@@ -91,15 +91,17 @@ func (s *Site) ReadDanmaku(ctx context.Context, d *site.Detail, on func(site.Dan
 	if err := conn.Write(ctx, websocket.MessageBinary, registerGroupReq(data.PresenterUID)); err != nil {
 		return fmt.Errorf("huya: chat: %w", err)
 	}
+	hbCtx, stopHB := context.WithCancel(ctx) // the heartbeat goes with the connection
+	defer stopHB()
 	go func() {
 		t := time.NewTicker(danmakuHeartbeat)
 		defer t.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-hbCtx.Done():
 				return
 			case <-t.C:
-				if conn.Write(ctx, websocket.MessageBinary, heartbeat) != nil {
+				if conn.Write(hbCtx, websocket.MessageBinary, heartbeat) != nil {
 					return
 				}
 			}

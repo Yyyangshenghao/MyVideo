@@ -149,7 +149,7 @@ func (vw *videoWindow) open(q *swipeQueue, id string) {
 	q.ready[id] = r
 	p := vw.st.p
 	go func() {
-		d, s, pl, cand := prepare(ctx, p, id)
+		d, s, pl, cand := prepare(ctx, p, id, vw.app.qualityFor(p.ID()))
 		vw.win.Update(func() {
 			if q.ready[id] != r || ctx.Err() != nil {
 				if pl != nil {
@@ -171,12 +171,12 @@ func (vw *videoWindow) open(q *swipeQueue, id string) {
 
 // prepare opens video id and leaves it paused on its first picture; pl is
 // nil if it would not open.
-func prepare(ctx context.Context, p vod.Provider, id string) (d *vod.Detail, s vod.Stream, pl *streamPlayer, cand int) {
+func prepare(ctx context.Context, p vod.Provider, id, pref string) (d *vod.Detail, s vod.Stream, pl *streamPlayer, cand int) {
 	d, err := p.Detail(ctx, id)
 	if err != nil || len(d.Parts) == 0 {
 		return nil, s, nil, 0
 	}
-	if s, err = p.Stream(ctx, id, d.Parts[0].ID, 0); err != nil {
+	if s, err = openStreamAt(ctx, p, id, d.Parts[0].ID, 0, pref); err != nil {
 		return nil, s, nil, 0
 	}
 	for i, c := range s.Candidates {
@@ -480,7 +480,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
 		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false)
 		if b := sc.Bounds(); b.H > 0 {
-			sw.h = b.H
+			sw.resize(b.H, q.idx)
 		}
 		sc.Children(func() {
 			if sw.h <= 0 {
@@ -516,6 +516,21 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 		}
 	})
 	sw.settle(c)
+}
+
+// resize takes h as a page's height, keeping page idx, the one playing, in
+// view. The scrolling is in DIPs, not pages: left as it was when the pages
+// grow (full screen) or shrink, it would rest on another page, and settle
+// would play the one before or after.
+func (sw *swipePane) resize(h float32, idx int) {
+	if h == sw.h {
+		return
+	}
+	if sw.h > 0 {
+		y := float32(idx) * h
+		sw.scroll.Y, sw.lastY = y, y // stops a ScrollTo on its way too
+	}
+	sw.h = h
 }
 
 // settle plays the page the scrolling comes to rest at.
@@ -580,8 +595,8 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 		} else if v.Cover != "" {
 			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
-		ui.Text(c, v.Title).FontSize(15).FontWeight(700).TextColor(colOnMedia).MaxLines(2).Ellipsis("…").
-			Absolute().Left(20).Right(20).Bottom(28)
+		captionShade(c)
+		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil).Absolute().Left(captionLeft).Right(captionRight).Bottom(captionLow)
 	})
 }
 

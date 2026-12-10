@@ -124,17 +124,18 @@ const (
 var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
 
 func (*Provider) Feeds() []vod.Feed {
-	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true}, {ID: feedFollowing, Name: "关注", NeedsLogin: true},
-		{ID: feedHistory, Name: "历史", NeedsLogin: true}, {ID: feedSaved, Name: "收藏", NeedsLogin: true}, {ID: feedLiked, Name: "点赞", NeedsLogin: true}}
+	// In groups, as the browser shows them two levels deep: 视频, 精选,
+	// then 直播 of the live side, and 我的 last.
+	const video, picks, mine = "视频", "精选", "我的"
+	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true, Group: video}, {ID: feedFollowing, Name: "关注", NeedsLogin: true, Group: video},
+		{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine}, {ID: feedSaved, Name: "收藏", NeedsLogin: true, Group: mine},
+		{ID: feedLiked, Name: "点赞", NeedsLogin: true, Group: mine}}
 	for _, name := range picksTabs {
 		for _, t := range dy.Tabs {
 			if t.Name != name {
 				continue
 			}
-			if name == "全部" {
-				name = "精选"
-			}
-			feeds = append(feeds, vod.Feed{ID: feedPicks + strconv.Itoa(t.ID), Name: name})
+			feeds = append(feeds, vod.Feed{ID: feedPicks + strconv.Itoa(t.ID), Name: name, Group: picks})
 		}
 	}
 	return feeds

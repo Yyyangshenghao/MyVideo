@@ -254,6 +254,8 @@ type prefs struct {
 	Disabled []string          `json:"disabled,omitempty"`        // left out of the switcher
 	Solo     bool              `json:"soloAudio,omitempty"`       // 播放窗口's 声音独占
 	Multi    bool              `json:"multiWindow,omitempty"`     // a click opens a window of its own
+	Quality  map[string]string `json:"qualities,omitempty"`       // 默认清晰度 by platform; none the first of defaultQualities
+	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`          // 弹幕, for every platform
 	Detailed bool              `json:"windowsDetailed,omitempty"` // 播放窗口's rows with covers
 	Hotkeys  map[string]string `json:"hotkeys,omitempty"`         // 全局快捷键, by action; "" is none
 	Special  []*specialFollow  `json:"special,omitempty"`         // 特别关注
@@ -282,6 +284,11 @@ func loadPrefs(path string) prefs {
 func (a *App) applyPrefs(pr prefs) {
 	a.soloAudio, a.multiWindow, a.windowsDetailed = pr.Solo, pr.Multi, pr.Detailed
 	a.hotkeys = defaultHotkeys(pr.Hotkeys)
+	a.danmaku = pr.Danmaku
+	a.quality = map[string]string{}
+	for id, q := range pr.Quality {
+		a.quality[id] = q
+	}
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -311,7 +318,7 @@ func (a *App) savePrefs() {
 	if path == "" {
 		return
 	}
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Danmaku: a.danmaku}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

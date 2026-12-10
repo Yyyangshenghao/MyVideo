@@ -53,6 +53,9 @@ func (p *Provider) seasonDetail(ctx context.Context, videoID string, id int64) (
 		return nil, err
 	}
 	p.mu.Lock()
+	if len(p.episodes) >= keepSeasons {
+		clear(p.episodes) // a miss reads the season again (episode)
+	}
 	p.episodes[videoID] = s.Episodes
 	p.mu.Unlock()
 	d := &vod.Detail{

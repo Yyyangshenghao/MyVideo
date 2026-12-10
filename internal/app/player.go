@@ -61,7 +61,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		return
 	}
 	old := a.windowToReplace()
-	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…", chat: newLiveDanmaku()}
+	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: 1, status: "正在进入直播间…", chat: newLiveDanmaku(&a.danmaku)}
 	a.players[key] = pw
 	pw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           pw.title(),

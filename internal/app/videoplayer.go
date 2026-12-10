@@ -54,6 +54,7 @@ type videoWindow struct {
 	ix         interactState
 	swipe      *swipeQueue // the list the window steps through, for a Swiper; nil: one video
 	embed      *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
+	capOpen    string      // the swiped video whose caption is unfolded
 	seq        int         // the order it opened in, for 播放窗口
 	hud        hud
 	refocus    bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
@@ -146,8 +147,9 @@ func (vw *videoWindow) partID() string {
 	return vw.detail.Parts[vw.part].ID
 }
 
-// load plays part at quality (0: the best allowed), from candidate cand
-// on, at pos (< 0: where the account left it).
+// load plays part at quality (0: 默认清晰度 of 设置; pinnedAuto: the
+// platform's own pick), from candidate cand on, at pos (< 0: where the
+// account left it).
 func (vw *videoWindow) load(part, quality int, pos time.Duration) {
 	vw.loadFrom(part, quality, pos, 0, false)
 }
@@ -162,7 +164,14 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 		vw.status = "正在读取视频…"
 	}
 	p, videoID, detail, stream := vw.st.p, vw.video.ID, vw.detail, vw.stream
-	if q := vw.swipe; q != nil && !sameStream && cand == 0 && quality == 0 {
+	auto, pref := quality == 0, vw.app.qualityFor(vw.st.p.ID())
+	if !auto {
+		pref = "" // chosen in the bar: that one
+	}
+	if quality == pinnedAuto {
+		quality = 0
+	}
+	if q := vw.swipe; q != nil && !sameStream && cand == 0 && auto {
 		if r := q.takeWarm(videoID); r != nil {
 			vw.adopt(r) // opened ahead (swipe.go): it plays at once
 			return
@@ -215,7 +224,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 		part = min(max(part, 0), len(detail.Parts)-1)
 		partID := detail.Parts[part].ID
 		if !sameStream {
-			if stream, err = p.Stream(ctx, videoID, partID, quality); err != nil {
+			if stream, err = openStreamAt(ctx, p, videoID, partID, quality, pref); err != nil {
 				vw.fail(ctx, err)
 				return
 			}
@@ -275,8 +284,8 @@ func (vw *videoWindow) adopt(r *readyVideo) {
 // useStream notes stream as what plays part partID, with its danmaku.
 func (vw *videoWindow) useStream(part int, partID string, stream vod.Stream) {
 	if vw.danmaku == nil || vw.danmaku.partID != partID {
-		on := vw.danmaku == nil && vw.embed == nil || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
-		vw.danmaku = newDanmakuLayer(vw.st.p, partID, vw.win.Update)
+		on := vw.danmaku == nil && vw.embed == nil && !vw.app.danmaku.Hide || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
+		vw.danmaku = newDanmakuLayer(vw.st.p, partID, &vw.app.danmaku, vw.win.Update)
 		vw.danmaku.on = on
 	}
 	vw.part, vw.stream, vw.quality = part, stream, stream.Quality.Name
@@ -453,9 +462,11 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			if vw.detail != nil && vw.detail.Title != "" {
 				title = vw.detail.Title
 			}
-			hudTitle(c, title)
+			if vw.swipe == nil { // a swiped video says it in its caption
+				hudTitle(c, title)
+			}
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				if vw.detail != nil && vw.detail.Author.Name != "" {
+				if vw.swipe == nil && vw.detail != nil && vw.detail.Author.Name != "" {
 					ui.Text(c, vw.detail.Author.Name).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
 				if vw.detail != nil && len(vw.detail.Parts) > 1 {
@@ -472,6 +483,8 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			}
 		})
 		if vw.swipe != nil && vw.player != nil {
+			vw.swipeCaption(c, shown)
+			vw.thinProgress(c, shown)
 			vw.actionRail(c)
 		}
 		bottom := fade(hudBottom(c), shown)
@@ -643,7 +656,11 @@ func (vw *videoWindow) controls(c *ui.Context) {
 						if pl != nil {
 							at = pl.Position()
 						}
-						vw.load(vw.part, q.ID, at)
+						id := q.ID
+						if id == 0 {
+							id = pinnedAuto
+						}
+						vw.load(vw.part, id, at)
 					}
 				}
 			}

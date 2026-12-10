@@ -524,7 +524,10 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 				st.sub, st.area = nil, nil
 			}
 			if st.sub != nil {
-				pageTitle(c, st.sub.Name).Shrink(1)
+				ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(1).Children(func() {
+					areaIcon(c, *st.sub, 32)
+					pageTitle(c, st.sub.Name).Shrink(1)
+				})
 			}
 		})
 		if st.area != nil {
@@ -544,9 +547,10 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 			return
 		}
 		subs := st.cats[st.cat].Children
-		ui.GridView(c.Key("subs-"+st.cats[st.cat].ID), nil, len(subs), 110, 120, func(i int) {
+		ui.GridView(c.Key("subs-"+st.cats[st.cat].ID), nil, len(subs), 184, 64, func(i int) {
 			sub := subs[i]
-			tile := ui.Column(c).Grow(1).Center().Gap(8).Radius(8).Cursor(ui.CursorPointer).Label(sub.Name)
+			tile := ui.Row(c).Grow(1).Padding(10, 12).Gap(12).AlignItems(ui.Center).Radius(10).
+				Cursor(ui.CursorPointer).Label(sub.Name).Background(t.Surface).Transition(hoverFade)
 			if tile.Hovered() {
 				tile.Background(t.SurfaceHover)
 			}
@@ -556,23 +560,29 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 					return s.CategoryRooms(ctx, sub, page)
 				})
 			}).Children(func() {
-				var pic ui.Element
-				if sub.Pic != "" {
-					pic = netimage.Image(c, sub.Pic, netimage.Options{MaxSide: 160}).Size(64, 64).Radius(12)
-				} else {
-					pic = ui.Box(c).Size(64, 64).Radius(12).Background(t.Surface).Center().Children(func() {
-						ui.Text(c, firstRune(sub.Name)).FontSize(24).TextColor(t.TextMuted)
-					})
-				}
+				pic := areaIcon(c, sub, 44)
 				z := float32(1)
 				if tile.Hovered() {
 					z = 1.08
 				}
 				z = pic.AnimateTo("zoom", z, coverZoom)
 				pic.Scale(z, z)
-				ui.Text(c, sub.Name).FontSize(12).SingleLine().Ellipsis("…")
+				ui.Text(c, sub.Name).FontSize(13).FontWeight(700).Grow(1).Shrink(1).SingleLine().Ellipsis("…")
 			})
-		}).Grow(1).Padding(cardPadTop, 16, 24, 8).Gap(8)
+		}).Grow(1).Padding(cardPadTop, 24, 24, 8).Gap(8)
+	})
+}
+
+// areaIcon is a sub-area's picture, size square; its first character
+// while it has none.
+func areaIcon(c *ui.Context, sub site.SubCategory, size float32) ui.Element {
+	t := c.Theme()
+	r := size * 0.24
+	if sub.Pic != "" {
+		return netimage.Image(c, sub.Pic, netimage.Options{MaxSide: 2 * int(size)}).Size(size, size).Radius(r).Shrink(0)
+	}
+	return ui.Box(c).Size(size, size).Radius(r).Shrink(0).Background(t.SurfacePressed).Center().Children(func() {
+		ui.Text(c, firstRune(sub.Name)).FontSize(size * 0.4).FontWeight(700).TextColor(t.TextMuted)
 	})
 }
 

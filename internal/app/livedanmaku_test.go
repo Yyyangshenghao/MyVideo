@@ -8,7 +8,7 @@ import (
 )
 
 func TestLiveDanmakuLanes(t *testing.T) {
-	d := newLiveDanmaku()
+	d := newLiveDanmaku(&danmakuPrefs{})
 	now := time.Now()
 	for i := range 3 {
 		d.add(site.Danmaku{Text: "x"}, now)
@@ -23,7 +23,7 @@ func TestLiveDanmakuLanes(t *testing.T) {
 }
 
 func TestLiveDanmakuCap(t *testing.T) {
-	d := newLiveDanmaku()
+	d := newLiveDanmaku(&danmakuPrefs{})
 	now := time.Now()
 	for i := range liveDanmakuMax + 10 {
 		d.add(site.Danmaku{Text: string(rune('a' + i%26))}, now)

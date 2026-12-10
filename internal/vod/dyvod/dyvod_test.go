@@ -228,7 +228,7 @@ func TestLoginRequired(t *testing.T) {
 
 func TestFeedsAreKnownTabs(t *testing.T) {
 	fs := (&Provider{}).Feeds()
-	if len(fs) != 5+len(picksTabs) || fs[5].Name != "精选" || !fs[1].NeedsLogin || !fs[4].NeedsLogin {
+	if len(fs) != 5+len(picksTabs) || fs[5].Name != "全部" || fs[5].Group != "精选" || !fs[1].NeedsLogin || !fs[4].NeedsLogin {
 		t.Errorf("feeds %+v", fs)
 	}
 }

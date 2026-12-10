@@ -19,8 +19,12 @@ var (
 	colDYRed  = ui.Hex("#FE2C55") // a liked heart and the + to follow, as Douyin's
 	colDYStar = ui.Hex("#FFC300") // a saved star
 
-	railShadow = ui.RGBA(0, 0, 0, 0.35)
+	railShadow  = ui.RGBA(0, 0, 0, 0.55)
+	railDisc    = ui.RGBA(0, 0, 0, 0.28) // under each icon of the rail
+	railDiscHot = ui.RGBA(0, 0, 0, 0.42)
 )
+
+const railDiscD = 46
 
 func filledIcon(body string) *ui.SVG {
 	return ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">` + body + `</svg>`))
@@ -69,7 +73,7 @@ func (vw *videoWindow) actionRail(c *ui.Context) {
 		vw.say("登录" + vw.st.p.Name() + "后可以点赞、收藏和关注")
 		return true
 	}
-	ui.Column(c.Key("rail")).Absolute().Right(12).Bottom(112).Width(64).Gap(18).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("rail")).Absolute().Right(12).Bottom(112).Width(64).Gap(14).AlignItems(ui.Center).Children(func() {
 		vw.railAvatar(c, author, rel, ready, needLogin)
 
 		if _, ok := capability[vod.Liker](vw); ok {
@@ -163,7 +167,7 @@ func (vw *videoWindow) bump(d **vod.Detail, field func(*vod.Stats) *int64, up bo
 func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Relation, ready bool, needLogin func() bool) {
 	ui.Box(c.Key("rail-author")).Size(52, 60).Shrink(0).Children(func() {
 		a := ui.ButtonBase(c.Key("rail-avatar")).Absolute().Top(0).Left(2).Size(48, 48).Radius(24).Clip().
-			Background(ui.RGBA(255, 255, 255, 0.18)).Border(1.5, colOnMedia).Cursor(ui.CursorPointer).Label(author.Name).Tooltip(author.Name)
+			Background(ui.RGBA(255, 255, 255, 0.18)).Border(1.5, colOnMedia).Shadow(0, 2, 8, 0, railShadow).Cursor(ui.CursorPointer).Label(author.Name).Tooltip(author.Name)
 		a.Children(func() {
 			if author.Avatar != "" {
 				avatarImage(c, author.Avatar, 48)
@@ -176,7 +180,7 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 		if !ok || author.ID == "" || rel.Following {
 			return
 		}
-		p := ui.ButtonBase(c.Key("rail-follow")).Absolute().Left(16).Top(38).Size(20, 20).Radius(10).Background(colDYRed).
+		p := ui.ButtonBase(c.Key("rail-follow")).Absolute().Left(16).Top(38).Size(20, 20).Radius(10).Background(colDYRed).Border(1.5, colOnMedia).
 			TextColor(colOnMedia).Center().Cursor(ui.CursorPointer).Label("关注").Tooltip("关注")
 		p.Children(func() { ui.Icon(c, iconRailPlus).Size(14, 14) })
 		if p.Clicked() && !needLogin() && ready {
@@ -193,26 +197,30 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 	})
 }
 
-// railButton is one action of the rail: its icon, colored col, over its
-// count, both with a soft shadow so they read on a white picture; pop
-// swells the icon, as a heart just liked.
+// railButton is one action of the rail: its icon, colored col, on a dark
+// see-through disc so that it reads on a white picture, over its count;
+// pop swells the icon, as a heart just liked.
 func railButton(c *ui.Context, key string, icon *ui.SVG, label, under string, col ui.Color, pop float32) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Column().Gap(3).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
-	press := float32(1)
-	if b.Pressed() {
-		press = 0.88
-	} else if b.Hovered() {
-		press = 1.08
+	b := ui.ButtonBase(c.Key(key)).Column().Gap(5).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	press, disc := float32(1), railDisc
+	switch {
+	case b.Pressed():
+		press, disc = 0.9, railDiscHot
+	case b.Hovered():
+		press, disc = 1.06, railDiscHot
 	}
-	s := b.AnimateTo("press", press*pop, ui.Snappy)
+	s := b.AnimateTo("press", press, ui.Snappy)
 	return b.Children(func() {
-		ui.Box(c).Size(38, 38).Scale(s, s).Children(func() {
-			ui.Icon(c, icon).Size(38, 38).TextColor(railShadow).Absolute().Top(1).Left(0)
-			ic := ui.Icon(c, icon).Size(38, 38).Absolute().Top(0).Left(0)
+		d := ui.Box(c).Size(railDiscD, railDiscD).Radius(railDiscD/2).Center().Scale(s, s).
+			Border(0.5, ui.RGBA(255, 255, 255, 0.1))
+		d.Background(d.AnimateColor("disc", disc, ui.Animation{Duration: 140 * time.Millisecond}))
+		d.Children(func() {
+			ps := d.AnimateTo("pop", pop, ui.Snappy)
+			ic := ui.Icon(c, icon).Size(26, 26).Scale(ps, ps)
 			ic.TextColor(ic.AnimateColor("ink", col, ui.Animation{Duration: 160 * time.Millisecond}))
 		})
-		ui.Text(c, under).FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).
-			TextShadow(0, 1, 2, railShadow).SingleLine()
+		ui.Text(c, under).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).
+			TextShadow(0, 1, 3, railShadow).SingleLine()
 	})
 }
 
