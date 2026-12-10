@@ -23,7 +23,7 @@ type liveDanmaku struct {
 	style    *danmakuPrefs // the App's, read each frame so 设置 shows at once
 	flying   []flyingDanmaku
 	laneFree [liveDanmakuLanes]time.Time // when each lane last took a comment
-	said     map[string]time.Time         // when each text was last flown, for 合并重复弹幕
+	said     map[string]time.Time        // when each text was last flown, for 合并重复弹幕
 }
 
 type flyingDanmaku struct {

@@ -92,7 +92,7 @@ func (a *App) blockWords(c *ui.Context) {
 	}
 	ui.Row(c.Key("setting-dm-block-list")).Wrap().Gap(6).Padding(0, 8, 8).Children(func() {
 		for _, w := range d.Block {
-			b := ui.ButtonBase(c.Key("block:"+w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
+			b := ui.ButtonBase(c.Key("block:" + w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Label("移除屏蔽词 " + w).Tooltip("移除").Transition(hoverFade)
 			bg := t.SurfacePressed
 			if b.Hovered() {
