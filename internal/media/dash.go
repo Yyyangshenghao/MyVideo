@@ -115,8 +115,7 @@ type dashPlan struct {
 	// muxed stream is all the plan serves.
 	videoOnlyInit []byte
 	videoOnlyM3U8 string
-	playheadMu    sync.Mutex
-	playhead      time.Duration // where the picture is: audio.ts fetches no further than splitAhead past it
+	playhead      playheadGate // where the picture is: audio.ts fetches no further than splitAhead past it
 }
 
 const (
@@ -1002,11 +1001,7 @@ func (p *dashPlan) length() time.Duration {
 // where locate says it does.
 func (p *dashPlan) leadOf(int) time.Duration { return 0 }
 
-func (p *dashPlan) setPlayhead(t time.Duration) {
-	p.playheadMu.Lock()
-	p.playhead = t
-	p.playheadMu.Unlock()
-}
+func (p *dashPlan) setPlayhead(t time.Duration) { p.playhead.set(t) }
 
 // serveSplitAudio serves audio.ts?from=i: the audio subsegments from i on,
 // decrypted, as MPEG-TS without picture, one stream of unknown length, no
@@ -1056,20 +1051,7 @@ func (p *dashPlan) serveSplitAudio(ctx context.Context, w http.ResponseWriter, r
 // waitForAudio waits until audio subsegment i is due: within splitAhead of
 // the playhead.
 func (p *dashPlan) waitForAudio(ctx context.Context, i int) error {
-	start := p.audioTime(p.audio.cumDur[i])
-	for {
-		p.playheadMu.Lock()
-		due := start <= p.playhead+splitAhead
-		p.playheadMu.Unlock()
-		if due {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
+	return p.playhead.wait(ctx, p.audioTime(p.audio.cumDur[i])-splitAhead)
 }
 
 func buildFMP4MasterPlaylist(v, a *dashTrackState) string {

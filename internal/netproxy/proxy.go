@@ -98,8 +98,9 @@ const systemProxyTTL = 5 * time.Second
 
 var sysProxy struct {
 	sync.Mutex
-	at time.Time
-	s  systemProxies
+	at         time.Time
+	s          systemProxies
+	refreshing bool // a read in the background: the stale one serves meanwhile
 }
 
 // runtimeSystem is the system proxy a host process reports at run time
@@ -119,17 +120,31 @@ func SetRuntimeSystemProxy(raw string) error {
 }
 
 // System returns the OS-configured proxy for scheme ("http" or "https"), cached
-// for 5 seconds so system proxy toggles take effect promptly.
+// for 5 seconds so system proxy toggles take effect promptly. Only the first
+// read waits for the OS; a stale one serves while it is read again, off the
+// lock, so requests do not queue behind scutil.
 func System(scheme string) *url.URL {
 	if u := runtimeSystem.Load(); u != nil {
 		return u
 	}
 	sysProxy.Lock()
-	defer sysProxy.Unlock()
-	if time.Since(sysProxy.at) > systemProxyTTL {
+	if sysProxy.at.IsZero() {
+		defer sysProxy.Unlock()
 		sysProxy.s, sysProxy.at = readSystemProxies(), time.Now()
+		return sysProxy.s.pick(scheme)
 	}
-	return sysProxy.s.pick(scheme)
+	if time.Since(sysProxy.at) > systemProxyTTL && !sysProxy.refreshing {
+		sysProxy.refreshing = true
+		go func() {
+			s := readSystemProxies()
+			sysProxy.Lock()
+			sysProxy.s, sysProxy.at, sysProxy.refreshing = s, time.Now(), false
+			sysProxy.Unlock()
+		}()
+	}
+	u := sysProxy.s.pick(scheme)
+	sysProxy.Unlock()
+	return u
 }
 
 // ParseScutil parses `scutil --proxy` output on macOS.

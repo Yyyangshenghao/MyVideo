@@ -301,7 +301,9 @@ func (d *splitDecoder) decode(dst []float32) (int, error) {
 	n, err := d.dec.Read(dst)
 	d.hist = append(d.hist, dst[:n]...)
 	d.decNext += int64(n / 2)
-	if over := len(d.hist)/2 - splitHistMax; over > 0 {
+	// Trimmed back to splitHistMax once half as much again has gathered,
+	// not on every read: moving seconds of frames each read costs more.
+	if over := len(d.hist)/2 - splitHistMax; over > splitHistMax/2 {
 		d.hist = append(d.hist[:0], d.hist[2*over:]...)
 		d.histAt += int64(over)
 	}

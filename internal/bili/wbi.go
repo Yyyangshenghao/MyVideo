@@ -179,6 +179,9 @@ func (c *Client) ensureBuvid(ctx context.Context) (string, string) {
 	if b3 != "" {
 		return b3, b4
 	}
+	if !c.buvidAt.IsZero() && c.now().Sub(c.buvidAt) < buvidRetry {
+		return "", "" // it failed just now: every call would wait on it again
+	}
 
 	var resp struct {
 		Code int `json:"code"`
@@ -195,8 +198,12 @@ func (c *Client) ensureBuvid(ctx context.Context) (string, string) {
 		c.saveDevice(resp.Data.B3, resp.Data.B4)
 		return resp.Data.B3, resp.Data.B4
 	}
+	c.buvidAt = c.now()
 	return "", ""
 }
+
+// buvidRetry is how long a failed spi is not asked again.
+const buvidRetry = 30 * time.Second
 
 // ensureWBI returns the cached 32-char WBI mixin key, refreshing from
 // /x/web-interface/nav when absent, expired, or forced after a -352/-403 error.

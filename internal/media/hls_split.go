@@ -53,7 +53,7 @@ type hlsSplit struct {
 	cache []*splitSeg
 	// playhead is where the picture is: audio.ts fetches no further than
 	// splitAhead past it.
-	playhead time.Duration
+	playhead playheadGate
 	// lead is, of segments audio.ts began at, how much later the picture
 	// begins in it than the sound.
 	lead map[int]time.Duration
@@ -224,13 +224,18 @@ func (s *hlsSplit) accept(ts []byte) bool {
 
 // segment returns the bare TS of the segment at url, fetched once for the
 // picture and the sound.
-func (s *hlsSplit) segment(url string, fetchTS func(context.Context, string) ([]byte, error)) ([]byte, error) {
+// A caller that goes away (ctx) stops waiting on another's fetch.
+func (s *hlsSplit) segment(ctx context.Context, url string, fetchTS func(context.Context, string) ([]byte, error)) ([]byte, error) {
 	s.mu.Lock()
 	for _, c := range s.cache {
 		if c.url == url {
 			s.mu.Unlock()
-			<-c.done
-			return c.data, c.err
+			select {
+			case <-c.done:
+				return c.data, c.err
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 		}
 	}
 	c := &splitSeg{url: url, done: make(chan struct{})}
@@ -258,25 +263,55 @@ func (s *hlsSplit) segment(url string, fetchTS func(context.Context, string) ([]
 	return c.data, c.err
 }
 
-func (s *hlsSplit) setPlayhead(t time.Duration) {
-	s.mu.Lock()
-	s.playhead = t
-	s.mu.Unlock()
-}
+func (s *hlsSplit) setPlayhead(t time.Duration) { s.playhead.set(t) }
 
 // waitFor waits until segment i is due: within splitAhead of the playhead.
 func (s *hlsSplit) waitFor(ctx context.Context, i int) error {
+	s.mu.Lock()
+	start := s.starts[i]
+	s.mu.Unlock()
+	return s.playhead.wait(ctx, start-splitAhead)
+}
+
+// playheadGate is where the picture is, for audio.ts to wait on rather
+// than poll. set runs each frame, so it wakes the waiters only once the
+// soonest of them is due.
+type playheadGate struct {
+	mu       sync.Mutex
+	playhead time.Duration
+	moved    chan struct{} // closed, and let go of, once playhead reaches wakeAt
+	wakeAt   time.Duration
+}
+
+func (g *playheadGate) set(t time.Duration) {
+	g.mu.Lock()
+	g.playhead = t
+	if g.moved != nil && t >= g.wakeAt {
+		close(g.moved)
+		g.moved = nil
+	}
+	g.mu.Unlock()
+}
+
+// wait waits until the playhead is at least at.
+func (g *playheadGate) wait(ctx context.Context, at time.Duration) error {
 	for {
-		s.mu.Lock()
-		due := s.starts[i] <= s.playhead+splitAhead
-		s.mu.Unlock()
-		if due {
+		g.mu.Lock()
+		if g.playhead >= at {
+			g.mu.Unlock()
 			return nil
 		}
+		if g.moved == nil {
+			g.moved, g.wakeAt = make(chan struct{}), at
+		} else {
+			g.wakeAt = min(g.wakeAt, at)
+		}
+		moved := g.moved
+		g.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+		case <-moved:
 		}
 	}
 }
@@ -360,7 +395,7 @@ func (route *proxyRoute) serveSplitAudio(ctx context.Context, w http.ResponseWri
 		if i > from && s.waitFor(ctx, i) != nil {
 			return
 		}
-		ts, err := s.segment(segs[i], route.fetchTS)
+		ts, err := s.segment(ctx, segs[i], route.fetchTS)
 		if err == nil && !s.accept(ts) {
 			err = fmt.Errorf("media: no sound to split")
 		}

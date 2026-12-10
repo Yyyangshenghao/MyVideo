@@ -67,6 +67,7 @@ type Client struct {
 	wbiKey  string
 	wbiAt   time.Time
 	buvidMu sync.Mutex
+	buvidAt time.Time // when spi last failed: not asked again within buvidRetry
 	wbiMu   sync.Mutex
 
 	// Test hooks.

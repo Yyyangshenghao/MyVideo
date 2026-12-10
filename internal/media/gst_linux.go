@@ -27,10 +27,6 @@ const NativeAvailable = false
 // ErrNoSystemPlayer reports a Linux host missing the GStreamer runtime.
 var ErrNoSystemPlayer = video.ErrUnsupported
 
-// PreferH264 prefers H.264 streams on Linux machines without HEVC hardware
-// decoding (e.g. older Intel Haswell GPUs) or when MYDOUYIN_PREFER_H264=1.
-var PreferH264 = !SupportsHEVCHardware()
-
 var (
 	hwCodecOnce sync.Once
 	hwHEVC      bool

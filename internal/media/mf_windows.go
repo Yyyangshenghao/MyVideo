@@ -39,10 +39,6 @@ const NativeAvailable = false
 // plays video: an N or KN edition without its Media Feature Pack.
 var ErrNoSystemPlayer = video.ErrUnsupported
 
-// PreferH264 prefers H.264 HLS live variants so playback works out of the box
-// on every Windows 10/11 machine without optional Store codec extensions.
-const PreferH264 = true
-
 // A live FLV's first playlist (flv_fmp4.go) starts at the newest keyframe
 // of the CDN's GOP cache with 3 s after it: Media Foundation buffers about
 // 3 s from the first segment before it plays, which it would otherwise wait
@@ -897,7 +893,10 @@ func createSourceReader(path string, enableVideoProc bool) (uintptr, error) {
 	if err := ensureMF(); err != nil {
 		return 0, err
 	}
-	procCoInitializeEx.Call(0, 0) // COINIT_MULTITHREADED (S_FALSE / RPC_E_CHANGED_MODE are fine)
+	// The anchor keeps the process MTA alive, so this goroutine's thread is
+	// in it implicitly: a CoInitializeEx here, on whatever thread the
+	// goroutine runs, would never be matched by a CoUninitialize.
+	ensureMTAAnchor()
 	return createSourceReaderOnThread(path, enableVideoProc)
 }
 
@@ -1002,6 +1001,7 @@ type VideoDecoder struct {
 	stride int32
 	at     time.Duration
 	queued ui.VideoFrame
+	frame  *image.RGBA // drawn into again each frame: the player copies it (ui.VideoFrame)
 	closed bool
 }
 
@@ -1207,7 +1207,10 @@ func (v *VideoDecoder) readFrameLocked(target time.Duration) (ui.VideoFrame, tim
 		}
 
 		w, h := v.w, v.h
-		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		if v.frame == nil || v.frame.Rect.Dx() != w || v.frame.Rect.Dy() != h {
+			v.frame = image.NewRGBA(image.Rect(0, 0, w, h))
+		}
+		img := v.frame
 		stride := int(v.stride)
 		absStride := stride
 		if absStride < 0 {
@@ -1224,6 +1227,7 @@ func (v *VideoDecoder) readFrameLocked(target time.Duration) (ui.VideoFrame, tim
 			}
 			rowStart := srcY * absStride
 			if rowStart+w*4 > len(srcBytes) {
+				clear(img.Pix[y*img.Stride:]) // a short buffer: the rest blank, not the last frame's
 				break
 			}
 			srcRow := srcBytes[rowStart : rowStart+w*4]
@@ -1246,6 +1250,7 @@ func (v *VideoDecoder) Close() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.closed = true
+	v.frame, v.queued = nil, ui.VideoFrame{}
 	mfRelease(&v.reader)
 	return nil
 }

@@ -846,7 +846,7 @@ func (c *Client) callWithLogin(l login, method, path, extra, body string, more .
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	switch {
 	case err != nil:
 	case resp.StatusCode != 200:
@@ -2482,7 +2482,7 @@ func (c *Client) LiveRoom(ctx context.Context, webRID string) (Video, error) {
 		return Video{}, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return Video{}, err
 	}

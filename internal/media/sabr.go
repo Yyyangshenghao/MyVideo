@@ -728,16 +728,22 @@ func buildSABRLivePlaylist(ts *sabrTrackState, initURI, segPrefix string) string
 // liveSegment waits for followLive to bring segNum in, as a player asking
 // for the newest listed segment can be a moment ahead of it.
 func (p *sabrPlan) liveSegment(ctx context.Context, ts *sabrTrackState, segNum int) ([]byte, error) {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
 	for {
+		changed := p.changed() // before looking, so that a segment landing meanwhile still wakes it
 		if data, ok := ts.getSeg(segNum); ok {
 			return data, nil
 		}
-		if time.Now().After(deadline) {
+		select {
+		case <-changed:
+		case <-deadline.C:
+			if data, ok := ts.getSeg(segNum); ok {
+				return data, nil
+			}
 			return nil, fmt.Errorf("media: SABR live segment %d (itag=%d) unavailable", segNum, ts.track.Itag)
-		}
-		if err := sabrSleep(ctx, 200*time.Millisecond); err != nil {
-			return nil, err
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
 }

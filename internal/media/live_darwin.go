@@ -19,9 +19,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// PreferH264 prefers H.264 HLS live variants compatible with system decoders.
-const PreferH264 = true
-
 // A live FLV's first playlist (flv_fmp4.go) starts at the newest keyframe
 // and holds 2 s: AVPlayer plays what it is given at once, then waits on
 // its next reload, which stalled it 0.4 to 0.5 s in 3 of 6 rooms at 1.2 s

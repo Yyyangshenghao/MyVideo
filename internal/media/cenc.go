@@ -134,7 +134,10 @@ type cencPlan struct {
 	lowerHEVC  bool
 	tracks     map[uint32]*trackMeta
 
-	fragStart   uint64
+	fragStart uint64
+	// scanMu serializes ensureRange's scans, which fetch with fragMu let go
+	// of, so that requests on parsed ranges are not held up by the network.
+	scanMu      sync.Mutex
 	fragMu      sync.RWMutex
 	fragScanPos uint64
 	parsedMoofs map[uint64]bool
@@ -142,6 +145,9 @@ type cencPlan struct {
 	hevcSamples []hevcSample
 	spans       []cencSpan
 	patches     []bytePatch
+	// How much of hevcSamples, spans and patches sortIndexLocked sorted:
+	// what parsing appends after it is sorted on its own and merged.
+	sortedHEVC, sortedSpans, sortedPatches int
 }
 
 func newCENCPlan(ctx context.Context, client *http.Client, source string, headers map[string]string, key []byte) (*cencPlan, error) {
@@ -1536,25 +1542,38 @@ func (p *cencPlan) parseSIDX(buf []byte, box mp4Box) {
 }
 
 func (p *cencPlan) sortIndexLocked() {
-	slices.SortFunc(p.hevcSamples, func(a, b hevcSample) int { return cmp.Compare(a.start, b.start) })
-	slices.SortFunc(p.spans, func(a, b cencSpan) int {
-		if a.fileStart < b.fileStart {
-			return -1
+	p.sortedHEVC = sortTail(p.hevcSamples, p.sortedHEVC, func(a, b hevcSample) int { return cmp.Compare(a.start, b.start) })
+	p.sortedSpans = sortTail(p.spans, p.sortedSpans, func(a, b cencSpan) int { return cmp.Compare(a.fileStart, b.fileStart) })
+	p.sortedPatches = sortTail(p.patches, p.sortedPatches, func(a, b bytePatch) int { return cmp.Compare(a.offset, b.offset) })
+}
+
+// sortTail sorts s, of which s[:sorted] is sorted already, and returns its
+// length. A moof's entries, parsed in file order, mostly come after all
+// before them: only the new tail is sorted then, not the whole index again.
+func sortTail[E any](s []E, sorted int, cmp func(a, b E) int) int {
+	if sorted > len(s) {
+		sorted = 0 // cut back meanwhile: sort it all
+	}
+	tail := s[sorted:]
+	slices.SortFunc(tail, cmp)
+	if sorted == 0 || len(tail) == 0 || cmp(s[sorted-1], tail[0]) <= 0 {
+		return len(s)
+	}
+	// The tail goes in among the rest (a moof before one parsed already, as
+	// a seek went back): merge the two from the back, moving only what
+	// lies past the tail's first.
+	rest := slices.Clone(tail)
+	i, k := sorted-1, len(s)-1
+	for j := len(rest) - 1; j >= 0; k-- {
+		if i >= 0 && cmp(s[i], rest[j]) > 0 {
+			s[k] = s[i]
+			i--
+		} else {
+			s[k] = rest[j]
+			j--
 		}
-		if a.fileStart > b.fileStart {
-			return 1
-		}
-		return 0
-	})
-	slices.SortFunc(p.patches, func(a, b bytePatch) int {
-		if a.offset < b.offset {
-			return -1
-		}
-		if a.offset > b.offset {
-			return 1
-		}
-		return 0
-	})
+	}
+	return len(s)
 }
 
 // cencScanWindowBytes is the read-ahead window used when scanning uncached
@@ -1615,38 +1634,52 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 	last := sort.Search(len(p.sidx), func(i int) bool { return p.sidx[i].offset >= end })
 	entries := p.sidx[first:last]
 
-	p.fragMu.RLock()
-	if len(p.sidx) > 0 {
-		allParsed := true
-		for _, se := range entries {
-			if !p.parsedMoofs[se.offset] {
-				allParsed = false
-				break
+	done := func() bool {
+		p.fragMu.RLock()
+		defer p.fragMu.RUnlock()
+		if len(p.sidx) > 0 {
+			for _, se := range entries {
+				if !p.parsedMoofs[se.offset] {
+					return false
+				}
 			}
+			return true
 		}
-		if allParsed {
-			p.fragMu.RUnlock()
-			return nil
-		}
-	} else if p.fragScanPos >= end {
-		p.fragMu.RUnlock()
+		return p.fragScanPos >= end
+	}
+	if done() {
 		return nil
 	}
-	p.fragMu.RUnlock()
 
-	p.fragMu.Lock()
-	defer p.fragMu.Unlock()
-
-	changed := false
-	defer func() {
-		if changed {
-			p.sortIndexLocked()
+	// One scan at a time; the moofs are fetched with fragMu let go of, and
+	// each is taken in under it, so that the requests on what is parsed
+	// already (transformChunk, hevcCursor) go on meanwhile.
+	p.scanMu.Lock()
+	defer p.scanMu.Unlock()
+	parsed := func(off uint64) bool {
+		p.fragMu.RLock()
+		defer p.fragMu.RUnlock()
+		return p.parsedMoofs[off]
+	}
+	// take parses the moof box, its bytes buf, into the index, unless
+	// another request (parseFragments) did meanwhile.
+	take := func(box mp4Box, buf []byte) error {
+		p.fragMu.Lock()
+		defer p.fragMu.Unlock()
+		if p.parsedMoofs[box.offset] {
+			return nil
 		}
-	}()
+		if err := p.loadAndParseMoofLocked(ctx, box, buf); err != nil {
+			return err
+		}
+		p.parsedMoofs[box.offset] = true
+		p.sortIndexLocked()
+		return nil
+	}
 
 	if len(p.sidx) > 0 {
 		for _, se := range entries {
-			if p.parsedMoofs[se.offset] {
+			if parsed(se.offset) {
 				continue
 			}
 			box, err := header(se.offset)
@@ -1661,23 +1694,25 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 				if err != nil {
 					return err
 				}
-				if err := p.loadAndParseMoofLocked(ctx, box, moofBuf); err != nil {
+				if err := take(box, moofBuf); err != nil {
 					return err
 				}
-				p.parsedMoofs[se.offset] = true
-				changed = true
 			}
 		}
 	} else {
-		for p.fragScanPos < end && p.fragScanPos < total {
-			box, err := header(p.fragScanPos)
+		// fragScanPos is written only here, under scanMu, past newCENCPlan.
+		p.fragMu.RLock()
+		pos := p.fragScanPos
+		p.fragMu.RUnlock()
+		for pos < end && pos < total {
+			box, err := header(pos)
 			if err != nil {
 				return err
 			}
 			if box.size == 0 || box.end() > total {
-				return fmt.Errorf("media: invalid fragment box %q at %d", string(box.typ[:]), p.fragScanPos)
+				return fmt.Errorf("media: invalid fragment box %q at %d", string(box.typ[:]), pos)
 			}
-			if box.typ == fourCC("moof") && !p.parsedMoofs[box.offset] {
+			if box.typ == fourCC("moof") && !parsed(box.offset) {
 				if box.size > cencMaxMoofBytes {
 					return fmt.Errorf("media: moof too large (%d bytes)", box.size)
 				}
@@ -1685,13 +1720,14 @@ func (p *cencPlan) ensureRange(ctx context.Context, start, end uint64, chunk []b
 				if err != nil {
 					return err
 				}
-				if err := p.loadAndParseMoofLocked(ctx, box, moofBuf); err != nil {
+				if err := take(box, moofBuf); err != nil {
 					return err
 				}
-				p.parsedMoofs[box.offset] = true
-				changed = true
 			}
-			p.fragScanPos = box.end()
+			pos = box.end()
+			p.fragMu.Lock()
+			p.fragScanPos = pos
+			p.fragMu.Unlock()
 		}
 	}
 

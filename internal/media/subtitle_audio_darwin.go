@@ -92,22 +92,26 @@ func decodeSubtitlePCM(ctx context.Context, source string, at time.Duration, emi
 
 	var downmix subtitleDownmix
 	var stereo []float32
-	for ctx.Err() == nil {
+	// next reads one sample buffer in a pool of its own: the reader's
+	// autoreleased temporaries would otherwise gather until the whole
+	// file is read. done ends the read with err.
+	next := func() (done bool, err error) {
+		defer autorelease()()
 		sample := uintptr(output.Send(sel("copyNextSampleBuffer")))
 		if sample == 0 {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return true, ctx.Err()
 			}
 			if objc.Send[int](reader, sel("status")) == 3 {
-				return errSubtitleCodec
+				return true, errSubtitleCodec
 			}
-			return nil
+			return true, nil
 		}
 		pts := subtitleCM.pts(sample).dur()
 		block := cmSampleBufferGetDataBuffer(sample)
 		if block == 0 {
 			cfRelease(sample)
-			continue
+			return false, nil
 		}
 		n := int(cmBlockBufferGetDataLength(block) / 4)
 		if cap(stereo) < n {
@@ -120,10 +124,16 @@ func decodeSubtitlePCM(ctx context.Context, source string, at time.Duration, emi
 		}
 		cfRelease(sample)
 		if rc != 0 {
-			return errSubtitleCodec
+			return true, errSubtitleCodec
 		}
 		if !downmix.emit(pts, stereo, emit) {
-			return nil
+			return true, nil
+		}
+		return false, nil
+	}
+	for ctx.Err() == nil {
+		if done, err := next(); done {
+			return err
 		}
 	}
 	return ctx.Err()

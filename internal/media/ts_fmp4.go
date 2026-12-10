@@ -1830,6 +1830,27 @@ func (route *proxyRoute) rewritePlaylist(ctx context.Context, playlistText strin
 	if err != nil || !route.allowSubTarget(segParsed) {
 		return route.rewriteM3U8(playlistText, base, proxyAddr, token)
 	}
+	// A live window refreshed before it slid starts with the segment probed
+	// last: it holds what it held then. One that failed is tried again after
+	// tsProbeRetry.
+	route.mu.Lock()
+	last, seen := route.tsProbeLast[key]
+	route.mu.Unlock()
+	if seen && last.seg == segURL && (!last.failed || time.Since(last.at) < tsProbeRetry) {
+		return route.rewriteM3U8(playlistText, base, proxyAddr, token)
+	}
+	mark := tsProbeMark{seg: segURL, at: time.Now(), failed: true}
+	defer func() {
+		if ctx.Err() != nil || mark.seg == "" {
+			return // cut short by the player, or HEVC found: nothing to remember
+		}
+		route.mu.Lock()
+		if route.tsProbeLast == nil {
+			route.tsProbeLast = make(map[string]tsProbeMark)
+		}
+		route.tsProbeLast[key] = mark
+		route.mu.Unlock()
+	}()
 
 	probeCtx, cancel := context.WithTimeout(ctx, tsProbeTimeout)
 	defer cancel()
@@ -1854,6 +1875,9 @@ func (route *proxyRoute) rewritePlaylist(ctx context.Context, playlistText strin
 	}
 
 	plan, hasHEVC, err := probeTSHasHEVC(head)
+	if err == nil && !hasHEVC {
+		mark.failed = false // read and found no HEVC: the same segment would not either
+	}
 	if err != nil || !hasHEVC || plan == nil {
 		if err == nil && !hasHEVC && cacheable {
 			// An incomplete probe can also return !hasHEVC. Require a complete
@@ -1875,12 +1899,24 @@ func (route *proxyRoute) rewritePlaylist(ctx context.Context, playlistText strin
 		return route.rewriteM3U8(playlistText, base, proxyAddr, token)
 	}
 
+	mark.seg = ""
 	route.mu.Lock()
 	delete(route.avcProbeGeneration, key)
 	route.hevcRemux = plan
 	route.mu.Unlock()
 	return route.rewriteM3U8ToFMP4(playlistText, base, proxyAddr, token)
 }
+
+// tsProbeMark is the first segment of a variant's playlist probed last
+// for HEVC, and whether the probe failed rather than found none.
+type tsProbeMark struct {
+	seg    string
+	at     time.Time
+	failed bool
+}
+
+// tsProbeRetry is how soon a failed probe of the same segment is tried again.
+const tsProbeRetry = 10 * time.Second
 
 func serveBytesWithRange(w http.ResponseWriter, r *http.Request, contentType string, data []byte) {
 	w.Header().Set("Content-Type", contentType)

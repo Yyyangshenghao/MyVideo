@@ -45,7 +45,9 @@ type subtitleSegment struct {
 
 func (h *subtitleHLS) read(ctx context.Context, at, length time.Duration) (SubtitlePCM, error) {
 	out := newSubtitlePCM(at, length)
+	wait := subtitleLivePoll
 	for len(out.Samples) < cap(out.Samples) {
+		had := len(out.Samples)
 		segments, complete, err := h.playlist(ctx, out.End)
 		if err != nil {
 			return out, err
@@ -78,14 +80,27 @@ func (h *subtitleHLS) read(ctx context.Context, at, length time.Duration) (Subti
 		if complete {
 			return out, io.EOF
 		}
+		// At the live edge: ask again soon after new sound came, else back
+		// off towards half a segment, as a player refreshes a playlist.
+		if len(out.Samples) > had {
+			wait = subtitleLivePoll
+		}
+		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return out, ctx.Err()
-		case <-time.After(300 * time.Millisecond):
+		case <-t.C:
+		}
+		if len(segments) > 0 {
+			wait = min(wait*2, max(subtitleLivePoll, min(segments[len(segments)-1].dur/2, 3*time.Second)))
 		}
 	}
 	return out, nil
 }
+
+// subtitleLivePoll is how soon a live playlist is read again at first.
+const subtitleLivePoll = 300 * time.Millisecond
 
 func (h *subtitleHLS) playlist(ctx context.Context, at time.Duration) ([]subtitleSegment, bool, error) {
 	if h.vod != nil {

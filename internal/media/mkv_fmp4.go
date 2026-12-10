@@ -136,7 +136,17 @@ type mkvRemux struct {
 	done chan struct{}
 	data []byte
 	err  error
+
+	// Guarded by mkvPlan.cacheMu: those waiting for it, and, once none
+	// are, the timer that cancels it after mkvRemuxGrace, as a seek left it.
+	waiters int
+	cancel  context.CancelFunc
+	idle    *time.Timer
 }
+
+// mkvRemuxGrace is how long a remux nobody waits for runs on, for the
+// player asking for it again right away (a retry) to find it in flight.
+const mkvRemuxGrace = 2 * time.Second
 
 type mkvFragment struct {
 	idx  int
@@ -557,30 +567,60 @@ func (p *mkvPlan) remuxSegment(ctx context.Context, idx int) ([]byte, error) {
 		if p.pending == nil {
 			p.pending = make(map[int]*mkvRemux)
 		}
-		job = &mkvRemux{done: make(chan struct{})}
+		jctx, cancel := context.WithCancel(p.life)
+		job = &mkvRemux{done: make(chan struct{}), cancel: cancel}
 		p.pending[idx] = job
-		go p.runRemux(idx, job)
+		go p.runRemux(jctx, idx, job)
+	}
+	job.waiters++
+	if job.idle != nil {
+		job.idle.Stop()
+		job.idle = nil
 	}
 	p.cacheMu.Unlock()
 
 	select {
 	case <-job.done:
+		p.cacheMu.Lock()
+		job.waiters--
+		p.cacheMu.Unlock()
 		return job.data, job.err
 	case <-ctx.Done():
+		p.cacheMu.Lock()
+		job.waiters--
+		if job.waiters == 0 && job.idle == nil && p.pending[idx] == job {
+			// Left by all: a seek elsewhere. Let it go unless asked again soon.
+			job.idle = time.AfterFunc(mkvRemuxGrace, func() {
+				p.cacheMu.Lock()
+				defer p.cacheMu.Unlock()
+				if job.waiters == 0 && p.pending[idx] == job {
+					delete(p.pending, idx)
+					job.cancel()
+				}
+			})
+		}
+		p.cacheMu.Unlock()
 		return nil, ctx.Err()
 	}
 	}
 
-func (p *mkvPlan) runRemux(idx int, job *mkvRemux) {
+func (p *mkvPlan) runRemux(ctx context.Context, idx int, job *mkvRemux) {
 	seg := p.segments[idx]
-	data, err := fetchMKVRange(p.life, p.client, p.source, p.headers, p.head, seg.start, seg.end)
+	data, err := fetchMKVRange(ctx, p.client, p.source, p.headers, p.head, seg.start, seg.end)
 	if err == nil {
 		job.data, err = p.remuxClustersToFMP4(data, uint32(idx+1))
 	}
 	job.err = err
 	p.cacheMu.Lock()
 	defer p.cacheMu.Unlock()
-	delete(p.pending, idx)
+	if p.pending[idx] == job {
+		delete(p.pending, idx)
+	}
+	if job.idle != nil {
+		job.idle.Stop()
+		job.idle = nil
+	}
+	job.cancel()
 	defer close(job.done)
 	if err != nil {
 		return

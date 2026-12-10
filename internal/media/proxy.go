@@ -122,6 +122,7 @@ type proxyRoute struct {
 	hevcRemux          *tsFMP4Plan
 	avcVariants        map[string]bool
 	avcProbeGeneration map[string]string
+	tsProbeLast        map[string]tsProbeMark // by variant: the segment probed last, found no HEVC in
 	cachedBody         []byte
 	cachedType         string
 	cachedAt           time.Time
@@ -1078,7 +1079,7 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if route.split != nil && route.split.current() == splitOn && r.Method == http.MethodGet && leaf == "seg.ts" {
 		// The picture alone, cut from the segment audio.ts plays the sound of.
-		ts, err := route.split.segment(target, route.fetchTS)
+		ts, err := route.split.segment(reqCtx, target, route.fetchTS)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return

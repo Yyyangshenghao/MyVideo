@@ -74,7 +74,15 @@ type flvReader struct {
 	video, audio *InitTrackMeta
 	meta         flvMeta
 	hdr          [11]byte
+	// skim, as scan lays a file out, reads of a frame's tag only its head
+	// and skips the rest: what a frame is, not its data, is wanted.
+	skim    bool
+	skimBuf [flvSkimHead]byte
 }
+
+// flvSkimHead is how much of a frame's tag a skimming flvReader reads: its
+// headers, and an MP3 frame header.
+const flvSkimHead = 32
 
 // frameReader is what a live stream's frames are read from: an FLV's tags,
 // or an MPEG-TS's packets (ts_live.go).
@@ -130,14 +138,22 @@ func (d *flvReader) next() (flvFrame, error) {
 			return flvFrame{}, fmt.Errorf("media: invalid FLV tag at %d", d.pos)
 		}
 		ts := int64(uint32(h[7])<<24 | uint32(h[4])<<16 | uint32(h[5])<<8 | uint32(h[6]))
-		data := make([]byte, size+4) // and its PreviousTagSize
-		if n, err := io.ReadFull(d.r, data); err != nil && n < size {
-			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
-				return flvFrame{}, io.EOF
+		var data []byte
+		if d.skim && kind != flvTagScript && size > flvSkimHead {
+			var err error
+			if data, err = d.skimTag(kind, size); err != nil {
+				return flvFrame{}, err
 			}
-			return flvFrame{}, err
+		} else {
+			data = make([]byte, size+4) // and its PreviousTagSize
+			if n, err := io.ReadFull(d.r, data); err != nil && n < size {
+				if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+					return flvFrame{}, io.EOF
+				}
+				return flvFrame{}, err
+			}
+			data = data[:size]
 		}
-		data = data[:size]
 		at := d.pos
 		d.pos += 11 + int64(size) + 4
 		var (
@@ -163,6 +179,49 @@ func (d *flvReader) next() (flvFrame, error) {
 			return f, nil
 		}
 	}
+}
+
+// skimTag reads a frame's tag of size bytes past its header: all of a
+// codec config, which the frames after it need, else only its head, the
+// rest skipped. A frame's data is then cut short: skimming is for scan,
+// which looks at what each frame is, not what it holds.
+func (d *flvReader) skimTag(kind byte, size int) ([]byte, error) {
+	head := d.skimBuf[:]
+	if _, err := io.ReadFull(d.r, head); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		return nil, err
+	}
+	config := false
+	switch kind {
+	case flvTagVideo:
+		if head[0]&0x80 != 0 {
+			config = head[0]&0x0f == 0 // Enhanced RTMP SequenceStart
+		} else {
+			config = head[1] == 0
+		}
+	case flvTagAudio:
+		config = head[0]>>4 == 10 && head[1] == 0 // AAC AudioSpecificConfig
+	}
+	if config {
+		data := make([]byte, size+4)
+		copy(data, head)
+		if n, err := io.ReadFull(d.r, data[len(head):]); err != nil && len(head)+n < size {
+			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+				return nil, io.EOF
+			}
+			return nil, err
+		}
+		return data[:size], nil
+	}
+	if n, err := io.CopyN(io.Discard, d.r, int64(size-len(head)+4)); err != nil && len(head)+int(n) < size {
+		if errors.Is(err, io.EOF) {
+			return nil, io.EOF
+		}
+		return nil, err
+	}
+	return head, nil
 }
 
 // videoTag reads a video tag: H.264 or HEVC, as legacy FLV (codec 7, and 12
@@ -668,6 +727,7 @@ func (p *flvPlan) indexByMeta(m flvMeta, first int64) bool {
 // scan reads the file on to lay out its segments, which its onMetaData
 // does not, carrying on by range where its body breaks.
 func (p *flvPlan) scan(d *flvReader, pending []flvFrame, body io.ReadCloser) {
+	d.skim = true
 	segStart, segPos, last := int64(-1), int64(0), int64(0)
 	see := func(f flvFrame) {
 		last = max(last, f.dts)

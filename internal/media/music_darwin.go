@@ -102,11 +102,16 @@ func (m *Music) run() {
 	defer close(m.done)
 	t := time.NewTicker(100 * time.Millisecond)
 	defer t.Stop()
-	for {
+	for tick := 0; ; tick++ {
 		select {
 		case <-m.stop:
 			return
 		case <-t.C:
+		}
+		// Paused and still, it has nothing to service but now and then:
+		// a page of music held ready need not wake the CPU ten times a second.
+		if tick%10 != 0 && !m.Playing() && !m.l.Seeking() {
+			continue
 		}
 		deadline := time.Now().Add(time.Minute)
 		_, err, _ := m.l.poll(&deadline)
