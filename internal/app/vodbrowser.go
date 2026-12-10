@@ -202,11 +202,8 @@ func (a *App) submitSearch(st *vodState) {
 	if q == "" {
 		return
 	}
-	if r, ok := st.p.(vod.LinkResolver); ok {
-		if id, ok := r.Resolve(q); ok {
-			a.openVideo(st, nil, vod.Video{ID: id, Title: q})
-			return
-		}
+	if a.openLink(q) { // a video's or a room's link, of any platform
+		return
 	}
 	p := st.p
 	st.searched = q

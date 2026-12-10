@@ -59,6 +59,8 @@ type playerWindow struct {
 	chosenQuality string      // the quality it played at before it saved
 	saveTimer     *time.Timer // the save waiting saverAfter
 
+	surface nativeSurface // where its picture's layer shows
+
 	chat       *liveDanmaku
 	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
 	dmDraft    string             // the danmaku being typed
@@ -178,7 +180,7 @@ func (pw *playerWindow) load(line int) {
 		for i := line; i < len(stream.URLs); i++ {
 			pw.setStatus(fmt.Sprintf("正在连接线路 %d/%d…", i+1, len(stream.URLs)))
 			lctx, lcancel := context.WithTimeout(ctx, lineTimeout)
-			p, err := openStream(lctx, stream.URLs[i], stream.Headers)
+			p, err := openStream(lctx, stream.URLs[i], stream.Headers, true)
 			lcancel()
 			if ctx.Err() != nil {
 				if p != nil {
@@ -315,9 +317,20 @@ func (pw *playerWindow) dropped() {
 }
 
 func (pw *playerWindow) view(c *ui.Context) {
-	c.SetTheme(appTheme)
+	c.SetTheme(playerTheme)
 	pw.app.watch(pw)
-	stage := ui.Box(c.Key("stage")).Fill().Center().Clip().Background(colSidebar)
+	pw.surface.begin(pw.win)
+	defer pw.surface.end()
+	pw.surface.background(c, colSidebar)
+	// The root is clear for the picture's layer; the widgets in it, their
+	// menus and tooltips, take appTheme as ever.
+	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() { pw.stage(c) })
+	pw.keys(c)
+}
+
+// stage is the picture with the title and the controls over it.
+func (pw *playerWindow) stage(c *ui.Context) {
+	stage := ui.Box(c.Key("stage")).Fill().Center().Clip()
 	shown := pw.hud.show(c, stage, pw.player == nil || pw.hudHeld)
 	trafficLights(pw.win, shown)
 	if !shown {
@@ -348,7 +361,6 @@ func (pw *playerWindow) view(c *ui.Context) {
 		pw.bar.flashView(c)
 		pw.noticeView(c)
 	})
-	pw.keys(c)
 }
 
 // heading is the room's title and who streams it, over the top of the
@@ -375,7 +387,7 @@ func (pw *playerWindow) heading(c *ui.Context) {
 // picture is the stream, or what keeps it.
 func (pw *playerWindow) picture(c *ui.Context) {
 	if p := pw.player; p != nil {
-		if p.view(c).DoubleClicked() {
+		if pw.surface.picture(c, p).DoubleClicked() {
 			pw.win.ToggleFullScreen()
 		}
 		if err := p.Err(); err != nil {

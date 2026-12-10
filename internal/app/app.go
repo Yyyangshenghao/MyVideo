@@ -76,6 +76,9 @@ type App struct {
 	historyKind     int    // watchAll…
 	historyPlatform string // the platform shown, "" all
 
+	toastMsg string    // what the toast at the bottom of the browser says
+	toastAt  time.Time // since when
+
 	// 关注直播: the followed rooms on air, on every platform, and its panel.
 	follow      followWatch
 	followsOpen bool
@@ -128,8 +131,15 @@ func Run() error {
 		return nil
 	}
 	startLog(logDir()) // after the lock: a second instance would rotate the first's log
-	mygo.App.OnSecondInstance(func([]string, string) { mygo.App.Focus() })
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		mygo.App.Focus()
+		for _, s := range args { // MyVideo <link>: open it in the running one
+			if a.win != nil && a.openLink(s) {
+				break
+			}
+		}
+	})
 	for _, s := range a.sites2 {
 		if p, ok := s.(interface{ UseProfile(dir string) }); ok { // a live site with an account: Huya
 			p.UseProfile(dataDir(s.ID()))
@@ -197,6 +207,11 @@ func Run() error {
 				a.win.Update(a.networkBack)
 			}
 		})
+		for _, s := range append([]string{os.Getenv("MYVIDEO_OPEN")}, os.Args[1:]...) {
+			if s != "" && a.openLink(s) { // MyVideo <link>
+				break
+			}
+		}
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			a.flushPrefs()
 			a.watchLog.flush()

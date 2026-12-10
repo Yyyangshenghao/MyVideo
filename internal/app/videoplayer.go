@@ -65,6 +65,7 @@ type videoWindow struct {
 	boostSpeed float64 // how fast it plays while → is held
 	wheel      speedWheel
 	bar        barState
+	surface    nativeSurface // where its picture's layer shows, in a window of its own
 }
 
 type commentList struct {
@@ -248,7 +249,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 			c := stream.Candidates[i]
 			vw.setStatus(fmt.Sprintf("正在缓冲（%s，线路 %d/%d）…", stream.Quality.Name, i+1, len(stream.Candidates)))
 			cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
-			pl, err := openMedia(cctx, c.URL, c.Options, true)
+			pl, err := openMedia(cctx, c.URL, c.Options, true, vw.embed == nil)
 			ccancel()
 			if ctx.Err() != nil {
 				if pl != nil {
@@ -372,15 +373,22 @@ func (vw *videoWindow) noteWatched(part string, at, dur time.Duration) {
 }
 
 func (vw *videoWindow) view(c *ui.Context) {
-	c.SetTheme(appTheme)
+	c.SetTheme(playerTheme)
 	if vw.embed == nil {
 		vw.app.watch(vw)
 	}
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
-		vw.stage(c)
-		if vw.sidebar {
-			vw.side_(c)
-		}
+	vw.surface.begin(vw.win)
+	defer vw.surface.end()
+	vw.surface.background(c, colSidebar)
+	// The root is clear for the picture's layer; the widgets in it, their
+	// menus and tooltips, take appTheme as ever.
+	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			vw.stage(c)
+			if vw.sidebar {
+				vw.side_(c)
+			}
+		})
 	})
 	vw.keys(c)
 }
@@ -514,7 +522,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		})
 		return
 	}
-	if pl.view(c).OnClick(vw.togglePlay).DoubleClicked() {
+	if vw.surface.picture(c, pl).OnClick(vw.togglePlay).DoubleClicked() {
 		vw.toggleFull()
 	}
 	if err := pl.Err(); err != nil {
@@ -524,7 +532,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 			vw.loadFrom(vw.part, 0, pl.Position(), vw.cand+1, true)
 		} else {
 			vw.stop()
-			vw.err = fmt.Errorf("播放中断：%v", err)
+			vw.err = fmt.Errorf("播放中断：%s", humanErr(err))
 		}
 		return
 	}
@@ -713,8 +721,7 @@ func (vw *videoWindow) nudge(d time.Duration) {
 
 // side_ is the panel beside the picture.
 func (vw *videoWindow) side_(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c.Key("side")).Width(340).Background(t.Background).Children(func() {
+	ui.Column(c.Key("side")).Width(340).Background(appTheme.Background).Children(func() {
 		if ownControls && vw.embed == nil && !vw.win.IsFullScreen() {
 			// The window's buttons take the title bar; the tabs go under it.
 			ui.Row(c).Height(44).Shrink(0).Padding(0, 8).AlignItems(ui.Center).DragWindow().Children(func() {

@@ -496,6 +496,7 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		c.OnShortcut(ui.Cmd, numberKeys[i], func() { a.switchTo(p) })
 	}
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.windowsOpen = !a.windowsOpen })
+	c.OnShortcut(ui.Cmd, ui.KeyL, a.openClipboardLink)
 	c.OnShortcut(ui.Cmd, ui.KeyComma, func() {
 		if a.settingsOpen {
 			a.closeSettings()

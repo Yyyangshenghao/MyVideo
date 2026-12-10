@@ -18,7 +18,13 @@ import (
 type streamPlayer struct {
 	live   *media.Live
 	engine *ui.VideoPlayer
-	bitmap *ui.Bitmap
+	bitmap *ui.Bitmap   // nil until the first picture, and while a layer shows it
+	native bool         // opened without pixels, for a layer (native.go) to show
+	layer  *media.Layer // made as it first shows
+	width  int          // the picture's size, of a native one
+	height int
+	// shownNative is whether its layer has shown a picture, logged once.
+	shownNative bool
 	vod    bool // seekable, and ends
 	ended  bool
 	paused bool
@@ -40,16 +46,22 @@ const (
 
 var errStalled = errors.New("画面长时间没有更新")
 
-// openStream opens a live stream and waits for its first picture.
-func openStream(ctx context.Context, rawURL string, headers map[string]string) (*streamPlayer, error) {
-	return openMedia(ctx, rawURL, media.StreamOptions{Headers: headers}, false)
+// openStream opens a live stream and waits for its first picture; native
+// opens it for a layer to show (native.go).
+func openStream(ctx context.Context, rawURL string, headers map[string]string, native bool) (*streamPlayer, error) {
+	return openMedia(ctx, rawURL, media.StreamOptions{Headers: headers}, false, native)
 }
 
 // openMedia opens rawURL, a video on demand when vod, and waits for its
-// first picture.
-func openMedia(ctx context.Context, rawURL string, opts media.StreamOptions, vod bool) (*streamPlayer, error) {
-	return openPlayer(ctx, vod, func() (*media.Live, error) {
-		if vod {
+// first picture; native opens it without pixels, for a layer to show,
+// where nativeVideo.
+func openMedia(ctx context.Context, rawURL string, opts media.StreamOptions, vod, native bool) (*streamPlayer, error) {
+	native = native && nativeVideo
+	return openPlayer(ctx, vod, native, func() (*media.Live, error) {
+		switch {
+		case native:
+			return media.OpenNativeWithOptions(ctx, rawURL, opts, vod)
+		case vod:
 			return media.OpenVideoWithOptions(ctx, rawURL, opts)
 		}
 		return media.OpenLiveWithOptions(ctx, rawURL, opts)
@@ -73,7 +85,7 @@ func (p *streamPlayer) preroll(ctx context.Context) {
 	}
 }
 
-func openPlayer(ctx context.Context, vod bool, open func() (*media.Live, error)) (*streamPlayer, error) {
+func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live, error)) (*streamPlayer, error) {
 	live, err := open()
 	if err != nil {
 		return nil, err
@@ -82,6 +94,17 @@ func openPlayer(ctx context.Context, vod bool, open func() (*media.Live, error))
 	defer stop()
 	if vp := live.Player(); vp != nil {
 		return &streamPlayer{live: live, engine: vp, vod: vod, waitFrom: time.Now()}, nil
+	}
+	if native { // the layer draws the first picture itself: wait until the item can play
+		w, h, err := live.WaitReady()
+		if err != nil {
+			live.Close()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
+		return &streamPlayer{live: live, native: true, vod: vod, width: w, height: h, waitFrom: time.Now()}, nil
 	}
 	f, err := live.Next()
 	if err != nil {
@@ -128,6 +151,10 @@ func (p *streamPlayer) Close() {
 	}
 	p.closed = true
 	p.bitmap = nil
+	if p.layer != nil {
+		p.layer.Close()
+		p.layer = nil
+	}
 	p.live.Close()
 }
 
@@ -142,7 +169,7 @@ func (p *streamPlayer) Size() (w, h int) {
 	if p.bitmap != nil {
 		return p.bitmap.Size()
 	}
-	return 0, 0
+	return p.width, p.height
 }
 
 // update takes the decoder's newest picture and notes a stall.
@@ -168,7 +195,7 @@ func (p *streamPlayer) update(now time.Time) {
 			p.ended = true
 		}
 	} else {
-		f, err := p.live.Frame()
+		f, err := p.live.Frame() // with a layer, it services the clock and the seeks
 		if err == io.EOF && p.vod {
 			p.ended = true
 			return
@@ -177,9 +204,22 @@ func (p *streamPlayer) update(now time.Time) {
 			p.err = err
 			return
 		}
-		if f.Image != nil {
-			p.bitmap.Update(f.Image)
+		switch {
+		case f.Image != nil:
+			if p.bitmap == nil {
+				p.bitmap = ui.NewBitmap(f.Image)
+			} else {
+				p.bitmap.Update(f.Image)
+			}
 			p.waitFrom = now
+		case p.native:
+			// No pixels: the picture moves as the position does, and
+			// nothing is due before the layer shows.
+			pos := p.live.Position()
+			if p.layer == nil || p.layer.Hidden() || !p.layer.Ready() && !p.hasPos || p.hasPos && pos != p.lastPos {
+				p.waitFrom = now
+			}
+			p.lastPos, p.hasPos = pos, true
 		}
 	}
 	limit := stallAfter

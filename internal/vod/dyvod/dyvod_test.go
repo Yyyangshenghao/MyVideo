@@ -329,3 +329,20 @@ func TestLibraryFeedsNeedLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestResolve(t *testing.T) {
+	p := &Provider{}
+	for in, want := range map[string]string{
+		"https://www.douyin.com/video/7412345678901234567":                        "7412345678901234567",
+		"https://www.iesdouyin.com/share/video/7412345678901234567/?region=CN":    "7412345678901234567",
+		"https://www.douyin.com/user/MS4wLjAB?modal_id=7412345678901234567&vid=1": "7412345678901234567",
+		"7412345678901234567":            "7412345678901234567",
+		"猫猫":                             "",
+		"https://live.douyin.com/123456": "",
+	} {
+		got, ok := p.Resolve(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("Resolve(%q) = %q %v, want %q", in, got, ok, want)
+		}
+	}
+}

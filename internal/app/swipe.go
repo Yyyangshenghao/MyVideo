@@ -180,7 +180,7 @@ func prepare(ctx context.Context, p vod.Provider, id, pref string) (d *vod.Detai
 	}
 	for i, c := range s.Candidates {
 		cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
-		pl, err = openMedia(cctx, c.URL, c.Options, true)
+		pl, err = openMedia(cctx, c.URL, c.Options, true, false) // played in the browser too: pixels
 		ccancel()
 		if ctx.Err() != nil {
 			if pl != nil {

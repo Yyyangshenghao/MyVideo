@@ -140,6 +140,7 @@ func (a *App) view(c *ui.Context) {
 	a.settingsSheet(c)
 	a.loginSheet(c)
 	a.verifyView(c)
+	a.toastView(c)
 }
 
 // pageChips are the platform's pages under the title bar: its feeds of
@@ -378,6 +379,9 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 		Label("搜索直播间").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Submitted() {
 		q := strings.TrimSpace(st.query)
 		if q == "" {
+			return
+		}
+		if a.openLink(q) { // a room's or a video's link, of any platform
 			return
 		}
 		st.searched = q
