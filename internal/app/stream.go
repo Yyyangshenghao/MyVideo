@@ -25,11 +25,11 @@ type streamPlayer struct {
 	height int
 	// shownNative is whether its layer has shown a picture, logged once.
 	shownNative bool
-	vod    bool // seekable, and ends
-	ended  bool
-	paused bool
-	closed bool
-	err    error
+	vod         bool // seekable, and ends
+	ended       bool
+	paused      bool
+	closed      bool
+	err         error
 	// waitFrom is since when the playing stream has shown no new picture.
 	waitFrom, lastUpdate time.Time
 	lastPos              time.Duration
