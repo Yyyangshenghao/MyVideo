@@ -327,6 +327,15 @@ func (a *App) savePrefs() {
 	if path == "" {
 		return
 	}
+	if b, err := json.MarshalIndent(a.currentPrefs(), "", "  "); err == nil {
+		if err := writeFileAtomic(path, b); err != nil {
+			log.Printf("myvideo: settings: %v", err)
+		}
+	}
+}
+
+// currentPrefs is what settings.json keeps of the app as it is now.
+func (a *App) currentPrefs() prefs {
 	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Danmaku: a.danmaku}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
@@ -337,11 +346,7 @@ func (a *App) savePrefs() {
 			pr.Disabled = append(pr.Disabled, p.id)
 		}
 	}
-	if b, err := json.MarshalIndent(pr, "", "  "); err == nil {
-		if err := writeFileAtomic(path, b); err != nil {
-			log.Printf("myvideo: settings: %v", err)
-		}
-	}
+	return pr
 }
 
 // platformFor is the platform with id, or nil.

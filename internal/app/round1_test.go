@@ -144,3 +144,19 @@ func TestReconnectWait(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupRoundTrip(t *testing.T) {
+	pr := prefs{Platform: "bilibili", Disabled: []string{"douyin"}, Autoplay: autoplayStop,
+		Danmaku: danmakuPrefs{Block: []string{"剧透"}}, Special: []*specialFollow{{Platform: "huya", ID: "1", User: "a"}}}
+	b, err := encodeBackup(pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeBackup(b)
+	if err != nil || got.Platform != "bilibili" || got.Autoplay != autoplayStop || len(got.Special) != 1 || got.Danmaku.Block[0] != "剧透" {
+		t.Fatalf("decoded %+v, %v", got, err)
+	}
+	if _, err := decodeBackup([]byte(`{"platform":"huya"}`)); err == nil {
+		t.Error("a settings.json not exported taken for a backup")
+	}
+}

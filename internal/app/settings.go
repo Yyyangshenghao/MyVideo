@@ -18,6 +18,7 @@ const (
 	settingsHotkeys         // 全局快捷键
 	settingsPlayback        // 播放
 	settingsDanmaku         // 弹幕
+	settingsAbout           // 关于
 )
 
 var settingsSections = []settingsSection{
@@ -25,6 +26,7 @@ var settingsSections = []settingsSection{
 	settingsHotkeys:  {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
 	settingsPlayback: {name: "播放", note: "播放窗口怎么开，直播和视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
 	settingsDanmaku:  {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
+	settingsAbout:    {name: "关于", note: "版本、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
 }
 
 // danmakuChoice is a row of 弹幕 in 设置: chips over labels for values,
