@@ -259,7 +259,7 @@ func refreshCorner(c *ui.Context, l *videoList, page func()) {
 	box.Children(func() {
 		page()
 		btn := ui.ButtonBase(c.Key("feed-refresh")).Absolute().Right(24).Bottom(24).ZIndex(10).
-			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新（"+cmdName("R")+"）").Transition(hoverFade)
+			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新（" + cmdName("R") + "）").Transition(hoverFade)
 		shown := float32(0.4)
 		if near {
 			shown = 1
