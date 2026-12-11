@@ -48,16 +48,16 @@ type App struct {
 
 	// 播放窗口: the panel controlling every player window.
 	windowsOpen     bool
-	soloAudio       bool               // only the window in front is heard
-	multiWindow     bool               // a click opens a window of its own, not in place of the last
-	quality         map[string]string  // 默认清晰度 by platform id: one of defaultQualities
-	liveQuality     map[string]string  // 直播默认清晰度 by platform id: one of liveQualities
-	saver           bool               // live rooms behind the one in front play at their least quality
-	autoplay        string             // 播完后: one of autoplayChoices
-	inPlace         managed            // what opens now takes the place of this window (autoplay)
-	trayOn          bool               // 菜单栏图标: the icon shows, and closing the browser keeps the app
+	soloAudio       bool              // only the window in front is heard
+	multiWindow     bool              // a click opens a window of its own, not in place of the last
+	quality         map[string]string // 默认清晰度 by platform id: one of defaultQualities
+	liveQuality     map[string]string // 直播默认清晰度 by platform id: one of liveQualities
+	saver           bool              // live rooms behind the one in front play at their least quality
+	autoplay        string            // 播完后: one of autoplayChoices
+	inPlace         managed           // what opens now takes the place of this window (autoplay)
+	trayOn          bool              // 菜单栏图标: the icon shows, and closing the browser keeps the app
 	tray            *mygo.Tray
-	quitting        bool // a quit is under way: the browser closes for good
+	quitting        bool               // a quit is under way: the browser closes for good
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	blockDraft      string             // the block word being typed in 设置 › 弹幕
