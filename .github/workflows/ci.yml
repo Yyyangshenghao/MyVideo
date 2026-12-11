@@ -1,8 +1,15 @@
 name: CI
 
+# A private repository pays for its runners' minutes, macOS's ten times
+# Linux's: a push runs Linux and Windows, Linux also vetting the macOS
+# build (MyVideo has no cgo), and macOS runs only when started by hand
+# (Actions › CI › Run workflow). Changes to the docs alone run nothing.
 on:
   push:
+    paths-ignore: ["**.md", "LICENSE", "NOTICE"]
   pull_request:
+    paths-ignore: ["**.md", "LICENSE", "NOTICE"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,12 +24,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["macos-latest", "windows-latest", "ubuntu-latest"]') || fromJSON('["windows-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -36,6 +43,14 @@ jobs:
 
       - name: go vet
         run: go vet ./...
+
+      # The macOS build's own files (AVPlayerLayer, the traffic lights…),
+      # vetted without a macOS runner; and the release build's.
+      - name: go vet (macOS, release)
+        if: runner.os == 'Linux'
+        run: |
+          GOOS=darwin GOARCH=arm64 go vet ./...
+          go vet -tags mygo_nodownload,mygo_noinspector ./...
 
       - name: mygo vet
         run: go tool mygo vet .

@@ -54,7 +54,7 @@ go run ./cmd/sitecheck huya room 10188   # 详情、清晰度、取流
 go tool mygo vet .                   # MyGo 的 UI 生命周期检查
 ```
 
-CI（`.github/workflows/ci.yml`）在 macOS、Windows、Linux 上跑 gofmt、go vet、mygo vet 和 `go test -short`。
+CI（`.github/workflows/ci.yml`）每次推送在 Linux、Windows 上跑 gofmt、go vet、mygo vet 和 `go test -short`，Linux 上还交叉 vet macOS 和 release 构建；macOS 上的测试按分钟计费贵 10 倍，只在 Actions › CI › Run workflow 手动触发时跑。只改文档不触发。
 
 ## 开发监控（只在开发版）
 
