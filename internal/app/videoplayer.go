@@ -66,6 +66,7 @@ type videoWindow struct {
 	wheel      speedWheel
 	bar        barState
 	surface    nativeSurface // where its picture's layer shows, in a window of its own
+	pip        pipState      // 小窗: what it was before
 
 	nextAt       time.Time // when the next video plays, the video having ended (autoplay.go)
 	nextCanceled bool      // 取消连播 was clicked: it stays ended
@@ -440,6 +441,9 @@ func (vw *videoWindow) keys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &vw.muted, &vw.volume, vw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyF, vw.toggleFull)
 	c.OnWindowShortcut(0, ui.KeyD, vw.toggleDanmaku)
+	if vw.embed == nil { // the browser's swipe page is no window to shrink
+		pipKeys(c, vw)
+	}
 	c.OnWindowShortcut(0, ui.KeyBracketLeft, func() { vw.stepSpeed(-1) })
 	c.OnWindowShortcut(0, ui.KeyBracketRight, func() { vw.stepSpeed(1) })
 	c.OnWindowShortcut(0, ui.KeyEqual, func() { vw.setSpeed(1, true) })
@@ -491,7 +495,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			})
 		}, func() {
 			if vw.embed == nil {
-				windowActions(c, vw.app, vw.win)
+				windowActions(c, vw.app, vw.win, vw)
 			}
 		})
 		if vw.swipe != nil && vw.player != nil {

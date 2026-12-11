@@ -143,10 +143,18 @@ func iconButton(c *ui.Context, icon *ui.SVG, label string, on *bool) ui.Element 
 }
 
 // windowActions are the buttons of the title bar for a player's window of
-// its own: back to the browser, and keeping it on top.
-func windowActions(c *ui.Context, a *App, win *mygo.Window) {
+// its own: back to the browser, a screenshot, the small window, and
+// keeping it on top.
+func windowActions(c *ui.Context, a *App, win *mygo.Window, m playerActions) {
 	if iconButton(c.Key("home"), iconHome, "回到主窗口", nil).Clicked() {
 		a.showMain()
+	}
+	if iconButton(c.Key("snapshot"), iconCamera, "截图（S）", nil).Clicked() {
+		m.snapshot()
+	}
+	pip := m.inPip()
+	if iconButton(c.Key("pip"), iconPip, "小窗（P）", &pip).Clicked() {
+		m.togglePip()
 	}
 	top := win.IsAlwaysOnTop()
 	if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {

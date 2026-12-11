@@ -33,3 +33,15 @@ func TestNextVideo(t *testing.T) {
 		}
 	}
 }
+
+func TestFileName(t *testing.T) {
+	for in, want := range map[string]string{
+		`a/b:c*d?"e"<f>|g`: "a b c d e f g",
+		"  多  空格\n换行 ":     "多 空格 换行",
+		"一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十多出来": "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+	} {
+		if got := fileName(in); got != want {
+			t.Errorf("fileName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

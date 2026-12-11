@@ -60,6 +60,7 @@ type playerWindow struct {
 	saveTimer     *time.Timer // the save waiting saverAfter
 
 	surface nativeSurface // where its picture's layer shows
+	pip     pipState      // 小窗: what it was before
 
 	chat       *liveDanmaku
 	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
@@ -354,7 +355,7 @@ func (pw *playerWindow) stage(c *ui.Context) {
 				}
 				ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() { pw.heading(c) })
 			})
-		}, func() { windowActions(c, pw.app, pw.win) })
+		}, func() { windowActions(c, pw.app, pw.win, pw) })
 		bottom := fade(hudBottom(c), shown)
 		pw.hudHeld = bottom.Hovered() || pw.typing || pw.bar.held()
 		bottom.Children(func() { pw.controls(c) })
@@ -535,6 +536,7 @@ func (pw *playerWindow) keys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeySpace, pw.togglePlay)
 	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &pw.muted, &pw.volume, pw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyF, pw.win.ToggleFullScreen)
+	pipKeys(c, pw)
 	if pw.chatReader() != nil {
 		c.OnWindowShortcut(0, ui.KeyD, pw.toggleDanmaku)
 	}
