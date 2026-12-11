@@ -188,7 +188,9 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 	pw.sending = true
 	d := pw.detail
 	go func() {
-		err := sender.SendDanmaku(context.Background(), d, text)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err := sender.SendDanmaku(ctx, d, text)
 		pw.win.Update(func() {
 			pw.sending = false
 			if err != nil {

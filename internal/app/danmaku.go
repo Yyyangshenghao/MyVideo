@@ -53,6 +53,7 @@ func (s *danmakuPrefs) lanes(h float32) int { return max(1, int(h*s.area()/s.lan
 // danmakuLayer flies a part's danmaku over the picture, reading its
 // segments as playback reaches them.
 type danmakuLayer struct {
+	ctx     context.Context // its reads end with it, as its window closes
 	p       vod.Provider
 	partID  string
 	segs    map[int][]vod.Danmaku // by segment index, sorted by time
@@ -63,8 +64,8 @@ type danmakuLayer struct {
 	style   *danmakuPrefs // the App's, read each frame so 设置 shows at once
 }
 
-func newDanmakuLayer(p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
-	return &danmakuLayer{p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, update: update, on: true, style: style}
+func newDanmakuLayer(ctx context.Context, p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
+	return &danmakuLayer{ctx: ctx, p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, update: update, on: true, style: style}
 }
 
 // want reads segment i if it is not read or reading.
@@ -78,7 +79,7 @@ func (d *danmakuLayer) want(i int) {
 	d.loading[i] = true
 	p, part := d.p, d.partID
 	go func() {
-		ds, _ := p.DanmakuSegment(context.Background(), part, i)
+		ds, _ := p.DanmakuSegment(d.ctx, part, i)
 		sort.Slice(ds, func(a, b int) bool { return ds[a].At < ds[b].At })
 		dups := repeats(ds)
 		d.update(func() {

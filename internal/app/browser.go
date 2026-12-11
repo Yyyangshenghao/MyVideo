@@ -515,7 +515,9 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 			if !st.catsBusy {
 				st.catsBusy = true
 				go func() {
-					cats, err := s.Categories(context.Background())
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					cats, err := s.Categories(ctx)
 					a.win.Update(func() { st.cats, st.catsErr, st.catsBusy = cats, err, false })
 				}()
 			}

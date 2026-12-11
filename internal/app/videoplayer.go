@@ -38,7 +38,6 @@ type videoWindow struct {
 	danmaku    *danmakuLayer
 	status     string
 	err        error
-	cancel     context.CancelFunc
 	muted      bool
 	volume     float64
 	speed      float64 // how fast it plays, but while → is held
@@ -67,6 +66,10 @@ type videoWindow struct {
 	bar        barState
 	surface    nativeSurface // where its picture's layer shows, in a window of its own
 	pip        pipState      // 小窗: what it was before
+
+	ctx    context.Context    // the window's: its reads beside the video end with it
+	cancel context.CancelFunc // the video's load in flight
+	done   context.CancelFunc // ends ctx, as the window closes
 
 	nextAt       time.Time // when the next video plays, the video having ended (autoplay.go)
 	nextCanceled bool      // 取消连播 was clicked: it stays ended
@@ -119,6 +122,9 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 	watchFrame(vw.win)
 	vw.seq = a.track(vw)
 	vw.win.OnClosed(func() {
+		if vw.done != nil {
+			vw.done()
+		}
 		a.untrack(vw)
 		vw.report(true)
 		vw.stop()
@@ -290,7 +296,7 @@ func (vw *videoWindow) adopt(r *readyVideo) {
 func (vw *videoWindow) useStream(part int, partID string, stream vod.Stream) {
 	if vw.danmaku == nil || vw.danmaku.partID != partID {
 		on := vw.danmaku == nil && vw.embed == nil && !vw.app.danmaku.Hide || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
-		vw.danmaku = newDanmakuLayer(vw.st.p, partID, &vw.app.danmaku, vw.win.Update)
+		vw.danmaku = newDanmakuLayer(vw.context(), vw.st.p, partID, &vw.app.danmaku, vw.win.Update)
 		vw.danmaku.on = on
 	}
 	vw.part, vw.stream, vw.quality = part, stream, stream.Quality.Name
@@ -1068,9 +1074,9 @@ func (vw *videoWindow) loadSeries(d *vod.Detail) {
 		return
 	}
 	vw.seriesFor = d
-	id := d.ID
+	id, ctx := d.ID, vw.context()
 	go func() {
-		vs, err := sl.SeriesItems(context.Background(), id)
+		vs, err := sl.SeriesItems(ctx, id)
 		if err != nil {
 			log.Printf("%s series: %v", id, err)
 		}
@@ -1090,9 +1096,9 @@ func (vw *videoWindow) loadComments() {
 	}
 	cl.loading, cl.err = true, nil
 	gen, cursor, newest, target := cl.gen, cl.next, cl.newest, cl.target
-	p := vw.st.p
+	p, ctx := vw.st.p, vw.context()
 	go func() {
-		cp, err := p.Comments(context.Background(), target, cursor, newest)
+		cp, err := p.Comments(ctx, target, cursor, newest)
 		vw.win.Update(func() {
 			if gen != cl.gen {
 				return
@@ -1136,4 +1142,14 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			})
 		}
 	})
+}
+
+// context is the window's context, which its reads beside the video use:
+// comments, related videos, the collection, danmaku. It ends as the window
+// closes; the browser's swipe page's never does.
+func (vw *videoWindow) context() context.Context {
+	if vw.ctx == nil {
+		vw.ctx, vw.done = context.WithCancel(context.Background())
+	}
+	return vw.ctx
 }

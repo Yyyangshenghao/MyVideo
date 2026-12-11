@@ -5,7 +5,6 @@ package app
 // video, after a countdown that can be canceled or skipped.
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"time"
@@ -43,9 +42,9 @@ func (vw *videoWindow) loadRelated() {
 		return
 	}
 	vw.relLoaded = true
-	p, id := vw.st.p, vw.video.ID
+	p, id, ctx := vw.st.p, vw.video.ID, vw.context()
 	go func() {
-		vs, err := p.Related(context.Background(), id)
+		vs, err := p.Related(ctx, id)
 		if err != nil {
 			log.Printf("%s related: %v", id, err)
 		}

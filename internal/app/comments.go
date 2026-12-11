@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -409,9 +408,9 @@ func (vw *videoWindow) loadReplies(id string) {
 		return
 	}
 	th.loading, th.err = true, nil
-	gen, cursor, target, p := cl.gen, th.next, cl.target, vw.st.p
+	gen, cursor, target, p, ctx := cl.gen, th.next, cl.target, vw.st.p, vw.context()
 	go func() {
-		cp, err := p.Replies(context.Background(), target, id, cursor)
+		cp, err := p.Replies(ctx, target, id, cursor)
 		vw.win.Update(func() {
 			if gen != cl.gen {
 				return

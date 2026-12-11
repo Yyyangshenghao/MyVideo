@@ -167,7 +167,9 @@ func (a *App) signedIn() {
 
 func (a *App) logout(auth vod.Auth) {
 	go func() {
-		_ = auth.Logout(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = auth.Logout(ctx)
 		a.win.Update(a.signedIn)
 	}()
 }

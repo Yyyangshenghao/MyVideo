@@ -17,11 +17,17 @@ type pager[T any] struct {
 	err     error
 	gen     int // bumped by reset, so that a stale page is dropped
 	grid    ui.GridState
+	cancel  context.CancelFunc // the read in flight's
 }
 
-// reset empties p for reading again from the start.
+// reset empties p for reading again from the start, letting go of the
+// read in flight.
 func (p *pager[T]) reset() {
 	p.gen++
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
 	p.items, p.seen, p.loading, p.err = nil, map[string]bool{}, false, nil
 }
 
@@ -36,8 +42,11 @@ func (p *pager[T]) fetch(update func(func()), id func(T) string, read func(conte
 	}
 	p.loading, p.err = true, nil
 	gen := p.gen
+	ctx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
 	go func() {
-		items, err := read(context.Background())
+		items, err := read(ctx)
+		cancel()
 		update(func() {
 			if gen != p.gen {
 				return
