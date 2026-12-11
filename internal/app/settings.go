@@ -130,6 +130,18 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	trayName := "菜单栏图标"
+	if ui.Cmd != ui.Super {
+		trayName = "托盘图标"
+	}
+	settingRow(c, "setting-tray", trayName, "图标菜单里能打开主窗口、看关注的直播、全部暂停；开着时关闭主窗口不退出，播放窗口照常播放", func() {
+		on := a.trayOn
+		if ui.Switch(c.Key("setting-tray-switch"), &on).Label(trayName).Changed() {
+			a.trayOn = on
+			a.syncTray()
+			a.savePrefs()
+		}
+	})
 	settingRow(c, "setting-autoplay", "视频播完后", "最后一P播完时：连播合集的下一个；或没有合集时再播相关推荐的第一个。5 秒倒计时内可取消", func() {
 		chosen := 0
 		for i, m := range autoplayChoices {

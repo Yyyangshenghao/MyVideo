@@ -55,6 +55,9 @@ type App struct {
 	saver           bool               // live rooms behind the one in front play at their least quality
 	autoplay        string             // 播完后: one of autoplayChoices
 	inPlace         managed            // what opens now takes the place of this window (autoplay)
+	trayOn          bool               // 菜单栏图标: the icon shows, and closing the browser keeps the app
+	tray            *mygo.Tray
+	quitting        bool // a quit is under way: the browser closes for good
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	blockDraft      string             // the block word being typed in 设置 › 弹幕
@@ -183,8 +186,23 @@ func Run() error {
 		}, 52))
 		watchFrame(a.win)
 		a.registerHotkeys()
-		// Closing the browser quits, players included.
+		// Closing the browser quits, players included; with 菜单栏图标 it
+		// hides, and the icon brings it back.
+		a.win.OnClose(func(e *mygo.CloseEvent) {
+			if a.trayOn && a.tray != nil && !a.quitting { // a session ending closes it all the same
+				e.PreventDefault()
+				a.win.Hide()
+			}
+		})
 		a.win.OnClosed(func() { mygo.App.Quit() })
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+		mygo.App.OnQuitCanceled(func() { a.quitting = false })
+		mygo.App.OnActivate(func(bool) { // the Dock's icon clicked
+			if !a.win.IsVisible() {
+				a.showMain()
+			}
+		})
+		a.syncTray()
 		if dv != nil {
 			// Douyin's own page, hidden under the browser: its login and
 			// writes go through it. A platform turned off makes it only

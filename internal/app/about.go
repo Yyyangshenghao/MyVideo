@@ -56,6 +56,7 @@ func (a *App) importPrefs(pr prefs) {
 	}
 	a.registerHotkeys()
 	a.economize()
+	a.syncTray()
 	a.savePrefs()
 }
 
