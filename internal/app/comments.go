@@ -451,3 +451,28 @@ func commentTime(at time.Time) string {
 	}
 	return at.Format("2006-1-2")
 }
+
+func (vw *videoWindow) loadComments() {
+	cl := &vw.comments
+	if cl.loading || cl.started && cl.next == "" {
+		return
+	}
+	cl.loading, cl.err = true, nil
+	gen, cursor, newest, target := cl.gen, cl.next, cl.newest, cl.target
+	p, ctx := vw.st.p, vw.context()
+	go func() {
+		cp, err := p.Comments(ctx, target, cursor, newest)
+		vw.win.Update(func() {
+			if gen != cl.gen {
+				return
+			}
+			cl.loading, cl.started = false, true
+			if err != nil {
+				cl.err, cl.next = err, ""
+				return
+			}
+			cl.items = append(cl.items, cp.Comments...)
+			cl.next, cl.total, cl.limited = cp.Next, cp.Total, cp.Limited
+		})
+	}()
+}
