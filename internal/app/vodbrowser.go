@@ -67,6 +67,7 @@ func loadVideosOn(update func(func()), l *videoList) {
 				return
 			}
 			added := 0
+			var covers []string
 			for _, v := range p.Videos {
 				if v.ID == "" || l.seen[v.ID] {
 					continue
@@ -74,7 +75,9 @@ func loadVideosOn(update func(func()), l *videoList) {
 				l.seen[v.ID] = true
 				l.videos = append(l.videos, v)
 				added++
+				covers = append(covers, v.Cover)
 			}
+			preloadCovers(covers, l.started && len(l.videos) > added)
 			l.next = p.Next
 			// A page of only videos already shown, or of ads, as a recommend
 			// feed often brings, is no end; three in a row would load forever.

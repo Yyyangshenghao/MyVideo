@@ -78,6 +78,7 @@ func (a *App) more(l *roomList) {
 			}
 			l.page = page
 			added := 0
+			var covers []string
 			for _, r := range p.Rooms {
 				if r.ID == "" || l.seen[r.ID] {
 					continue
@@ -85,7 +86,9 @@ func (a *App) more(l *roomList) {
 				l.seen[r.ID] = true
 				l.rooms = append(l.rooms, r)
 				added++
+				covers = append(covers, r.Cover)
 			}
+			preloadCovers(covers, page > 1)
 			// A page of only rooms already shown would load forever.
 			l.more = p.HasMore && added > 0
 		})
@@ -118,6 +121,7 @@ func (a *App) view(c *ui.Context) {
 		left, right = 20, 8 // the window's buttons sit at the right corner
 	}
 	a.platformShortcuts(c)
+	a.browserKeys(c)
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
 			a.platformPill(c)
@@ -255,7 +259,7 @@ func refreshCorner(c *ui.Context, l *videoList, page func()) {
 	box.Children(func() {
 		page()
 		btn := ui.ButtonBase(c.Key("feed-refresh")).Absolute().Right(24).Bottom(24).ZIndex(10).
-			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新").Transition(hoverFade)
+			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新（"+cmdName("R")+"）").Transition(hoverFade)
 		shown := float32(0.4)
 		if near {
 			shown = 1
@@ -365,7 +369,7 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 	if !p.onLive() {
 		vs := p.vod
 		if ui.SearchField(c.Key("vq-"+p.id), &vs.query).Placeholder("搜索" + p.name + "视频，或粘贴链接").
-			Label("搜索视频").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Submitted() {
+			Label("搜索视频").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Bind(&a.searchField).Submitted() {
 			a.submitSearch(vs)
 			if vs.feed >= p.feeds() {
 				p.showSearch(false)
@@ -376,7 +380,7 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 	}
 	s, st := p.live, a.state(p.live)
 	if ui.SearchField(c.Key("q-"+p.id), &st.query).Placeholder("搜索" + p.name + "直播间或房间号").
-		Label("搜索直播间").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Submitted() {
+		Label("搜索直播间").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Bind(&a.searchField).Submitted() {
 		q := strings.TrimSpace(st.query)
 		if q == "" {
 			return
