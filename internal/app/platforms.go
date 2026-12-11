@@ -380,7 +380,7 @@ func (a *App) shownPlatforms() []*platform {
 }
 
 func (a *App) switchTo(p *platform) {
-	a.menuOpen = false
+	a.menuOpen, a.globalOpen = false, false
 	a.wake(p)
 	if a.cur != p {
 		a.cur = p

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -78,4 +79,29 @@ func (s *stopAt) RoundTrip(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: http.NoBody, Request: r, Header: http.Header{}}, nil
 	}
 	return s.next.RoundTrip(r)
+}
+
+func TestGlobalSearchRows(t *testing.T) {
+	a := linkApp()
+	a.platforms[2].off = true // douyin
+	a.startGlobalSearch("lol")
+	var got []string
+	for _, r := range a.global.rows {
+		kind := "videos"
+		if r.rooms != nil {
+			kind = "rooms"
+		}
+		got = append(got, r.p.id+" "+kind)
+	}
+	want := []string{"huya rooms", "bilibili rooms", "bilibili videos"}
+	if fmt.Sprint(got) != fmt.Sprint(want) || !a.globalOpen {
+		t.Fatalf("rows %v, want %v", got, want)
+	}
+	a.seeAll(a.global.rows[2])
+	if a.globalOpen || a.cur.id != "bilibili" || a.cur.vod.searched != "lol" || a.cur.page != a.cur.pageCount() || a.cur.liveSearch {
+		t.Fatalf("see all: open %v, platform %s, page %d", a.globalOpen, a.cur.id, a.cur.page)
+	}
+	if n, cw := globalCols(1180); n != 4 || cw < cardMin {
+		t.Errorf("globalCols(1180) = %d, %v", n, cw)
+	}
 }

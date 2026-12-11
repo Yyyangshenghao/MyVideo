@@ -1,6 +1,10 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // browserKeys are the browser's keys for its pages: ⌘F (⌘K) the search,
 // ⌘R the page read anew, ⌘[ back to the page it came from.
@@ -13,10 +17,35 @@ func (a *App) browserKeys(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyK, find)
 	c.OnShortcut(ui.Cmd, ui.KeyR, a.refreshPage)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.goBack)
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, a.globalFromBox)
+}
+
+// globalFromBox searches what the title bar's search holds on every
+// platform (⌘⇧F); with nothing in it, it takes the focus first.
+func (a *App) globalFromBox() {
+	p := a.cur
+	q := ""
+	switch {
+	case p == nil:
+	case p.onLive():
+		q = a.state(p.live).query
+	case p.vod != nil:
+		q = p.vod.query
+	}
+	if q = strings.TrimSpace(q); q == "" {
+		a.searchField.SelectAll()
+		a.toast("输入关键词后按 " + cmdName("⇧F") + " 在全部平台搜索")
+		return
+	}
+	a.startGlobalSearch(q)
 }
 
 // refreshPage reads what the page showing lists anew, from its top.
 func (a *App) refreshPage() {
+	if a.globalOpen && a.global != nil {
+		a.startGlobalSearch(a.global.query)
+		return
+	}
 	p := a.cur
 	if p == nil {
 		return
@@ -64,6 +93,10 @@ func (a *App) refreshPage() {
 // uploader's page for the list, an area's rooms for the areas, what a
 // search found for the page before it.
 func (a *App) goBack() {
+	if a.globalOpen {
+		a.globalOpen = false
+		return
+	}
 	p := a.cur
 	if p == nil {
 		return

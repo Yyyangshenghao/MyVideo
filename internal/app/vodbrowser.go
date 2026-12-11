@@ -177,6 +177,9 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 			if clearSearch(c, "clear-vod").Clicked() {
 				a.cur.closeSearch()
 			}
+			if iconPill(c.Key("global-vod"), iconGlobe, "在全部平台搜索“"+st.searched+"”（"+cmdName("⇧F")+"）", false).Clicked() {
+				a.startGlobalSearch(st.searched)
+			}
 		})
 		a.videoGrid(c, st, st.search)
 		return

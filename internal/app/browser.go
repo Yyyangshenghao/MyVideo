@@ -133,8 +133,12 @@ func (a *App) view(c *ui.Context) {
 			a.accountButton(c)
 			windowControls(c, a.win)
 		})
-		a.pageChips(c, p)
-		a.pageView(c, p)
+		if a.globalOpen && a.global != nil {
+			a.globalView(c)
+		} else {
+			a.pageChips(c, p)
+			a.pageView(c, p)
+		}
 	})
 	a.platformMenu(c, left)
 	a.windowsPanel(c, right)
@@ -370,6 +374,7 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 		vs := p.vod
 		if ui.SearchField(c.Key("vq-"+p.id), &vs.query).Placeholder("搜索" + p.name + "视频，或粘贴链接").
 			Label("搜索视频").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Bind(&a.searchField).Submitted() {
+			a.globalOpen = false
 			a.submitSearch(vs)
 			if vs.feed >= p.feeds() {
 				p.showSearch(false)
@@ -388,6 +393,7 @@ func (a *App) searchBox(c *ui.Context, p *platform) {
 		if a.openLink(q) { // a room's or a video's link, of any platform
 			return
 		}
+		a.globalOpen = false
 		st.searched = q
 		st.search = newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
 			return s.Search(ctx, q, page)
@@ -608,6 +614,9 @@ func (a *App) searchView(c *ui.Context, p *platform, st *siteState) {
 		if clearSearch(c, "clear-live").Clicked() {
 			st.query = ""
 			p.closeSearch()
+		}
+		if iconPill(c.Key("global-live"), iconGlobe, "在全部平台搜索“"+q+"”（"+cmdName("⇧F")+"）", false).Clicked() {
+			a.startGlobalSearch(q)
 		}
 		if digits(q) {
 			a.playOnClick(iconPill(c.Key("open-rid"), iconEnter, "打开房间 "+q, true), func() {

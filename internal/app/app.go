@@ -79,7 +79,9 @@ type App struct {
 	historyKind     int    // watchAll…
 	historyPlatform string // the platform shown, "" all
 
-	searchField ui.Handle // the search in the title bar, for ⌘F
+	searchField ui.Handle     // the search in the title bar, for ⌘F
+	global      *globalSearch // 全平台搜索's last query and what it found
+	globalOpen  bool          // it shows in place of the platform's page
 
 	toastMsg string    // what the toast at the bottom of the browser says
 	toastAt  time.Time // since when
