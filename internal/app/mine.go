@@ -51,7 +51,7 @@ func (a *App) accountButton(c *ui.Context) {
 	b := ui.ButtonBase(c.Key("acct-"+p.id)).Size(36, 36).Radius(18).Shrink(0).Cursor(ui.CursorPointer).
 		Label("我的").Tooltip("我的 · " + acct.Name).Transition(hoverFade)
 	switch {
-	case a.mineOpen:
+	case a.shows(overlayMine):
 		b.Background(t.SurfacePressed)
 	case b.Hovered():
 		b.Background(t.SurfaceHover)
@@ -64,8 +64,7 @@ func (a *App) accountButton(c *ui.Context) {
 		}
 	})
 	if b.Clicked() {
-		a.mineOpen = !a.mineOpen
-		a.windowsOpen, a.followsOpen, a.historyOpen = false, false, false
+		a.toggleOverlay(overlayMine)
 	}
 }
 
@@ -73,26 +72,26 @@ func (a *App) accountButton(c *ui.Context) {
 // its own pages to go to, 设置 and signing out; right is the panel's
 // distance from the window's right edge.
 func (a *App) minePanel(c *ui.Context, right float32) {
-	if !a.mineOpen {
+	if !a.shows(overlayMine) {
 		return
 	}
 	p := a.cur
 	auth := p.auth()
 	if auth == nil {
-		a.mineOpen = false
+		a.closeOverlay(overlayMine)
 		return
 	}
 	acct, ok := auth.Account()
 	if !ok {
-		a.mineOpen = false
+		a.closeOverlay(overlayMine)
 		return
 	}
 	t := c.Theme()
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.mineOpen = false })
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.closeOverlay(overlayMine) })
 	ui.Box(c.Key("mine-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
-				a.mineOpen = false
+				a.closeOverlay(overlayMine)
 				return true
 			}
 			return false
@@ -121,7 +120,7 @@ func (a *App) minePanel(c *ui.Context, right float32) {
 					icon = iconEnter
 				}
 				if mineItem(c, "mine-page-"+name, icon, name, "", p.page == n).Clicked() {
-					a.mineOpen = false
+					a.closeOverlay(overlayMine)
 					p.page = n
 					a.pageShown(p)
 				}
@@ -132,7 +131,7 @@ func (a *App) minePanel(c *ui.Context, right float32) {
 			a.openSettings(settingsAccounts)
 		}
 		if mineItem(c, "mine-logout", iconLogout, "退出登录", "", false).Clicked() {
-			a.mineOpen = false
+			a.closeOverlay(overlayMine)
 			a.logout(auth)
 		}
 	})

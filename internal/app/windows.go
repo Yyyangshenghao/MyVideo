@@ -100,7 +100,7 @@ func (a *App) watch(m managed) {
 	s := m.state() + "|" + strconv.FormatBool(m.playing()) + strconv.FormatBool(m.isMuted()) + "|" + m.name()
 	if a.windowStates[m] != s {
 		a.windowStates[m] = s
-		if a.windowsOpen {
+		if a.shows(overlayWindows) {
 			a.windowsChanged()
 		}
 	}
@@ -216,8 +216,7 @@ func (a *App) windowsButton(c *ui.Context) {
 	n := len(a.managedWindows())
 	ui.Box(c.Key("windows-btn")).Size(34, 34).Shrink(0).Children(func() {
 		if iconPill(c.Key("windows"), iconWindows, "播放窗口（"+windowsShortcut()+"）", false).Clicked() {
-			a.windowsOpen = !a.windowsOpen
-			a.followsOpen, a.historyOpen, a.mineOpen = false, false, false
+			a.toggleOverlay(overlayWindows)
 		}
 		if n > 0 {
 			ui.Box(c).Absolute().Top(-3).Right(-3).Height(16).MinWidth(16).Padding(0, 4).Radius(8).
@@ -256,7 +255,7 @@ func panelButton(c *ui.Context, icon *ui.SVG, label string, on bool) ui.Element 
 // to pause, mute, bring up or close, one by one or all at once; right is
 // the panel's distance from the window's right edge.
 func (a *App) windowsPanel(c *ui.Context, right float32) {
-	if !a.windowsOpen {
+	if !a.shows(overlayWindows) {
 		return
 	}
 	t := c.Theme()
@@ -281,7 +280,7 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 	ui.Box(c.Key("windows-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
-				a.windowsOpen = false
+				a.closeOverlay(overlayWindows)
 				return true
 			}
 			return false
@@ -320,7 +319,7 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 				a.setSolo(!a.soloAudio)
 			}
 			if panelButton(c.Key("tile"), iconTile, "平铺所有窗口", false).Clicked() {
-				a.windowsOpen = false
+				a.closeOverlay(overlayWindows)
 				a.tileWindows(ms)
 			}
 			if panelButton(c.Key("all-close"), iconClear, "全部关闭", false).Clicked() {

@@ -230,9 +230,8 @@ func settingsName() string {
 
 // openSettings shows 设置 at section, closing the menus over the window.
 func (a *App) openSettings(section int) {
-	a.menuOpen, a.mineOpen, a.windowsOpen, a.followsOpen, a.historyOpen = false, false, false, false, false
 	a.showSection(section)
-	a.settingsOpen = true
+	a.overlay = overlaySettings
 }
 
 func (a *App) showSection(section int) {
@@ -245,13 +244,14 @@ func (a *App) showSection(section int) {
 
 func (a *App) closeSettings() {
 	a.stopRecording()
-	a.settingsOpen, a.recordNote = false, ""
+	a.closeOverlay(overlaySettings)
+	a.recordNote = ""
 }
 
 // settingsSheet is 设置: its sections at the left, the one chosen at the
 // right.
 func (a *App) settingsSheet(c *ui.Context) {
-	if !a.settingsOpen {
+	if !a.shows(overlaySettings) {
 		return
 	}
 	t := c.Theme()

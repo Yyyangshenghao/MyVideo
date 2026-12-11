@@ -35,19 +35,19 @@ type App struct {
 	// The platforms the window switches between, at its top left.
 	platforms []*platform
 	cur       *platform
-	menuOpen  bool        // the switcher's menu
-	mineOpen  bool        // 我的: the account of the platform showing
 	prefsFile string      // where prefs are kept; empty keeps none
 	saveTimer *time.Timer // a save savePrefsSoon waits to make
 
-	// 设置: its sections, 平台与账号 and 全局快捷键.
-	settingsOpen bool
-	settingsTab  int
+	// What floats over the browser, one at a time: the switcher's menu,
+	// 我的, the panels, 设置.
+	overlay overlay
+
+	// 设置: the section showing.
+	settingsTab int
 
 	frame uint64 // the browser's frames built, for what a frame left out
 
 	// 播放窗口: the panel controlling every player window.
-	windowsOpen     bool
 	soloAudio       bool              // only the window in front is heard
 	multiWindow     bool              // a click opens a window of its own, not in place of the last
 	quality         map[string]string // 默认清晰度 by platform id: one of defaultQualities
@@ -78,7 +78,6 @@ type App struct {
 
 	// 观看记录: what was watched, on every platform, and its panel.
 	watchLog        *watchLog
-	historyOpen     bool
 	historyKind     int    // watchAll…
 	historyPlatform string // the platform shown, "" all
 
@@ -90,8 +89,49 @@ type App struct {
 	toastAt  time.Time // since when
 
 	// 关注直播: the followed rooms on air, on every platform, and its panel.
-	follow      followWatch
-	followsOpen bool
+	follow followWatch
+}
+
+// overlay is what floats over the browser: the switcher's menu, 我的, a
+// panel or 设置, never two at once.
+type overlay int
+
+const (
+	overlayNone     overlay = iota
+	overlayMenu             // the platform switcher's menu
+	overlayMine             // 我的: the account of the platform showing
+	overlayWindows          // 播放窗口
+	overlayFollows          // 关注
+	overlayHistory          // 观看记录
+	overlaySettings         // 设置
+)
+
+// shows reports whether o is what floats over the browser.
+func (a *App) shows(o overlay) bool { return a.overlay == o }
+
+// toggleOverlay shows o in place of what floats now, or takes it away
+// when it shows.
+func (a *App) toggleOverlay(o overlay) {
+	if a.overlay == o {
+		o = overlayNone
+	}
+	a.setOverlay(o)
+}
+
+// closeOverlay takes o away, if it shows.
+func (a *App) closeOverlay(o overlay) {
+	if a.overlay == o {
+		a.setOverlay(overlayNone)
+	}
+}
+
+// setOverlay shows o, leaving 设置 as closeSettings does if it showed.
+func (a *App) setOverlay(o overlay) {
+	if a.overlay == overlaySettings && o != overlaySettings {
+		a.stopRecording()
+		a.recordNote = ""
+	}
+	a.overlay = o
 }
 
 // vodFor is the videos of the site with id, or nil.
@@ -167,7 +207,7 @@ func Run() error {
 	a.prefsFile = prefsPath()
 	a.watchLog = loadWatchLog(watchLogPath())
 	a.watchLog.changed = func() {
-		if a.historyOpen {
+		if a.shows(overlayHistory) {
 			a.windowsChanged()
 		}
 	}

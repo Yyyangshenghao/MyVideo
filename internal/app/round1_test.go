@@ -160,3 +160,20 @@ func TestBackupRoundTrip(t *testing.T) {
 		t.Error("a settings.json not exported taken for a backup")
 	}
 }
+
+func TestOverlayOneAtATime(t *testing.T) {
+	a := &App{}
+	a.toggleOverlay(overlayFollows)
+	a.toggleOverlay(overlayWindows) // ⇧⌘P over 关注: 关注 goes
+	if !a.shows(overlayWindows) || a.shows(overlayFollows) {
+		t.Fatalf("overlay %d", a.overlay)
+	}
+	a.closeOverlay(overlayFollows) // not showing: nothing changes
+	if !a.shows(overlayWindows) {
+		t.Fatal("closing what does not show closed another")
+	}
+	a.toggleOverlay(overlayWindows)
+	if a.overlay != overlayNone {
+		t.Fatalf("overlay %d", a.overlay)
+	}
+}

@@ -16,8 +16,7 @@ var iconHistory = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l
 // historyButton is the way to 观看记录 at the top right.
 func (a *App) historyButton(c *ui.Context) {
 	if iconPill(c.Key("history"), iconHistory, "观看记录", false).Clicked() {
-		a.historyOpen = !a.historyOpen
-		a.windowsOpen, a.followsOpen, a.mineOpen = false, false, false
+		a.toggleOverlay(overlayHistory)
 	}
 }
 
@@ -25,7 +24,7 @@ func (a *App) historyButton(c *ui.Context) {
 // platform, latest first, to open again where they were left; right is
 // the panel's distance from the window's right edge.
 func (a *App) historyPanel(c *ui.Context, right float32) {
-	if !a.historyOpen {
+	if !a.shows(overlayHistory) {
 		return
 	}
 	t := c.Theme()
@@ -44,11 +43,11 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 	}
 	es := filterWatched(all, a.historyKind, a.historyPlatform)
 	filtered := len(es) < len(all)
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.historyOpen = false })
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.closeOverlay(overlayHistory) })
 	ui.Box(c.Key("history-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
-				a.historyOpen = false
+				a.closeOverlay(overlayHistory)
 				return true
 			}
 			return false
@@ -200,7 +199,7 @@ func watchedNote(e watchEntry) string {
 
 // openWatched opens e again: a room in a window, a video where it was left.
 func (a *App) openWatched(e watchEntry) {
-	a.historyOpen = false
+	a.closeOverlay(overlayHistory)
 	p := a.platformFor(e.Platform)
 	if p == nil {
 		return

@@ -381,7 +381,8 @@ func (a *App) shownPlatforms() []*platform {
 }
 
 func (a *App) switchTo(p *platform) {
-	a.menuOpen, a.globalOpen = false, false
+	a.closeOverlay(overlayMenu)
+	a.globalOpen = false
 	a.wake(p)
 	if a.cur != p {
 		a.cur = p
@@ -502,24 +503,24 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		}
 		c.OnShortcut(ui.Cmd, numberKeys[i], func() { a.switchTo(p) })
 	}
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.windowsOpen = !a.windowsOpen })
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.toggleOverlay(overlayWindows) })
 	c.OnShortcut(ui.Cmd, ui.KeyL, a.openClipboardLink)
 	c.OnShortcut(ui.Cmd, ui.KeyComma, func() {
-		if a.settingsOpen {
+		if a.shows(overlaySettings) {
 			a.closeSettings()
 		} else {
 			a.openSettings(a.settingsTab)
 		}
 	})
-	if (a.menuOpen || a.settingsOpen || a.windowsOpen) && a.login == nil && a.recording == "" { // the login's own 取消 comes first
+	if (a.shows(overlayMenu) || a.shows(overlaySettings) || a.shows(overlayWindows)) && a.login == nil && a.recording == "" { // the login's own 取消 comes first
 		c.OnShortcut(0, ui.KeyEscape, func() {
 			switch {
-			case a.menuOpen:
-				a.menuOpen = false
-			case a.settingsOpen:
+			case a.shows(overlayMenu):
+				a.closeOverlay(overlayMenu)
+			case a.shows(overlaySettings):
 				a.closeSettings()
 			default:
-				a.windowsOpen = false
+				a.closeOverlay(overlayWindows)
 			}
 		})
 	}
@@ -533,7 +534,7 @@ func (a *App) platformPill(c *ui.Context) {
 	b := ui.ButtonBase(c.Key("platform-pill")).Row().Height(36).Padding(0, 12, 0, 6).Gap(8).Radius(pillRadius).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("切换平台").Tooltip("切换平台").Transition(hoverFade)
 	switch {
-	case a.menuOpen:
+	case a.shows(overlayMenu):
 		b.Background(t.SurfacePressed)
 	case b.Hovered():
 		b.Background(t.SurfaceHover)
@@ -544,14 +545,14 @@ func (a *App) platformPill(c *ui.Context) {
 		platformLogo(c, p, 24)
 		ui.Text(c, p.name).FontSize(15).FontWeight(700).SingleLine()
 		turn := float32(0)
-		if a.menuOpen {
+		if a.shows(overlayMenu) {
 			turn = 180
 		}
 		chev := ui.Icon(c.Key("chevron"), iconChevronDown).Size(16, 16).TextColor(t.TextMuted)
 		chev.Rotate(chev.AnimateTo("turn", turn, ui.Snappy))
 	})
 	if b.Clicked() {
-		a.menuOpen = !a.menuOpen
+		a.toggleOverlay(overlayMenu)
 	}
 }
 
@@ -563,14 +564,14 @@ var menuMotion = ui.ElementTransition{Colors: true, Duration: 180 * time.Millise
 // platformMenu is the switcher's menu under the pill at x: the platforms
 // turned on, and the way to 设置.
 func (a *App) platformMenu(c *ui.Context, x float32) {
-	if !a.menuOpen {
+	if !a.shows(overlayMenu) {
 		return
 	}
 	t := c.Theme()
 	ui.Box(c.Key("platform-menu-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
-				a.menuOpen = false
+				a.closeOverlay(overlayMenu)
 				return true
 			}
 			return false

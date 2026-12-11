@@ -465,9 +465,8 @@ func (a *App) followsButton(c *ui.Context) {
 	n := a.liveCount()
 	ui.Box(c.Key("follows-btn")).Size(34, 34).Shrink(0).Children(func() {
 		if iconPill(c.Key("follows"), iconLiveFollows, "关注", false).Clicked() {
-			a.followsOpen = !a.followsOpen
-			a.windowsOpen, a.historyOpen, a.mineOpen = false, false, false
-			if a.followsOpen && time.Since(a.follow.readAt) > followFresh {
+			a.toggleOverlay(overlayFollows)
+			if a.shows(overlayFollows) && time.Since(a.follow.readAt) > followFresh {
 				a.readFollows(false)
 			}
 		}
@@ -484,17 +483,17 @@ func (a *App) followsButton(c *ui.Context) {
 // or not, and the 特别关注, to open, filtered by state and platform; right
 // is the panel's distance from the window's right edge.
 func (a *App) followsPanel(c *ui.Context, right float32) {
-	if !a.followsOpen {
+	if !a.shows(overlayFollows) {
 		return
 	}
 	t := c.Theme()
 	w := &a.follow
 	items := a.followItems()
-	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.followsOpen = false })
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.closeOverlay(overlayFollows) })
 	ui.Box(c.Key("follows-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(44).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
-				a.followsOpen = false
+				a.closeOverlay(overlayFollows)
 				return true
 			}
 			return false
@@ -742,7 +741,7 @@ func (a *App) followRow(c *ui.Context, f followItem) {
 		}
 	})
 	a.playOnClick(b, func() {
-		a.followsOpen = false
+		a.closeOverlay(overlayFollows)
 		a.openRoom(f.p.live, f.room)
 	})
 }

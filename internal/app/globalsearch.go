@@ -44,7 +44,7 @@ func (a *App) startGlobalSearch(q string) {
 		a.wake(p)
 	}
 	a.global, a.globalOpen = g, true
-	a.menuOpen, a.mineOpen = false, false
+	a.setOverlay(overlayNone)
 }
 
 // seeAll shows r's platform's own search page, with what r found.
