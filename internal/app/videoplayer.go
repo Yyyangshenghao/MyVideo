@@ -489,8 +489,8 @@ func (vw *videoWindow) stage(c *ui.Context) {
 					p := vw.detail.Parts[vw.part]
 					ui.Text(c, fmt.Sprintf("P%d %s", vw.part+1, p.Title)).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
-				if q := vw.swipe; q != nil && len(q.list.videos) > 0 {
-					ui.Text(c, fmt.Sprintf("%d / %d", q.idx+1, len(q.list.videos))).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).Shrink(0)
+				if q := vw.swipe; q != nil && len(q.list.items) > 0 {
+					ui.Text(c, fmt.Sprintf("%d / %d", q.idx+1, len(q.list.items))).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).Shrink(0)
 				}
 			})
 		}, func() {

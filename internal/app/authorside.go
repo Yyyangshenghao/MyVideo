@@ -39,7 +39,7 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 	})
 	ui.Divider(c)
 	l := ap.videos
-	if p := &vw.authorPos; l.err == nil && (len(l.videos) == 0 || p.MaxY-p.Y < 480) {
+	if p := &vw.authorPos; l.err == nil && (len(l.items) == 0 || p.MaxY-p.Y < 480) {
 		loadVideosOn(vw.win.Update, l)
 	}
 	ui.Scroll(c.Key("author-side")).TrackScroll(&vw.authorPos).Grow(1).Padding(14).Gap(12).Children(func() {
@@ -50,12 +50,12 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 			per, ratio = 3, 3.0/4
 		}
 		ui.Text(c, "作品").FontSize(14).FontWeight(700).MarginTop(4)
-		for i := 0; i < len(l.videos); i += per {
+		for i := 0; i < len(l.items); i += per {
 			ui.Row(c).Gap(6).Children(func() {
 				for j := i; j < i+per; j++ {
 					cell := ui.Column(c).Grow(1).Basis(0)
-					if j < len(l.videos) {
-						cell.Children(func() { vw.authorSideCard(c, l, l.videos[j], ratio, !upright) })
+					if j < len(l.items) {
+						cell.Children(func() { vw.authorSideCard(c, l, l.items[j], ratio, !upright) })
 					}
 				}
 			})
@@ -68,7 +68,7 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 			}, "重试")
 		case l.loading || l.more():
 			ui.Column(c).Padding(12).AlignItems(ui.Center).Children(func() { ui.Spinner(c) })
-		case len(l.videos) == 0:
+		case len(l.items) == 0:
 			ui.Text(c, "还没有作品").FontSize(12).TextColor(t.TextMuted)
 		}
 	})

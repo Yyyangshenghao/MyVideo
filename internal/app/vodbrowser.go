@@ -15,16 +15,11 @@ import (
 
 // videoList is a list of videos read a page at a time by cursor.
 type videoList struct {
+	pager[vod.Video]
 	fetch   func(ctx context.Context, cursor string) (vod.Page, error)
-	videos  []vod.Video
-	seen    map[string]bool
 	next    string
 	started bool
-	loading bool
-	err     error
-	gen     int
-	empty   int // pages in a row that brought nothing new
-	grid    ui.GridState
+	empty   int  // pages in a row that brought nothing new
 	ranked  bool // its covers carry their place, as a ranking's
 	poster  bool // shown as upright posters, as a list of seasons
 }
@@ -34,14 +29,16 @@ type videoList struct {
 const maxEmptyPages = 3
 
 func newVideoList(fetch func(ctx context.Context, cursor string) (vod.Page, error)) *videoList {
-	return &videoList{fetch: fetch, seen: map[string]bool{}}
+	l := &videoList{fetch: fetch}
+	l.pager.reset()
+	return l
 }
 
 func (l *videoList) more() bool { return !l.started || l.next != "" }
 
 func (l *videoList) reset() {
-	l.gen++
-	l.videos, l.seen, l.next, l.started, l.loading, l.err, l.empty = nil, map[string]bool{}, "", false, false, nil, 0
+	l.pager.reset()
+	l.next, l.started, l.empty = "", false, 0
 }
 
 // load reads l's next page.
@@ -50,44 +47,34 @@ func (a *App) loadVideos(l *videoList) { loadVideosOn(a.win.Update, l) }
 // loadVideosOn reads l's next page, then has update redraw the window
 // that shows it: a video window of its own is not the browser's.
 func loadVideosOn(update func(func()), l *videoList) {
-	if l.loading || !l.more() {
+	if !l.more() {
 		return
 	}
-	l.loading, l.err = true, nil
-	gen, cursor := l.gen, l.next
-	go func() {
-		p, err := l.fetch(context.Background(), cursor)
-		update(func() {
-			if gen != l.gen {
-				return
-			}
-			l.loading, l.started = false, true
-			if err != nil {
-				l.err = err // l.next stays the page that failed, to ask again
-				return
-			}
-			added := 0
-			var covers []string
-			for _, v := range p.Videos {
-				if v.ID == "" || l.seen[v.ID] {
-					continue
-				}
-				l.seen[v.ID] = true
-				l.videos = append(l.videos, v)
-				added++
-				covers = append(covers, v.Cover)
-			}
-			preloadCovers(covers, l.started && len(l.videos) > added)
-			l.next = p.Next
-			// A page of only videos already shown, or of ads, as a recommend
-			// feed often brings, is no end; three in a row would load forever.
-			if added > 0 {
-				l.empty = 0
-			} else if l.empty++; l.empty >= maxEmptyPages {
-				l.next = ""
-			}
-		})
-	}()
+	cursor, next := l.next, ""
+	l.pager.fetch(update, func(v vod.Video) string { return v.ID }, func(ctx context.Context) ([]vod.Video, error) {
+		p, err := l.fetch(ctx, cursor)
+		next = p.Next
+		return p.Videos, err
+	}, func(added int, err error) {
+		l.started = true
+		if err != nil {
+			return // l.next stays the page that failed, to ask again
+		}
+		fresh := l.items[len(l.items)-added:]
+		covers := make([]string, len(fresh))
+		for i, v := range fresh {
+			covers[i] = v.Cover
+		}
+		preloadCovers(covers, len(l.items) > added)
+		l.next = next
+		// A page of only videos already shown, or of ads, as a recommend
+		// feed often brings, is no end; three in a row would load forever.
+		if added > 0 {
+			l.empty = 0
+		} else if l.empty++; l.empty >= maxEmptyPages {
+			l.next = ""
+		}
+	})
 }
 
 // vodState is what the browser shows of one platform's videos.
@@ -223,7 +210,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 	if l.poster {
 		min, rowH = posterMin, gridRowHeight(c, posterMin, 4.0/3, posterText)
 	}
-	if len(l.videos) == 0 && l.err == nil && (l.loading || l.more()) {
+	if len(l.items) == 0 && l.err == nil && (l.loading || l.more()) {
 		a.loadVideos(l)
 		if l.poster {
 			posterSkeleton(c, fmt.Sprintf("vskel-%p", l), rowH)
@@ -232,7 +219,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		}
 		return
 	}
-	if len(l.videos) == 0 {
+	if len(l.items) == 0 {
 		key := fmt.Sprintf("vempty-%p", l)
 		switch {
 		case l.err != nil:
@@ -254,19 +241,19 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		}
 		return
 	}
-	n := len(l.videos)
+	n := len(l.items)
 	if l.more() || l.err != nil {
 		n++
 	}
 	l.grid.Key = func(i int) any {
-		if i < len(l.videos) {
-			return l.videos[i].ID
+		if i < len(l.items) {
+			return l.items[i].ID
 		}
 		return "tail"
 	}
 	cardGrid(c, func() ui.Element {
 		return ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, min, rowH, func(i int) {
-			if i >= len(l.videos) {
+			if i >= len(l.items) {
 				ui.Column(c).Grow(1).Center().Children(func() {
 					if l.err != nil {
 						ui.Text(c, humanErr(l.err)).FontSize(12).TextColor(t.TextMuted).MaxLines(2)
@@ -280,11 +267,11 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 			}
 			switch {
 			case l.poster:
-				a.posterCard(c, st, l, l.videos[i])
+				a.posterCard(c, st, l, l.items[i])
 			case l.ranked:
-				a.videoCard(c, st, l, l.videos[i], i+1)
+				a.videoCard(c, st, l, l.items[i], i+1)
 			default:
-				a.videoCard(c, st, l, l.videos[i], 0)
+				a.videoCard(c, st, l, l.items[i], 0)
 			}
 		})
 	})

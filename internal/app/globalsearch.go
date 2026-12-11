@@ -111,9 +111,9 @@ func (a *App) globalView(c *ui.Context) {
 // globalHas reports whether r found anything to see all of.
 func (a *App) globalHas(r *globalRow) bool {
 	if r.rooms != nil {
-		return len(r.rooms.rooms) > 0
+		return len(r.rooms.items) > 0
 	}
-	return len(r.videos.videos) > 0
+	return len(r.videos.items) > 0
 }
 
 // globalRowView is r's first n results, cw wide each, or why there are none.
@@ -134,16 +134,16 @@ func (a *App) globalRowView(c *ui.Context, r *globalRow, n int, cw float32) {
 	}
 	if l := r.rooms; l != nil {
 		switch {
-		case len(l.rooms) == 0 && l.err != nil:
+		case len(l.items) == 0 && l.err != nil:
 			note(humanErr(l.err))
-		case len(l.rooms) == 0 && (l.loading || l.more):
+		case len(l.items) == 0 && (l.loading || l.more):
 			a.more(l)
 			skeleton()
-		case len(l.rooms) == 0:
+		case len(l.items) == 0:
 			note("没有找到直播间")
 		default:
 			ui.Row(c).Gap(cardGap).Children(func() {
-				for _, room := range l.rooms[:min(n, len(l.rooms))] {
+				for _, room := range l.items[:min(n, len(l.items))] {
 					ui.Column(c).Width(cw).Shrink(0).Children(func() { a.roomCard(c, r.p.live, room) })
 				}
 			})
@@ -152,16 +152,16 @@ func (a *App) globalRowView(c *ui.Context, r *globalRow, n int, cw float32) {
 	}
 	l, st := r.videos, r.p.vod
 	switch {
-	case len(l.videos) == 0 && l.err != nil:
+	case len(l.items) == 0 && l.err != nil:
 		note(humanErr(l.err))
-	case len(l.videos) == 0 && l.more():
+	case len(l.items) == 0 && l.more():
 		a.loadVideos(l)
 		skeleton()
-	case len(l.videos) == 0:
+	case len(l.items) == 0:
 		note("没有找到视频")
 	default:
 		ui.Row(c).Gap(cardGap).Children(func() {
-			for _, v := range l.videos[:min(n, len(l.videos))] {
+			for _, v := range l.items[:min(n, len(l.items))] {
 				ui.Column(c).Width(cw).Shrink(0).Children(func() { a.videoCard(c, st, l, v, 0) })
 			}
 		})

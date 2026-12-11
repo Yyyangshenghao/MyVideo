@@ -13,22 +13,19 @@ import (
 	"myvideo/internal/vod"
 )
 
-// roomList is a list of rooms read a page at a time.
+// roomList is a list of rooms read a page at a time, by number.
 type roomList struct {
-	fetch   func(ctx context.Context, page int) (site.RoomPage, error)
-	rooms   []site.Room
-	seen    map[string]bool
-	page    int
-	more    bool
-	loading bool
-	err     error
-	gen     int // bumped by reset, so that a stale page is dropped
-	grid    ui.GridState
-	empty   string // what an empty list says, if not the default
+	pager[site.Room]
+	fetch func(ctx context.Context, page int) (site.RoomPage, error)
+	page  int
+	more  bool
+	empty string // what an empty list says, if not the default
 }
 
 func newRoomList(fetch func(ctx context.Context, page int) (site.RoomPage, error)) *roomList {
-	return &roomList{fetch: fetch, more: true, seen: map[string]bool{}}
+	l := &roomList{fetch: fetch, more: true}
+	l.pager.reset()
+	return l
 }
 
 // siteState is what the browser shows of one site.
@@ -60,44 +57,37 @@ func (a *App) state(s site.Site) *siteState {
 
 // more loads l's next page.
 func (a *App) more(l *roomList) {
-	if l.loading || !l.more {
+	if !l.more {
 		return
 	}
-	l.loading, l.err = true, nil
-	gen, page := l.gen, l.page+1
-	go func() {
-		p, err := l.fetch(context.Background(), page)
-		a.win.Update(func() {
-			if gen != l.gen {
-				return
-			}
-			l.loading = false
-			if err != nil {
-				l.err, l.more = err, false
-				return
-			}
-			l.page = page
-			added := 0
-			var covers []string
-			for _, r := range p.Rooms {
-				if r.ID == "" || l.seen[r.ID] {
-					continue
-				}
-				l.seen[r.ID] = true
-				l.rooms = append(l.rooms, r)
-				added++
-				covers = append(covers, r.Cover)
-			}
-			preloadCovers(covers, page > 1)
-			// A page of only rooms already shown would load forever.
-			l.more = p.HasMore && added > 0
-		})
-	}()
+	page, hasMore := l.page+1, false
+	l.pager.fetch(a.win.Update, func(r site.Room) string { return r.ID }, func(ctx context.Context) ([]site.Room, error) {
+		p, err := l.fetch(ctx, page)
+		hasMore = p.HasMore
+		return p.Rooms, err
+	}, func(added int, err error) {
+		if err != nil {
+			l.more = false
+			return
+		}
+		l.page = page
+		preloadCovers(roomCovers(l.items[len(l.items)-added:]), page > 1)
+		// A page of only rooms already shown would load forever.
+		l.more = hasMore && added > 0
+	})
+}
+
+func roomCovers(rs []site.Room) []string {
+	out := make([]string, len(rs))
+	for i, r := range rs {
+		out[i] = r.Cover
+	}
+	return out
 }
 
 func (l *roomList) reset() {
-	l.gen++
-	l.rooms, l.seen, l.page, l.more, l.loading, l.err = nil, map[string]bool{}, 0, true, false, nil
+	l.pager.reset()
+	l.page, l.more = 0, true
 }
 
 func (a *App) view(c *ui.Context) {
@@ -421,12 +411,12 @@ func navItem(c *ui.Context, key, label string, chosen bool) ui.Element {
 
 // rooms shows l as a grid of covers, loading pages as it scrolls.
 func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
-	if len(l.rooms) == 0 && l.err == nil && (l.loading || l.more) {
+	if len(l.items) == 0 && l.err == nil && (l.loading || l.more) {
 		a.more(l)
 		skeletonGrid(c, fmt.Sprintf("skel-%p", l), roomText)
 		return
 	}
-	if len(l.rooms) == 0 {
+	if len(l.items) == 0 {
 		key := fmt.Sprintf("empty-%p", l)
 		switch {
 		case l.err != nil:
@@ -446,20 +436,20 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		}
 		return
 	}
-	n := len(l.rooms)
+	n := len(l.items)
 	tail := l.more || l.err != nil
 	if tail {
 		n++
 	}
 	l.grid.Key = func(i int) any {
-		if i < len(l.rooms) {
-			return l.rooms[i].ID
+		if i < len(l.items) {
+			return l.items[i].ID
 		}
 		return "tail"
 	}
 	cardGrid(c, func() ui.Element {
 		return ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
-			if i >= len(l.rooms) {
+			if i >= len(l.items) {
 				ui.Column(c).Grow(1).Center().Children(func() {
 					if l.err != nil {
 						if iconPill(c.Key("more-retry"), iconReload, "加载失败，重试", false).Clicked() {
@@ -473,7 +463,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 				})
 				return
 			}
-			a.roomCard(c, s, l.rooms[i])
+			a.roomCard(c, s, l.items[i])
 		})
 	})
 }

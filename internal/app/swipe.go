@@ -112,8 +112,8 @@ func (vw *videoWindow) preloadNext() {
 	want := map[string]bool{}
 	var order []string
 	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
-		if i := q.idx + d; i >= 0 && i < len(q.list.videos) && d <= readyAhead && -d <= readyBehind {
-			id := q.list.videos[i].ID
+		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind {
+			id := q.list.items[i].ID
 			want[id] = true
 			order = append(order, id)
 		}
@@ -210,7 +210,7 @@ func fixedList(vs []vod.Video) *videoList {
 	for _, v := range vs {
 		if !l.seen[v.ID] {
 			l.seen[v.ID] = true
-			l.videos = append(l.videos, v)
+			l.items = append(l.items, v)
 		}
 	}
 	return l
@@ -222,7 +222,7 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 		l = fixedList([]vod.Video{v})
 	}
 	q := &swipeQueue{list: l}
-	for i, x := range l.videos {
+	for i, x := range l.items {
 		if x.ID == v.ID {
 			q.idx = i
 		}
@@ -241,7 +241,7 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 
 // readAhead reads the list's next page when the window nears its end.
 func (a *App) readAhead(q *swipeQueue) {
-	if q.idx >= len(q.list.videos)-swipeAhead && q.list.fetch != nil {
+	if q.idx >= len(q.list.items)-swipeAhead && q.list.fetch != nil {
 		a.loadVideos(q.list)
 	}
 }
@@ -253,7 +253,7 @@ func (vw *videoWindow) step(d int) bool {
 		return false
 	}
 	i := q.idx + d
-	if i < 0 || i >= len(q.list.videos) {
+	if i < 0 || i >= len(q.list.items) {
 		switch {
 		case d < 0:
 			vw.say("已经是第一条")
@@ -272,13 +272,13 @@ func (vw *videoWindow) step(d int) bool {
 // show plays the list's i-th video in place of the one playing.
 func (vw *videoWindow) show(i int) {
 	q := vw.swipe
-	if i < 0 || i >= len(q.list.videos) {
+	if i < 0 || i >= len(q.list.items) {
 		return
 	}
 	vw.report(true)
 	vw.keep()
 	q.idx = i
-	v := q.list.videos[i]
+	v := q.list.items[i]
 	vw.video, vw.detail, vw.part, vw.stream = v, nil, 0, vod.Stream{}
 	vw.related, vw.relLoaded, vw.ix = nil, false, interactState{}
 	vw.setTitle(v.Title)
@@ -450,14 +450,14 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 		sw.drop()
 		sw.gen = l.gen
 	}
-	if len(l.videos) == 0 {
+	if len(l.items) == 0 {
 		a.swipeEmpty(c, st, l)
 		return
 	}
 	vw := sw.vw
 	if vw == nil {
 		q := &swipeQueue{list: l}
-		vw = &videoWindow{app: a, st: st, key: st.p.ID() + "/swipe-page", video: l.videos[0], win: a.win, embed: sw,
+		vw = &videoWindow{app: a, st: st, key: st.p.ID() + "/swipe-page", video: l.items[0], win: a.win, embed: sw,
 			volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
 		vw.load(0, 0, -1)
@@ -489,7 +489,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 			// Every page in sight shows something, not only those next to
 			// the one playing: a quick swipe goes by others on its way.
 			top := int(sw.scroll.Y / sw.h)
-			for i, v := range l.videos {
+			for i, v := range l.items {
 				page := ui.Column(c.Key("sp-" + v.ID)).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Clip()
 				switch {
 				case i == q.idx:
@@ -565,7 +565,7 @@ func (sw *swipePane) settle(c *ui.Context) {
 	if !near && (moved || abs32(d) > 1) {
 		return // between pages, as a page taller than the view lets it rest
 	}
-	if i != q.idx && i < len(q.list.videos) {
+	if i != q.idx && i < len(q.list.items) {
 		sw.vw.show(i)
 	}
 }
