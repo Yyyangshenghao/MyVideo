@@ -56,6 +56,15 @@ go tool mygo vet .                   # MyGo 的 UI 生命周期检查
 
 CI（`.github/workflows/ci.yml`）在 macOS、Windows、Linux 上跑 gofmt、go vet、mygo vet 和 `go test -short`。
 
+## 开发监控（只在开发版）
+
+`go tool mygo dev`、`go run .`、`mygo build -debug` 的构建带一个监控插件（`internal/devtools`）；`mygo build` 打的 release 会加 `mygo_noinspector` 标签，插件不会编译进去（`devtools_test.go` 守着这一点）。⇧⌘M 打开它的独立窗口：
+
+- 进程内存 / Go 堆 / goroutine / CPU / 主线程延迟 / GC 的 5 分钟曲线；活着的对象（播放窗口、播放器、原生图层、直播弹幕连接）和各窗口每秒帧数。
+- 主线程超过 250ms 没响应时自动存下全部 goroutine 栈；最后一个播放窗口关掉 5 秒后自动查泄漏（对象没关、goroutine 和堆比基线多），附报告；没在播放却持续占 CPU、内存超过 1.5 GB 也会告警。严重的问题会在主窗口底部提示。
+- 一键 GC、写堆快照、CPU 采样 10 秒、写 goroutine 栈；报告都在数据文件夹的 `logs/dev/` 下，用 `go tool pprof -http=: <文件>` 打开。pprof 地址是 http://127.0.0.1:6060/debug/pprof/（端口被占时随机）。
+- `MYVIDEO_DEVTOOLS=off` 关掉，`MYVIDEO_DEVTOOLS=open` 启动时直接打开面板。每帧耗时看 MyGo 自带的检查器（F12）或设 `MYGO_FRAME_STATS=1`。
+
 ## 打包
 
 ```bash
@@ -73,6 +82,7 @@ macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行�
 - `internal/vod/dyvod`：抖音适配器（登录与签名页在 `auth.go`、`signpage.go`）
 - `internal/webpage`：隐藏在窗口下的站点网页（WebKit），登录和签名写操作经它走
 - `internal/bili`、`internal/dy`：从 MyDouyin 原样复制的 B 站、抖音客户端，只能经各自的适配器使用（见 [VENDORED.md](VENDORED.md)）
+- `internal/devtools`：开发监控插件，只有 `internal/app/devtools_on.go`（release 不编译）引用它
 - `internal/app`：主窗口（`browser.go`、`vodbrowser.go`，分页在 `pager.go`）、直播窗口（`player.go`、`livedanmaku.go`）、视频窗口（`videoplayer.go`、侧栏 `videoside.go`、`comments.go`、`danmaku.go`、`autoplay.go`，抖音的刷视频在 `swipe.go`）、登录（`login.go`）、设置（`settings.go`、`about.go`）、链接（`links.go`）、全平台搜索（`globalsearch.go`）、菜单栏图标（`tray.go`）、日志与错误提示（`applog.go`、`errors.go`）
 
 ## 已知限制

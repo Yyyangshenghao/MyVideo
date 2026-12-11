@@ -9,6 +9,7 @@ import (
 // browserKeys are the browser's keys for its pages: ⌘F (⌘K) the search,
 // ⌘R the page read anew, ⌘[ back to the page it came from.
 func (a *App) browserKeys(c *ui.Context) {
+	a.devKeys(c)
 	if a.shows(overlaySettings) || a.login != nil {
 		return
 	}

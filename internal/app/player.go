@@ -318,6 +318,7 @@ func (pw *playerWindow) dropped() {
 }
 
 func (pw *playerWindow) view(c *ui.Context) {
+	devFrame("直播窗口")
 	c.SetTheme(playerTheme)
 	pw.app.watch(pw)
 	pw.surface.begin(pw.win)
@@ -525,6 +526,7 @@ func (pw *playerWindow) toggleDanmaku() {
 // letters wait while a danmaku is typed.
 func (pw *playerWindow) keys(c *ui.Context) {
 	b := &pw.bar
+	pw.app.devKeys(c)
 	c.OnWindowShortcut(0, ui.KeyUp, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, 0.1, pw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyDown, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, -0.1, pw.setSound) })
 	if pw.win.IsFullScreen() {

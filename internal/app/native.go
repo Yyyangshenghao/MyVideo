@@ -124,7 +124,11 @@ func (p *streamPlayer) enableNative() {
 		return
 	}
 	var err error
-	if p.layer, err = p.live.NewLayer(); err != nil {
+	p.layer, err = p.live.NewLayer()
+	if p.layer != nil {
+		devAdd(devLayers, 1)
+	}
+	if err != nil {
 		p.fallback(err)
 	}
 }
@@ -135,6 +139,7 @@ func (p *streamPlayer) fallback(reason error) {
 	if p.layer != nil {
 		p.layer.Close()
 		p.layer = nil
+		devAdd(devLayers, -1)
 	}
 	p.native = false
 	if err := p.live.UsePixels(); err != nil {

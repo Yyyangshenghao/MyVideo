@@ -137,6 +137,8 @@ func (pw *playerWindow) startChat(d *site.Detail) {
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.chatCancel = cancel
 	go func() {
+		devAdd(devChats, 1)
+		defer devAdd(devChats, -1)
 		wait := 3 * time.Second
 		for ctx.Err() == nil {
 			began := time.Now()

@@ -56,6 +56,7 @@ func (a *App) managedWindows() []managed {
 // track notes m's window as opened, for the panel; with 声音独占 on, the
 // window that comes to the front is the one heard.
 func (a *App) track(m managed) int {
+	devAdd(devWindows, 1)
 	a.openSeq++
 	m.window().OnFocus(func() {
 		a.lastPlayer = m
@@ -75,6 +76,7 @@ func (a *App) track(m managed) int {
 
 // untrack forgets m as its window closes.
 func (a *App) untrack(m managed) {
+	devAdd(devWindows, -1)
 	if a.lastPlayer == m {
 		a.lastPlayer = nil
 	}

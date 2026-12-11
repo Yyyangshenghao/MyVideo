@@ -382,6 +382,7 @@ func (vw *videoWindow) noteWatched(part string, at, dur time.Duration) {
 }
 
 func (vw *videoWindow) view(c *ui.Context) {
+	devFrame("视频窗口")
 	c.SetTheme(playerTheme)
 	if vw.embed == nil {
 		vw.app.watch(vw)
@@ -405,6 +406,9 @@ func (vw *videoWindow) view(c *ui.Context) {
 // keys are the player's keys, wherever the focus is in its window.
 func (vw *videoWindow) keys(c *ui.Context) {
 	b := &vw.bar
+	if vw.embed == nil { // the browser's swipe page has the browser's
+		vw.app.devKeys(c)
+	}
 	c.OnWindowShortcut(0, ui.KeyLeft, func() { vw.nudge(-5 * time.Second) })
 	// → let go of at once seeks; held, the video plays fast until it is.
 	c.OnWindowShortcut(0, ui.KeyRight, func() {

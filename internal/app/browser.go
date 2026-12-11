@@ -91,6 +91,7 @@ func (l *roomList) reset() {
 }
 
 func (a *App) view(c *ui.Context) {
+	devFrame("主窗口")
 	c.SetTheme(appTheme)
 	a.frame++
 	defer a.swipesOutOfSight()

@@ -85,7 +85,12 @@ func (p *streamPlayer) preroll(ctx context.Context) {
 	}
 }
 
-func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live, error)) (*streamPlayer, error) {
+func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live, error)) (p *streamPlayer, err error) {
+	defer func() {
+		if err == nil && p != nil {
+			devAdd(devPlayers, 1)
+		}
+	}()
 	live, err := open()
 	if err != nil {
 		return nil, err
@@ -150,10 +155,12 @@ func (p *streamPlayer) Close() {
 		return
 	}
 	p.closed = true
+	devAdd(devPlayers, -1)
 	p.bitmap = nil
 	if p.layer != nil {
 		p.layer.Close()
 		p.layer = nil
+		devAdd(devLayers, -1)
 	}
 	p.live.Close()
 }

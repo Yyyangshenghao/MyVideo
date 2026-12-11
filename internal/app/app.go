@@ -214,6 +214,7 @@ func Run() error {
 	a.applyPrefs(loadPrefs(a.prefsFile))
 	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
+		a.startDev() // before any window it counts opens
 		a.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title:           "MyVideo",
 			BackgroundColor: "#121212",
