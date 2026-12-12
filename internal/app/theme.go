@@ -173,50 +173,9 @@ func chips(c *ui.Context, key string, chosen *int, split int, labels ...string) 
 	return changed
 }
 
-// tabMark is the identity of the underline of a row of tabs: it slides to
+// tabMark is the identity of the underline of a row of groupTabs: it slides to
 // the tab chosen rather than jumping there.
 type tabMark struct{ row string }
-
-// tabs is a row of equal-width text tabs over labels, one of them *chosen:
-// the chosen in ink 700 over a short near-white underline that slides
-// across, the rest ink-muted brightening under the pointer; name labels
-// the row. It reports a new choice.
-func tabs(c *ui.Context, key, name string, chosen *int, labels ...string) bool {
-	t := c.Theme()
-	changed := false
-	ui.Row(c.Key(key)).Grow(1).AlignSelf(ui.Stretch).Role(ui.RoleTabList).Label(name).Children(func() {
-		for i, l := range labels {
-			on := i == *chosen
-			b := ui.ButtonBase(c.Key(key + "-" + l)).Column().Grow(1).Basis(0).AlignSelf(ui.Stretch).AlignItems(ui.Center).Justify(ui.End).
-				Gap(9).Cursor(ui.CursorPointer).FocusRing(false).Label(l).Role(ui.RoleTab).AccessSelected(on)
-			ink := t.TextMuted
-			switch {
-			case on:
-				ink = t.Text
-			case b.Hovered():
-				ink = t.Text.Alpha(0.86)
-			}
-			b.Children(func() {
-				w := 400
-				if on {
-					w = 700
-				}
-				txt := ui.Text(c, l).FontSize(14).FontWeight(w).SingleLine()
-				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
-				if on {
-					ui.Box(c.Key("tab-mark")).Size(20, 3).Radius(2).Background(t.Accent).IgnoreInput(true).
-						Transition(ui.ElementTransition{Match: tabMark{key}, Position: true, Size: true, Animation: &ui.Snappy})
-				} else {
-					ui.Box(c).Size(20, 3)
-				}
-			})
-			if b.Clicked() && !on {
-				*chosen, changed = i, true
-			}
-		}
-	})
-	return changed
-}
 
 // groupTabs is a row of text tabs in the title row over labels, each as
 // wide as its word at its boldest (so choosing one moves none), one of
