@@ -61,11 +61,15 @@ type danmakuLayer struct {
 	loading map[int]bool
 	update  func(func()) // runs on the window's main thread
 	on      bool
-	style   *danmakuPrefs // the App's, read each frame so 设置 shows at once
+	style   *danmakuPrefs    // the App's, read each frame so 设置 shows at once
+	still   map[stillKey]int // the lane each showing top or bottom one took as it came
 }
 
+// stillKey is a top or bottom comment: its segment and index in it.
+type stillKey struct{ seg, i int }
+
 func newDanmakuLayer(ctx context.Context, p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
-	return &danmakuLayer{ctx: ctx, p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, update: update, on: true, style: style}
+	return &danmakuLayer{ctx: ctx, p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, still: map[stillKey]int{}, update: update, on: true, style: style}
 }
 
 // want reads segment i if it is not read or reading.
@@ -104,6 +108,7 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool) {
 	st := d.style
 	scroll, size, laneH := st.scroll(), st.size(), st.lane()
 	var due []vod.Danmaku
+	var dueKeys []stillKey // beside due; seg -1 for scrolling ones
 	for _, j := range []int{i - 1, i} {
 		seg, dups := d.segs[j], d.dups[j]
 		// Sorted by time: skip those long gone rather than walk them each frame.
@@ -116,34 +121,56 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool) {
 			if st.Merge && from+k < len(dups) && dups[from+k] || st.blocked(dm.Text, "") {
 				continue
 			}
-			life := scroll
+			life, key := scroll, stillKey{-1, 0}
 			if dm.Mode == 4 || dm.Mode == 5 {
-				life = danmakuStill
+				life, key = danmakuStill, stillKey{j, from + k}
 			}
 			if age < life {
 				due = append(due, dm)
+				dueKeys = append(dueKeys, key)
 			}
 		}
 	}
+	// A top or bottom one keeps the lane it came in on until it goes, so
+	// those below do not move up as one above ends; a new one takes the
+	// first lane free.
+	stillLane := make([]int, len(due))
+	kept := map[stillKey]int{}
+	used := map[[2]int]bool{} // mode, lane
+	for n, k := range dueKeys {
+		if l, ok := d.still[k]; ok && k.seg >= 0 {
+			kept[k], stillLane[n] = l, l
+			used[[2]int{due[n].Mode, l}] = true
+		}
+	}
+	for n, k := range dueKeys {
+		if _, ok := kept[k]; ok || k.seg < 0 {
+			continue
+		}
+		l := 0
+		for used[[2]int{due[n].Mode, l}] {
+			l++
+		}
+		kept[k], stillLane[n] = l, l
+		used[[2]int{due[n].Mode, l}] = true
+	}
+	d.still = kept
 	if playing {
 		c.AnimationFrame()
 	}
 	alpha := st.opacity()
 	ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
 		lanes := st.lanes(r.H)
-		var top, bottom int
-		for _, dm := range due {
+		for n, dm := range due {
 			col := ui.RGBA(uint8(dm.Color>>16), uint8(dm.Color>>8), uint8(dm.Color), alpha)
 			shadow := ui.RGBA(0, 0, 0, alpha/2)
 			w := textWidth(dm.Text, size)
 			var x, y float32
 			switch dm.Mode {
 			case 5: // top
-				x, y = r.X+(r.W-w)/2, r.Y+4+float32(top%lanes)*laneH
-				top++
+				x, y = r.X+(r.W-w)/2, r.Y+4+float32(stillLane[n]%lanes)*laneH
 			case 4: // bottom
-				x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(bottom%lanes)*laneH
-				bottom++
+				x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(stillLane[n]%lanes)*laneH
 			default:
 				f := float32(pos-dm.At) / float32(scroll)
 				x = r.X + r.W - f*(r.W+w)

@@ -22,6 +22,7 @@ type barState struct {
 	dragAt   float32 // where, 0 to 1
 
 	qualityOpen, speedOpen, lineOpen bool
+	dmSetOpen                        bool // 弹幕设置
 
 	volumeOpen bool
 	volumeHeld bool    // the volume's slider is being dragged
@@ -345,7 +346,7 @@ func seekBar(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool, s
 // held is whether a menu of the bar is open or its progress dragged: the
 // bar stays while it is.
 func (b *barState) held() bool {
-	return b.dragging || b.volumeOpen || b.qualityOpen || b.speedOpen || b.lineOpen
+	return b.dragging || b.volumeOpen || b.qualityOpen || b.speedOpen || b.lineOpen || b.dmSetOpen
 }
 
 // shown is the position the bar shows: where a drag is, else where it plays.

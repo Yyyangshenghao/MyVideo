@@ -552,24 +552,3 @@ func posterSkeleton(c *ui.Context, key string, rowH float32) {
 		})
 	}).IgnoreInput(true).Label("正在加载")
 }
-
-// firstScreen is about how many covers the first screen of a grid shows:
-// they load as they show, and the rest of a first page before they do.
-const firstScreen = 12
-
-// preloadCovers has the covers of a page just read downloaded to disk
-// before the grid scrolls to them, so that they show at once rather than
-// fade in late; of a first page (later false), those after the first
-// screen, which load as they show anyway.
-func preloadCovers(covers []string, later bool) {
-	if !later {
-		covers = covers[min(firstScreen, len(covers)):]
-	}
-	var urls []string
-	for _, u := range covers {
-		if u != "" {
-			urls = append(urls, u)
-		}
-	}
-	netimage.Preload(urls...)
-}

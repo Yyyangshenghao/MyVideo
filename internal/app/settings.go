@@ -26,7 +26,7 @@ var settingsSections = []settingsSection{
 	settingsHotkeys:  {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
 	settingsPlayback: {name: "播放", note: "播放窗口怎么开，直播和视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
 	settingsDanmaku:  {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
-	settingsAbout:    {name: "关于", note: "版本、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
+	settingsAbout:    {name: "关于", note: "版本、更新、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
 }
 
 // danmakuChoice is a row of 弹幕 in 设置: chips over labels for values,
@@ -56,14 +56,9 @@ func (a *App) danmakuSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
-	a.danmakuChoice(c, "opacity", "不透明度", "弹幕文字的浓淡", &d.Opacity, 0.9,
-		[]string{"30%", "50%", "70%", "90%", "100%"}, []float64{0.3, 0.5, 0.7, 0.9, 1})
-	a.danmakuChoice(c, "scale", "字号", "弹幕文字的大小", &d.Scale, 1,
-		[]string{"小", "标准", "大", "特大"}, []float64{0.8, 1, 1.25, 1.5})
-	a.danmakuChoice(c, "speed", "滚动速度", "滚动弹幕横穿画面的快慢", &d.Speed, 1,
-		[]string{"慢", "标准", "快", "极快"}, []float64{0.7, 1, 1.4, 1.8})
-	a.danmakuChoice(c, "area", "显示区域", "弹幕占画面的高度，越小越不挡画面", &d.Area, 0.75,
-		[]string{"1/4", "半屏", "3/4", "全屏"}, []float64{0.25, 0.5, 0.75, 1})
+	for _, k := range danmakuKnobs {
+		a.danmakuChoice(c, k.key, k.name, k.note, k.value(d), k.def, k.labels, k.values)
+	}
 	settingRow(c, "setting-dm-merge", "合并重复弹幕", "5 秒内内容相同的弹幕只显示一条", func() {
 		on := d.Merge
 		if ui.Switch(c.Key("setting-dm-merge-switch"), &on).Label("合并重复弹幕").Changed() {

@@ -326,12 +326,14 @@ type swipePane struct {
 	a     *App
 	st    *vodState
 	list  *videoList
-	gen   int          // list's gen when vw was made: another means the list was read anew
-	vw    *videoWindow // what plays; nil until the list has a video
-	full  bool         // it fills the browser, in full screen
-	fullT time.Time    // when full was asked, as the window takes a while to get there
-	own   *mygo.Window // the window of its own it fills (刷视频窗口); nil: the browser's page
-	start int          // the list's video it starts at, once it has none playing
+	gen   int           // list's gen when vw was made: another means the list was read anew
+	vw    *videoWindow  // what plays; nil until the list has a video
+	full  bool          // it fills the browser, in full screen
+	fullT time.Time     // when full was asked, as the window takes a while to get there
+	own   *mygo.Window  // the window of its own it fills (刷视频窗口); nil: the browser's page
+	start int           // the list's video it starts at, once it has none playing
+	at    time.Duration // where in that video it starts (0: where the account left it)
+	side  bool          // the side panel open as it starts
 
 	// A swipe goes one video on: what more of the same gesture comes is
 	// dropped (wheel).
@@ -370,7 +372,7 @@ func (sw *swipePane) drop() {
 	}
 	sw.scroll.Y = 0
 	sw.lastY = 0
-	sw.start = 0
+	sw.start, sw.at = 0, 0
 }
 
 // window is the window it shows in.
@@ -516,14 +518,19 @@ func (sw *swipePane) body(c *ui.Context) {
 		if sw.own != nil {
 			key = st.p.ID() + "/swipe-window"
 		}
-		vw = &videoWindow{app: a, st: st, key: key, video: l.items[q.idx], win: sw.window(), embed: sw,
+		vw = &videoWindow{app: a, st: st, key: key, video: l.items[q.idx], win: sw.window(), embed: sw, sidebar: sw.side,
 			volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
 		if sw.h > 0 {
 			y := float32(q.idx) * sw.h
 			sw.scroll.Y, sw.lastY = y, y
 		}
-		vw.load(0, 0, -1)
+		at := time.Duration(-1)
+		if sw.at > 0 && q.idx == sw.start {
+			at = sw.at
+		}
+		sw.at = 0
+		vw.load(0, 0, at)
 		a.readAhead(q)
 	}
 	switch {
@@ -737,26 +744,38 @@ func (a *App) swipeEmpty(c *ui.Context, st *vodState, l *videoList) {
 
 // popOut moves the browser's swipe page to a window of its own (刷视频窗口),
 // at the video it plays; the page shows it again as the window closes.
-func (a *App) popOut(sw *swipePane) {
+func (a *App) popOut(sw *swipePane) { a.popOutAs(sw, false) }
+
+// popOutAs is popOut; wide, the window is a video window's, the side panel
+// open, and the video plays on from where the page was.
+func (a *App) popOutAs(sw *swipePane, wide bool) {
 	st := sw.st
 	if w := st.swipeWin; w != nil {
 		w.own.Focus()
 		return
 	}
 	idx := 0
+	var at time.Duration
 	if sw.vw != nil {
 		idx = sw.vw.swipe.idx
+		if pl := sw.vw.player; wide && pl != nil {
+			at = pl.Position()
+		}
 	}
 	if sw.full {
 		sw.toggleFull()
 	}
 	sw.drop()
-	w := &swipePane{a: a, st: st, list: sw.list, gen: sw.list.gen, start: idx}
+	w := &swipePane{a: a, st: st, list: sw.list, gen: sw.list.gen, start: idx, at: at, side: wide}
 	st.swipeWin = w
+	width, height := 560, 860
+	if wide {
+		width, height = 1240, 720
+	}
 	w.own = mygo.NewWindow(framed(mygo.WindowOptions{
 		Title:           st.p.Name() + " · 刷视频",
-		Width:           560,
-		Height:          860,
+		Width:           width,
+		Height:          height,
 		MinWidth:        400,
 		MinHeight:       520,
 		BackgroundColor: "#000000",

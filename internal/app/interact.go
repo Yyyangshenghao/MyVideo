@@ -257,7 +257,7 @@ func (vw *videoWindow) actionBar(c *ui.Context) {
 const holdTime = 800 * time.Millisecond
 
 // actionButton is one column of the actionBar: a round icon over under,
-// its circle near white when done. With hold, holding it fills its circle
+// its circle near white when done (Bilibili's pink in a Bilibili window). With hold, holding it fills its circle
 // from the foot, and it reports held once full; the click its release
 // then makes is not reported.
 func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, label, under string, done, hold bool) (clicked, held bool) {
@@ -280,10 +280,14 @@ func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, lab
 			vw.ix.held, clicked = "", false // the release of a hold
 		}
 	}
+	accent, onAccent := t.Accent, t.AccentText
+	if vw.st != nil && vw.st.p.ID() == "bilibili" {
+		accent, onAccent = colBiliPink, colOnMedia
+	}
 	bg, fg := t.Surface, t.Text
 	switch {
 	case done:
-		bg, fg = t.Accent, t.AccentText
+		bg, fg = accent, onAccent
 	case pressed:
 		bg = t.SurfacePressed
 	case b.Hovered():
@@ -294,7 +298,7 @@ func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, lab
 		const size = 44
 		ui.Box(c).Size(size, size).Radius(size / 2).Clip().Background(bg).TextColor(fg).Center().Children(func() {
 			if fill > 0.01 {
-				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(size * fill).Background(t.Accent.Alpha(0.32)).IgnoreInput(true)
+				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(size * fill).Background(accent.Alpha(0.32)).IgnoreInput(true)
 			}
 			pressedIcon(c, b, icon, 20)
 		})

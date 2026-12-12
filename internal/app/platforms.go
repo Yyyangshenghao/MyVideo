@@ -284,6 +284,7 @@ type prefs struct {
 	Hotkeys  map[string]string `json:"hotkeys,omitempty"`         // 全局快捷键, by action; "" is none
 	Special  []*specialFollow  `json:"special,omitempty"`         // 特别关注
 	SideW    float32           `json:"sideWidth,omitempty"`       // the player's side panel, as its edge was dragged; 0 its default
+	NoUpdate bool              `json:"noAutoUpdate,omitempty"`    // 自动检查更新 off
 }
 
 func prefsPath() string {
@@ -319,6 +320,7 @@ func (a *App) applyPrefs(pr prefs) {
 	}
 	a.sound, a.saver, a.autoplay, a.trayOn = pr.Sound, pr.Saver, pr.Autoplay, pr.Tray
 	a.sideW = pr.SideW
+	a.upd.auto = !pr.NoUpdate
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -357,7 +359,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, SideW: a.sideW}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, SideW: a.sideW, NoUpdate: !a.upd.auto}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

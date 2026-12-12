@@ -166,8 +166,11 @@ func (vw *videoWindow) sideTabsRow(c *ui.Context) {
 		vw.side = list[0].side
 	}
 	mark := t.Text
-	if vw.st.p.ID() == "douyin" {
+	switch vw.st.p.ID() {
+	case "douyin":
 		mark = colDYRed
+	case "bilibili":
+		mark = colBiliPink
 	}
 	const padB, barW = 6, 14
 	row := ui.Row(c.Key("side-tabs")).Shrink(0).Padding(10, 8, padB, 14).Gap(12).AlignItems(ui.Center).DragWindow().Role(ui.RoleTabList).Label("侧栏")

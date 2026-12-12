@@ -296,7 +296,11 @@ func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video, 
 			}
 			coverPlay(c, hovered)
 		})
-		ui.Text(c, v.Title).FontSize(14).FontWeight(700).MaxLines(2).Ellipsis("…")
+		// The title keeps two lines' room, so the bylines of a row line up
+		// whether a title takes one line or two.
+		const titleSize, titleLead = 14, 1.4
+		ui.Text(c, v.Title).FontSize(titleSize).LineHeight(titleLead).MinHeight(2 * titleSize * titleLead).
+			FontWeight(700).MaxLines(2).Ellipsis("…")
 		by := v.Author.Name
 		if by == "" { // a season: its score and episodes
 			by = v.Reason

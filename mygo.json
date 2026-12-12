@@ -1,6 +1,10 @@
 {
   "name": "MyVideo",
   "identifier": "dev.myvideo.app",
-  "version": "0.2.0",
-  "out": "build.noindex"
+  "version": "0.2.2",
+  "out": "build.noindex",
+  "updates": {
+    "publicKey": "TZ8MvOBzTTJnJGYV9DMt0Q2SNWCK78vsGjufhQUrsvc=",
+    "github": "Yyyangshenghao/MyVideo"
+  }
 }

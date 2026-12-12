@@ -139,16 +139,16 @@ func (vw *videoWindow) coinSheetView(c *ui.Context) {
 				label := fmt.Sprintf("投 %d 枚（回车）", cs.n)
 				ok := ui.ButtonBase(c.Key("coin-give")).Size(44, 44).Radius(22).Shrink(0).Cursor(ui.CursorPointer).
 					Label(label).Tooltip(label).Disabled(cs.busy || !usable(cs.n)).Transition(hoverFade)
-				bg := t.Accent
+				bg := colBiliPink
 				switch {
 				case cs.busy || !usable(cs.n):
-					bg = t.Accent.Alpha(0.35)
+					bg = colBiliPink.Alpha(0.35)
 				case ok.Pressed():
-					bg = t.AccentPressed
+					bg = colBiliPinkPressed
 				case ok.Hovered():
-					bg = t.AccentHover
+					bg = colBiliPinkHover
 				}
-				ok.Background(bg).TextColor(t.AccentText).Center().Children(func() {
+				ok.Background(bg).TextColor(colOnMedia).Center().Children(func() {
 					if cs.busy {
 						ui.Spinner(c).Size(18, 18)
 						return
@@ -164,7 +164,7 @@ func (vw *videoWindow) coinSheetView(c *ui.Context) {
 }
 
 // coinCard is the choice of n coins: n coins drawn over "n 枚", chosen in
-// a near white ring; why, if not "", is why it cannot be chosen. It
+// a ring of Bilibili's pink; why, if not "", is why it cannot be chosen. It
 // reports a click on it.
 func coinCard(c *ui.Context, n int, chosen bool, why string) bool {
 	t := c.Theme()
@@ -175,7 +175,7 @@ func coinCard(c *ui.Context, n int, chosen bool, why string) bool {
 	switch {
 	case off:
 	case chosen:
-		bg, ring = t.SurfaceHover, t.Accent
+		bg, ring = t.SurfaceHover, colBiliPink
 	case b.Hovered():
 		bg = t.SurfaceHover
 	}
@@ -207,13 +207,13 @@ func coinCard(c *ui.Context, n int, chosen bool, why string) bool {
 	return b.Clicked()
 }
 
-// coinFace is one coin, size wide: near white with 币 when lit, an
+// coinFace is one coin, size wide: Bilibili's pink with 币 when lit, an
 // outline otherwise; a ring of the sheet's ground keeps two apart.
 func coinFace(c *ui.Context, size float32, lit bool) ui.Element {
 	t := c.Theme()
 	bg, fg, edge := t.SurfacePressed, t.TextMuted, t.TextMuted.Alpha(0.6)
 	if lit {
-		bg, fg, edge = t.Accent, t.AccentText, t.Accent
+		bg, fg, edge = colBiliPink, colOnMedia, colBiliPink
 	}
 	return ui.Box(c).Size(size, size).Radius(size / 2).Background(sidePanelBg).Center().Children(func() {
 		ui.Box(c).Size(size-4, size-4).Radius((size-4)/2).Background(bg).Border(1.5, edge).Center().Children(func() {

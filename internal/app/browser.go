@@ -117,6 +117,7 @@ func (a *App) view(c *ui.Context) {
 		ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
 			a.platformPill(c)
 			ui.Spacer(c)
+			a.updateButton(c)
 			a.followsButton(c)
 			a.historyButton(c)
 			a.windowsButton(c)
@@ -137,6 +138,7 @@ func (a *App) view(c *ui.Context) {
 	a.minePanel(c, right)
 	a.settingsSheet(c)
 	a.loginSheet(c)
+	a.updateDialog(c)
 	a.verifyView(c)
 	a.toastView(c)
 }

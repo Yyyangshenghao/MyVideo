@@ -509,10 +509,14 @@ func (vw *videoWindow) commentWords(c *ui.Context, cm vod.Comment, size float32)
 }
 
 // linkInk is the ink of what a comment links to: Douyin's yellow in a
-// Douyin window; elsewhere, as DESIGN.md has no color, the muted ink.
+// Douyin window, Bilibili's pink in a Bilibili one; elsewhere, as
+// DESIGN.md has no color, the muted ink.
 func (vw *videoWindow) linkInk(c *ui.Context) ui.Color {
-	if vw.st.p.ID() == "douyin" {
+	switch vw.st.p.ID() {
+	case "douyin":
 		return commentLinkInk
+	case "bilibili":
+		return colBiliPink
 	}
 	return c.Theme().TextMuted
 }

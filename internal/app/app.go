@@ -93,6 +93,8 @@ type App struct {
 
 	// 关注直播: the followed rooms on air, on every platform, and its panel.
 	follow followWatch
+
+	upd updates // checking for new versions and installing them (update.go)
 }
 
 // overlay is what floats over the browser: the switcher's menu, 我的, a
@@ -272,6 +274,7 @@ func Run() error {
 			}
 		}
 		a.startFollowWatch()
+		a.watchUpdates()
 		mygo.Network.OnChanged(func(s mygo.NetworkStatus) {
 			if s.Online {
 				a.win.Update(a.networkBack)

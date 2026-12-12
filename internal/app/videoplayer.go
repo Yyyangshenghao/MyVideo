@@ -506,9 +506,6 @@ func (vw *videoWindow) stage(c *ui.Context) {
 					p := vw.detail.Parts[vw.part]
 					ui.Text(c, fmt.Sprintf("P%d %s", vw.part+1, p.Title)).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
-				if q := vw.swipe; q != nil && len(q.list.items) > 0 {
-					ui.Text(c, fmt.Sprintf("%d / %d", q.idx+1, len(q.list.items))).FontSize(12).FontFeatures("tnum").TextColor(colOnMediaMuted).Shrink(0)
-				}
 			})
 		}, func() {
 			switch {
@@ -652,12 +649,13 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			base += 34 * 2
 		}
 		if vw.embed != nil && vw.embed.own == nil {
-			base += 34 // 独立窗口
+			base += 34 * 2 // 独立播放窗口, 独立窗口
 		} else if vw.detail != nil && len(vw.detail.Parts) > 1 {
 			base += 34
 		}
 		fit := newBarFit(b, base)
 		showDm := vw.danmaku != nil && fit.take(38)
+		showDmSet := showDm && fit.take(38)
 		showQuality := len(vw.stream.Qualities) > 0 && fit.take(84)
 		showSpeed := fit.take(60)
 		showInput := showDm && fit.take(196)
@@ -676,6 +674,9 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			barGap(c)
 			if barDanmaku(c.Key("dm"), vw.danmaku.on).Clicked() {
 				vw.toggleDanmaku()
+			}
+			if showDmSet {
+				barDanmakuSettings(c, vw.app, &vw.bar)
 			}
 			if showInput {
 				vw.typing = vw.danmakuInput(c)
@@ -712,6 +713,9 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			vw.sidebar = !vw.sidebar
 		}
 		if sw := vw.embed; sw != nil && sw.own == nil {
+			if iconButton(c.Key("pop-video"), iconOpenPage, "在独立播放窗口中播放", nil).Clicked() {
+				vw.app.win.Update(func() { vw.app.popOutAs(sw, true) }) // after this frame, which still builds what plays
+			}
 			if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中刷视频", nil).Clicked() {
 				vw.app.win.Update(func() { vw.app.popOut(sw) }) // after this frame, which still builds what plays
 			}

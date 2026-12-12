@@ -113,6 +113,7 @@ func (a *App) importSettings() {
 // aboutSection is 关于 in 设置.
 func (a *App) aboutSection(c *ui.Context) {
 	settingRow(c, "about-version", "MyVideo "+appVersion(), "虎牙、哔哩哔哩、抖音的直播与视频", func() {})
+	a.updateSetting(c)
 	settingRow(c, "about-diag", "诊断信息", "版本、系统、最近日志和上次闪退，反馈问题时附上", func() {
 		if iconPill(c.Key("about-diag-copy"), iconCopy, "复制诊断信息", false).Clicked() {
 			mygo.Clipboard.WriteText(a.diagnostics())

@@ -93,7 +93,7 @@ macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行�
 - 抖音：列表里的图文帖、直播间和广告会被跳过；抖音要求的额外验证（滑块等）在登录、搜索和评论时会弹出抖音的页面让你完成，其他读取被拦下时只会报错。
 - 会员剧集需账号有大会员才能播。
 - macOS 上画面默认走原生 AVPlayerLayer（移植自 MyDouyin）；遇到画面问题可设环境变量 `MYVIDEO_PIXELS=1` 回到像素拷贝（1080p 内存占用偏高）。
-- 没有自动更新，macOS 包未公证（需要自己的 Developer ID 和更新服务器，见 `mygo build -h`）。
+- macOS 包未公证（需要自己的 Developer ID，见 `mygo build -h`）。支持的安装包可在「设置 › 关于」检查并安装更新。
 
 ## 许可证
 

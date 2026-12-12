@@ -20,6 +20,12 @@ var (
 	colDYRed  = ui.Hex("#FE2C55") // Douyin's red: a liked heart, the + to follow, the comments' tab
 	colDYStar = ui.Hex("#FFB802") // a saved star
 
+	// Bilibili's pink, only in a Bilibili window: what the account did
+	// (点赞 投币 收藏), the coins, the side panel's tab and its links.
+	colBiliPink        = ui.Hex("#FB7299")
+	colBiliPinkHover   = ui.Hex("#FC8BAB")
+	colBiliPinkPressed = ui.Hex("#E3628A")
+
 	railShadow = ui.RGBA(0, 0, 0, 0.45)
 	railHover  = ui.RGBA(128, 128, 128, 0.2) // the circle under an action in the pointer
 )

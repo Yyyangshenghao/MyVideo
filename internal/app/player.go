@@ -432,6 +432,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		// Always: play, the state, the volume, reload, full screen.
 		fit := newBarFit(b, 38+8+96+34*3+4*6)
 		showDm := canDm && fit.take(38)
+		showDmSet := showDm && fit.take(38)
 		showQuality := len(pw.qualities) > 1 && fit.take(84)
 		showLine := len(pw.stream.URLs) > 1 && fit.take(88)
 		showInput := showDm && fit.take(196)
@@ -467,6 +468,9 @@ func (pw *playerWindow) controls(c *ui.Context) {
 			barGap(c)
 			if barDanmaku(c.Key("dm"), pw.chat.on).Clicked() {
 				pw.toggleDanmaku()
+			}
+			if showDmSet {
+				barDanmakuSettings(c, pw.app, &pw.bar)
 			}
 			if showInput {
 				pw.typing = pw.danmakuInput(c)
