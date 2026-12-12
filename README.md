@@ -72,7 +72,9 @@ CI（`.github/workflows/ci.yml`）每次推送在 Linux、Windows 上跑 gofmt�
 go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
 ```
 
-macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行文件和 NSIS 安装包，Linux 得到 tar.gz 与 deb / rpm。图标是 `resources/icon.png`，由 `go run scripts/icon.go` 生成。
+macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行文件和 NSIS 安装包，Linux 得到 tar.gz 与 deb / rpm。
+
+发版：改 `mygo.json` 的 `version`，提交后推送带说明的 tag（`git tag -a v0.2.3 -F notes.md && git push origin v0.2.3`）。`.github/workflows/release.yml` 会在 macOS runner 上打包三个平台，并把安装包和 SHA256SUMS 发布到这个 tag 的 Release，tag 说明就是 Release 说明；如果已经手动建好 Release，只补传文件。应用内的检查更新读的就是最新 Release。图标是 `resources/icon.png`，由 `go run scripts/icon.go` 生成。
 
 ## 目录
 
@@ -93,7 +95,7 @@ macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行�
 - 抖音：列表里的图文帖、直播间和广告会被跳过；抖音要求的额外验证（滑块等）在登录、搜索和评论时会弹出抖音的页面让你完成，其他读取被拦下时只会报错。
 - 会员剧集需账号有大会员才能播。
 - macOS 上画面默认走原生 AVPlayerLayer（移植自 MyDouyin）；遇到画面问题可设环境变量 `MYVIDEO_PIXELS=1` 回到像素拷贝（1080p 内存占用偏高）。
-- macOS 包未公证（需要自己的 Developer ID，见 `mygo build -h`）。支持的安装包可在「设置 › 关于」检查并安装更新。
+- macOS 包未公证（需要自己的 Developer ID，见 `mygo build -h`）。「设置 › 关于」可检查更新，有新版本时点下载会在浏览器里下载安装包，运行后覆盖安装。
 
 ## 许可证
 

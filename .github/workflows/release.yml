@@ -1,0 +1,76 @@
+name: Release
+
+# Pushing a tag v<version> builds every platform's packages on one macOS
+# runner, as a release is built by hand (disk images need macOS; NSIS comes
+# from Homebrew; Go compiles the rest without cgo), and publishes them on
+# the GitHub release of the tag, whose latest the app checks for updates.
+# The notes are the tag's message (git tag -a v0.2.3 -F notes.md); a
+# release made by hand beforehand keeps its notes and gets the files.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and publish, e.g. v0.2.3"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: macos-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # checkout leaves the tag without its message, the release's notes.
+      - name: Fetch the tag
+        run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The tag names the version mygo.json builds.
+      - name: Check version
+        run: |
+          version=$(sed -n 's/^ *"version": *"\(.*\)",*$/\1/p' mygo.json)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match mygo.json version $version"; exit 1
+          fi
+
+      - name: Install NSIS
+        run: brew install makensis
+
+      - name: go test
+        run: go test -short ./...
+
+      - name: Build
+        run: go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
+
+      # The installers and archives, with their SHA-256 sums.
+      - name: Publish
+        run: |
+          mkdir dist
+          cp build.noindex/darwin-arm64/*.dmg \
+             build.noindex/windows-amd64/*-setup-*.exe \
+             build.noindex/linux-amd64/*.deb build.noindex/linux-amd64/*.rpm \
+             build.noindex/*/*.tar.gz dist/
+          cd dist
+          shasum -a 256 * > SHA256SUMS
+          cat SHA256SUMS
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" * --clobber
+          else
+            gh release create "$TAG" * --title "MyVideo ${TAG#v}" --notes-from-tag --verify-tag
+          fi
