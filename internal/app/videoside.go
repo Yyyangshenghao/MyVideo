@@ -15,57 +15,242 @@ import (
 	"myvideo/internal/vod"
 )
 
+// The side panel, after MyDouyin's comments panel: a card with rounded
+// corners beside the picture, inset 16 from the window's edges, its tabs
+// along its top over a short bar that slides to the one chosen (Douyin's
+// red in a Douyin window), and a close button at their end. Its left edge
+// drags it wider or narrower, the width kept in settings.json; it slides
+// in from the right. A window too narrow to keep the picture beside it
+// lays it over the picture.
+
+const (
+	sideMinW, sideMaxW = 300, 720
+	sideStageMin       = 360 // the least the picture keeps beside the panel
+)
+
+// sidePanelBg is the card's ground: a step over the black round the
+// picture, under the charcoal of what is in it.
+var sidePanelBg = ui.Hex("#181818")
+
+var sideMotion = ui.ElementTransition{
+	Duration: 180 * time.Millisecond,
+	Ease:     smoothstep,
+	Position: true,
+	Enter:    &ui.Motion{X: 16, XPercent: 100},
+	Exit:     &ui.Motion{X: 16, XPercent: 100},
+}
+
+// smoothstep eases a motion in and out.
+func smoothstep(x float32) float32 { return x * x * (3 - 2*x) }
+
+// sideDefaultW is the panel's width in a window winW wide, until its edge
+// is dragged.
+func sideDefaultW(winW float32) float32 {
+	switch {
+	case winW >= 1500:
+		return 420
+	case winW > 0 && winW < 1200:
+		return 340
+	}
+	return 380
+}
+
+// sideWidth is the panel's width in a window winW wide: as its edge was
+// dragged, short of taking the picture's sideStageMin, else sideDefaultW.
+func (a *App) sideWidth(winW float32) float32 {
+	if a.sideW <= 0 {
+		return sideDefaultW(winW)
+	}
+	return max(sideMinW, min(a.sideW, sideMaxW, winW-32-sideStageMin))
+}
+
+// sideTab is a tab of the panel: its name, and which view (vw.side) it shows.
+type sideTab struct {
+	name string
+	side int
+}
+
+// sideTabs are the panel's tabs. A swiped video, whose caption and rail
+// say what 简介 would, has MyDouyin's: 评论, 选集 when it has parts, 相关推荐.
+func (vw *videoWindow) sideTabs() []sideTab {
+	comments := "评论"
+	n := vw.comments.total
+	if n <= 0 && vw.detail != nil {
+		n = vw.detail.Stats.Comments
+	}
+	if n > 0 {
+		comments += " " + count(n)
+	}
+	var list []sideTab
+	if vw.swipe == nil {
+		list = append(list, sideTab{"简介", 0})
+	}
+	if vw.hasParts() {
+		list = append(list, sideTab{"选集", 1})
+	}
+	list = append(list, sideTab{comments, 2})
+	if vw.swipe != nil {
+		list = append(list, sideTab{"相关推荐", 3})
+	} else {
+		list = append(list, sideTab{"相关", 3})
+	}
+	return list
+}
+
 // side_ is the panel beside the picture.
 func (vw *videoWindow) side_(c *ui.Context) {
-	ui.Column(c.Key("side")).Width(340).Background(appTheme.Background).Children(func() {
-		if ownControls && vw.frameWin() != nil && !vw.win.IsFullScreen() {
-			// The window's buttons take the title bar; the tabs go under it.
-			ui.Row(c).Height(44).Shrink(0).Padding(0, 8).AlignItems(ui.Center).DragWindow().Children(func() {
+	a := vw.app
+	winW, _ := c.Size()
+	w := a.sideWidth(winW)
+	beside := winW >= sideStageMin+w+32
+	// Where the window draws its own buttons (Windows, Linux) they take a
+	// row over the panel, which the picture's top bar leaves to them.
+	titleRow := ownControls && vw.frameWin() != nil && !vw.win.IsFullScreen()
+	wrap := ui.Column(c.Key("side-wrap")).Shrink(0).AlignItems(ui.Stretch)
+	switch {
+	case vw.embed != nil && vw.embed.own == nil && !vw.embed.full:
+		wrap.Padding(0, 0, 0, 16) // the browser's swipe page is inset already
+	case titleRow:
+		wrap.Padding(0, 16, 16, 16)
+	default:
+		wrap.Padding(16)
+	}
+	if beside {
+		wrap.Background(colSidebar)
+	} else {
+		wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
+	}
+	wrap.Children(func() {
+		if titleRow {
+			ui.Row(c).Height(44).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
 				ui.Spacer(c)
 				windowControls(c, vw.win)
 			})
 		}
-		if vw.author != nil {
-			vw.authorSide(c, vw.author)
-			return
-		}
-		// 选集 shows only with more than one part or a collection.
-		names := []string{"简介", "选集", "评论", "相关"}
-		shown := []int{0, 1, 2, 3}
-		if !vw.hasParts() {
-			names, shown = []string{"简介", "评论", "相关"}, []int{0, 2, 3}
-			if vw.side == 1 {
-				vw.side = 0
-			}
-		}
-		ui.Row(c).Height(48).Shrink(0).Padding(0, 12).AlignItems(ui.Stretch).DragWindow().Children(func() {
-			at := 0
-			for i, side := range shown {
-				if side == vw.side {
-					at = i
+		resizing := false
+		panel := ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(sidePanelBg)
+		panel.Children(func() {
+			if vw.author != nil {
+				vw.authorSide(c, vw.author)
+			} else {
+				vw.sideTabsRow(c)
+				switch vw.side {
+				case 0:
+					vw.infoView(c)
+				case 1:
+					vw.partsView(c)
+				case 2:
+					vw.commentsView(c)
+				case 3:
+					vw.relatedView(c)
 				}
 			}
-			if tabs(c, "side-tab", "侧栏", &at, names...) {
-				vw.side = shown[at]
+			resizing = vw.sideResizer(c, w)
+		})
+		if !resizing {
+			panel.Transition(sideMotion)
+		}
+	})
+}
+
+// sideTabsRow is the panel's tabs and its close button. The tab chosen is
+// marked at once, under a bar that slides to it from the one before.
+func (vw *videoWindow) sideTabsRow(c *ui.Context) {
+	t := c.Theme()
+	list := vw.sideTabs()
+	on := false
+	for _, tb := range list {
+		on = on || tb.side == vw.side
+	}
+	if !on { // 简介 or 选集, which this video has not
+		vw.side = list[0].side
+	}
+	mark := t.Text
+	if vw.st.p.ID() == "douyin" {
+		mark = colDYRed
+	}
+	const padB, barW = 6, 14
+	row := ui.Row(c.Key("side-tabs")).Shrink(0).Padding(10, 8, padB, 14).Gap(12).AlignItems(ui.Center).DragWindow().Role(ui.RoleTabList).Label("侧栏")
+	row.Children(func() {
+		barX := float32(-1)
+		for _, tb := range list {
+			on := tb.side == vw.side
+			b := ui.ButtonBase(c.Key(fmt.Sprint("side-tab-", tb.side))).Column().Gap(4).AlignItems(ui.Center).FocusRing(false).
+				Cursor(ui.CursorPointer).Label(tb.name).Role(ui.RoleTab).AccessSelected(on)
+			b.Children(func() {
+				ink := t.TextMuted
+				switch {
+				case on:
+					ink = colOnMedia
+				case b.Hovered():
+					ink = t.Text
+				}
+				weight := 500
+				if on {
+					weight = 700
+				}
+				ui.Text(c, tb.name).FontSize(13.5).FontWeight(weight).FontFeatures("tnum").TextColor(ink).SingleLine()
+				ui.Box(c).Width(barW).Height(2) // where the bar runs under it
+			})
+			if on {
+				if bb, rb := b.Bounds(), row.Bounds(); bb.W > 0 && rb.W > 0 {
+					barX = bb.X - rb.X + (bb.W-barW)/2
+				} else {
+					c.AnimationFrame() // laid out this frame: the bar shows in the next
+				}
+			}
+			if b.Clicked() && !on {
+				vw.side = tb.side
 				if vw.swipe != nil {
 					// The tabs would take ↑ ↓ from the swiping.
 					vw.refocus = true
 					c.After(time.Millisecond)
 				}
 			}
-		})
-		ui.Divider(c)
-		switch vw.side {
-		case 0:
-			vw.infoView(c)
-		case 1:
-			vw.partsView(c)
-		case 2:
-			vw.commentsView(c)
-		case 3:
-			vw.relatedView(c)
 		}
+		ui.Spacer(c)
+		if sideClose(c).Clicked() {
+			vw.sidebar = false
+			vw.refocus = true
+		}
+		if barX < 0 {
+			return
+		}
+		x := row.AnimateTo("bar", barX, ui.Animation{Duration: 260 * time.Millisecond, Ease: smoothstep})
+		ui.Box(c.Key("side-tab-bar")).Absolute().Bottom(padB).Left(x).Width(barW).Height(2).Radius(1).Background(mark).IgnoreInput(true)
 	})
+}
+
+// sideClose is the panel's close button: a muted ×, a soft circle under it
+// in the pointer.
+func sideClose(c *ui.Context) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c.Key("side-close")).Size(32, 32).Shrink(0).Radius(16).Center().FocusRing(false).Cursor(ui.CursorPointer).
+		Label("关闭侧栏").Tooltip("关闭侧栏")
+	bg, fg := ui.Transparent, t.TextMuted
+	if b.Hovered() {
+		bg, fg = railHover, t.Text
+	}
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).TextColor(fg)
+	return b.Children(func() { pressedIcon(c, b, iconClear, 18) })
+}
+
+// sideResizer is the strip along the panel's left edge, panelW wide, that
+// the pointer drags to size it; a double click puts back the default. It
+// reports whether it is pressed, as the panel then follows the pointer
+// rather than slides.
+func (vw *videoWindow) sideResizer(c *ui.Context, panelW float32) bool {
+	a := vw.app
+	strip := ui.Box(c.Key("side-resizer")).Absolute().Left(0).Top(0).Bottom(0).Width(8).ZIndex(10).
+		Cursor(ui.CursorResizeEW).Label("侧栏宽度分隔条")
+	if strip.DoubleClicked() {
+		a.sideW = 0
+		a.savePrefsSoon()
+	} else if dx, _, ok := strip.Dragged(); ok && dx != 0 {
+		a.sideW = min(max(panelW-dx, sideMinW), sideMaxW)
+		a.savePrefsSoon()
+	}
+	return strip.Pressed()
 }
 
 // hasParts is whether the video has more than one part, or a collection,

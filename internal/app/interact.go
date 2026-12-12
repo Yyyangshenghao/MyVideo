@@ -29,7 +29,6 @@ type interactState struct {
 	dmDraft     string
 	notice      string
 	noticeAt    time.Time
-	likedAt     time.Time // when the rail's heart was liked, to swell it
 }
 
 // capability is the platform's Provider as T, if it has that action.
@@ -294,22 +293,27 @@ func (vw *videoWindow) composer(c *ui.Context) {
 	}
 	t := c.Theme()
 	ix := &vw.ix
-	ui.Box(c).Height(1).Shrink(0).Background(t.Border)
-	ui.Column(c.Key("composer")).Padding(10, 12, 12).Gap(6).Children(func() {
+	ui.Box(c).Height(1).Shrink(0).Background(ui.RGBA(255, 255, 255, 0.06))
+	ui.Column(c.Key("composer")).Shrink(0).Padding(8, 12, 12, 12).Gap(6).Children(func() {
 		if !vw.signedIn() {
-			ui.Text(c, "登录后参与评论").FontSize(12).TextColor(t.TextMuted).Padding(6, 4)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "登录后发表评论").FontSize(12).TextColor(t.TextMuted).Grow(1)
+				if vw.st.auth != nil && iconPill(c.Key("comment-login"), iconLogin, "去登录", true).Clicked() {
+					vw.app.openLogin(vw.st)
+				}
+			})
 			return
 		}
 		if r := ix.replyTo; r != nil {
-			ui.Row(c.Key("reply-bar")).Gap(6).Padding(2, 2, 2, 10).Radius(7).Background(t.Surface).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "回复 @"+r.Author.Name).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			ui.Row(c.Key("reply-bar")).Gap(6).Padding(2, 2, 2, 8).Radius(7).Background(ui.RGBA(255, 255, 255, 0.06)).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "回复 @"+r.Author.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 				if metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
 					ix.replyTo, ix.replyRoot = nil, ""
 				}
 			})
 		}
-		ui.Row(c.Key("compose-row")).Gap(4).Padding(4, 4, 4, 12).Radius(10).Background(t.Surface).AlignItems(ui.Center).Children(func() {
-			hint := "发一条友善的评论"
+		ui.Row(c.Key("compose-row")).Gap(4).Padding(5, 6, 5, 10).Radius(10).Background(ui.RGBA(255, 255, 255, 0.06)).AlignItems(ui.Center).Children(func() {
+			hint := "善语结善缘，恶言伤人心"
 			if r := ix.replyTo; r != nil {
 				hint = "回复 @" + r.Author.Name
 			}

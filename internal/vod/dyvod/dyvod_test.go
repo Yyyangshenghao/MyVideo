@@ -3,6 +3,7 @@ package dyvod
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,7 +215,7 @@ func TestComments(t *testing.T) {
 		t.Fatalf("comments %+v %v", cp, err)
 	}
 	c := cp.Comments[0]
-	if c.Author.ID != "sec-a" || c.ReplyCount != 2 || c.Location != "广东" || len(c.Pictures) != 1 || c.Pictures[0] != "t" || !c.Created.Equal(when) {
+	if c.Author.ID != "sec-a" || c.ReplyCount != 2 || c.Location != "广东" || len(c.Pictures) != 1 || c.Pictures[0] != (vod.Picture{Thumb: "t", Full: "o"}) || !c.Created.Equal(when) {
 		t.Errorf("comment %+v", c)
 	}
 }
@@ -344,5 +345,67 @@ func TestResolve(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("Resolve(%q) = %q %v, want %q", in, got, ok, want)
 		}
+	}
+}
+
+// emojiFake is fake reading Douyin's emoji, as the client does.
+type emojiFake struct {
+	*fake
+	asked int
+}
+
+func (f *emojiFake) Emojis() (map[string]string, error) {
+	f.asked++
+	return map[string]string{"[赞]": "https://e/zan.png", "[捂脸]": "https://e/wulian.png"}, nil
+}
+
+// A comment's [表情] come with their pictures, Douyin's emoji read once.
+func TestCommentEmojis(t *testing.T) {
+	f := &emojiFake{fake: &fake{feed: []dy.Video{clip("1")}, comments: [][]dy.Comment{{
+		{ID: "c1", Text: "好看[赞][赞][不认识]"}, {ID: "c2", Text: "没有表情"},
+	}, {{ID: "c3", Text: "[捂脸]"}}}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	cp, err := p.Comments(ctx, vod.Target{VideoID: "1"}, "", false)
+	if err != nil || len(cp.Comments) != 2 {
+		t.Fatalf("comments %+v %v", cp, err)
+	}
+	if e := cp.Comments[0].Emotes; len(e) != 1 || e["[赞]"] != "https://e/zan.png" {
+		t.Errorf("c1 emotes %v", e)
+	}
+	if e := cp.Comments[1].Emotes; e != nil {
+		t.Errorf("c2 emotes %v", e)
+	}
+	cp, _ = p.Comments(ctx, vod.Target{VideoID: "1"}, cp.Next, false)
+	if len(cp.Comments) != 1 || cp.Comments[0].Emotes["[捂脸]"] == "" {
+		t.Errorf("page 2 %+v", cp.Comments)
+	}
+	if f.asked != 1 {
+		t.Errorf("emoji read %d times, want once", f.asked)
+	}
+}
+
+// A comment's 🔍 words come as its Searches, and the word atop the
+// comments is the one the video came with.
+func TestCommentSearchWords(t *testing.T) {
+	v := clip("1")
+	v.CommentSearch = dy.SearchPrompt{Hint: "大家都在搜", Word: "贵阳美食"}
+	text := "去青岩古镇吧"
+	at := strings.Index(text, "青岩古镇")
+	f := &fake{feed: []dy.Video{v}, comments: [][]dy.Comment{{{ID: "c1", Text: text,
+		Links: []dy.CommentLink{{Start: at, End: at + len("青岩古镇"), Kind: dy.CommentSearch, Target: "青岩古镇攻略"}}}}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	p.Feed(ctx, feedRecommend, "")
+	cp, err := p.Comments(ctx, vod.Target{VideoID: "1"}, "", false)
+	if err != nil || len(cp.Comments) != 1 {
+		t.Fatalf("comments %+v %v", cp, err)
+	}
+	if s := cp.Comments[0].Searches; len(s) != 1 || s[0] != (vod.SearchWord{Text: "青岩古镇", Query: "青岩古镇攻略"}) {
+		t.Errorf("searches %+v", s)
+	}
+	if hint, word, err := p.CommentSearch(ctx, vod.Target{VideoID: "1"}); err != nil || hint != "大家都在搜" || word != "贵阳美食" {
+		t.Errorf("comment search %q %q %v", hint, word, err)
 	}
 }

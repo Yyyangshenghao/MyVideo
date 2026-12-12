@@ -539,8 +539,19 @@ func (sw *swipePane) body(c *ui.Context) {
 	q := vw.swipe
 	a.readAhead(q) // and again once a page that came short is in
 	vw.keys(c)
-	ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
-		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
+	// In the browser the pages are a card with rounded corners, inset from
+	// the window's edges as MyDouyin's stage; in a window of their own or
+	// full screen they fill it.
+	inset := sw.own == nil && !sw.full
+	row := ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).Background(colSidebar)
+	if inset {
+		row.Padding(0, 16, 16, 16)
+	}
+	row.Children(func() {
+		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
+		if inset {
+			sc.Radius(12).Clip()
+		}
 		if b := sc.Bounds(); b.H > 0 {
 			sw.resize(b.H, q.idx)
 		}
@@ -577,6 +588,7 @@ func (sw *swipePane) body(c *ui.Context) {
 			vw.side_(c)
 		}
 	})
+	vw.picViewerView(c)
 	sw.settle(c)
 }
 
@@ -694,8 +706,7 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 		} else if v.Cover != "" {
 			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
-		captionShade(c)
-		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil).Absolute().Left(captionLeft).Right(captionRight).Bottom(captionLow)
+		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil)
 	})
 }
 

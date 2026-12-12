@@ -337,3 +337,20 @@ func TestHistory(t *testing.T) {
 		t.Fatalf("cursor %+v from %q", l.hist, pg.Next)
 	}
 }
+
+// A comment's emotes, as [doge], come with their pictures, and its
+// pictures as both thumbnail and the one to look at.
+func TestCommentEmotes(t *testing.T) {
+	c := comment(bili.Comment{RPID: 1, Content: "[doge]好[doge]", Segments: []bili.CommentSegment{
+		{Kind: bili.SegmentEmote, Text: "[doge]", URL: "https://i0/doge.png"}, {Kind: bili.SegmentText, Text: "好"}, {Kind: bili.SegmentSearch, Text: "好"},
+	}, Pictures: []bili.CommentPicture{{URL: "https://i0/p.jpg"}}})
+	if len(c.Emotes) != 1 || c.Emotes["[doge]"] != "https://i0/doge.png" {
+		t.Errorf("emotes %v", c.Emotes)
+	}
+	if len(c.Searches) != 1 || c.Searches[0].Query != "好" {
+		t.Errorf("searches %v", c.Searches)
+	}
+	if len(c.Pictures) != 1 || c.Pictures[0].Large() != "https://i0/p.jpg" {
+		t.Errorf("pictures %v", c.Pictures)
+	}
+}

@@ -37,6 +37,7 @@ type App struct {
 	cur       *platform
 	prefsFile string      // where prefs are kept; empty keeps none
 	saveTimer *time.Timer // a save savePrefsSoon waits to make
+	sideW     float32     // the players' side panel, as its edge was dragged; 0 its default
 
 	// What floats over the browser, one at a time: the switcher's menu,
 	// 我的, the panels, 设置.

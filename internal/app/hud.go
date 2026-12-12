@@ -53,6 +53,17 @@ func fade(e ui.Element, shown bool) ui.Element {
 	return e.Opacity(op).IgnoreInput(!shown)
 }
 
+// fadeRise is fade, e rising a little into place as it shows, as
+// MyDouyin's caption and rail do.
+func fadeRise(e ui.Element, shown bool) ui.Element {
+	target := float32(0)
+	if shown {
+		target = 1
+	}
+	op := e.AnimateTo("hud-fade", target, hudFade)
+	return e.Opacity(op).Translate(0, (1-op)*8).IgnoreInput(!shown)
+}
+
 // hudTop is the gradient over the top of the picture, which drags the
 // window: fn's title beside the traffic lights, then actions, what
 // concerns the window rather than what plays (nil: none), and the window's

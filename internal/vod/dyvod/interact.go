@@ -118,7 +118,7 @@ func (p *Provider) PostComment(ctx context.Context, t vod.Target, rootID, parent
 	if err != nil {
 		return vod.Comment{}, wrap(err)
 	}
-	return comments([]dy.Comment{c})[0], nil
+	return p.comments([]dy.Comment{c})[0], nil
 }
 
 func (p *Provider) SendDanmaku(ctx context.Context, t vod.Target, at time.Duration, text string) (vod.Danmaku, error) {

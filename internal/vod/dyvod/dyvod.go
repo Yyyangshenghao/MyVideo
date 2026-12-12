@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,7 +72,9 @@ type Provider struct {
 	pagers       map[string]any         // cursor → the dy.Pager that reads the next page
 	roomSearches map[string]*roomSearch // SearchRooms' searches, by keyword
 	nextID       int
-	watched      map[string]bool // videos told Douyin as watched, once each
+	watched      map[string]bool   // videos told Douyin as watched, once each
+	emoji        map[string]string // Douyin's emoji by name, once read (emojis)
+	emojiTried   time.Time
 
 	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
 	signed     bool          // a login Douyin accepted
@@ -457,7 +460,7 @@ func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, ne
 		return vod.CommentPage{}, verify(wrap(err), "/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id="+t.VideoID+
 			"&cursor=0&count=20&item_type=0&insert_ids=&whale_cut_token=&cut_version=1&rcFT=")
 	}
-	cp := vod.CommentPage{Comments: comments(cs), Next: next}
+	cp := vod.CommentPage{Comments: p.comments(cs), Next: next}
 	p.mu.Lock()
 	if v, ok := p.videos[t.VideoID]; ok {
 		cp.Total = int64(v.Comments)
@@ -471,7 +474,89 @@ func (p *Provider) Replies(ctx context.Context, t vod.Target, commentID, cursor 
 	if err != nil {
 		return vod.CommentPage{}, verify(wrap(err), dy.RepliesVerifyPath(t.VideoID, commentID))
 	}
-	return vod.CommentPage{Comments: comments(cs), Next: next}, nil
+	return vod.CommentPage{Comments: p.comments(cs), Next: next}, nil
+}
+
+// emojiName finds what may name an emoji in a comment, as [捂脸].
+var emojiName = regexp.MustCompile(`\[[^\[\]]{1,8}\]`)
+
+// searchPrompter is a client that asks Douyin for the word it suggests
+// atop a video's comments.
+type searchPrompter interface {
+	CommentSearchPrompt(videoID string) (dy.SearchPrompt, error)
+}
+
+// CommentSearch is the 大家都在搜 word atop the comments of t: the one the
+// video came with, else asked for.
+func (p *Provider) CommentSearch(ctx context.Context, t vod.Target) (hint, word string, err error) {
+	p.mu.Lock()
+	v, ok := p.videos[t.VideoID]
+	p.mu.Unlock()
+	if ok && v.CommentSearch.Word != "" {
+		return v.CommentSearch.Hint, v.CommentSearch.Word, nil
+	}
+	sp, ok := p.c.(searchPrompter)
+	if !ok {
+		return "", "", nil
+	}
+	pr, err := sp.CommentSearchPrompt(t.VideoID)
+	if err != nil {
+		return "", "", wrap(err)
+	}
+	return pr.Hint, pr.Word, nil
+}
+
+// emojiSource is a client that reads Douyin's emoji, the pictures of the
+// names comments write them with.
+type emojiSource interface {
+	Emojis() (map[string]string, error)
+}
+
+// emojis are Douyin's emoji by name, read once; nil while they cannot be,
+// asked again a minute on.
+func (p *Provider) emojis() map[string]string {
+	src, ok := p.c.(emojiSource)
+	if !ok {
+		return nil
+	}
+	p.mu.Lock()
+	if p.emoji != nil || time.Since(p.emojiTried) < time.Minute {
+		m := p.emoji
+		p.mu.Unlock()
+		return m
+	}
+	p.emojiTried = time.Now()
+	p.mu.Unlock()
+	m, err := src.Emojis()
+	if err != nil || len(m) == 0 {
+		return nil
+	}
+	p.mu.Lock()
+	p.emoji = m
+	p.mu.Unlock()
+	return m
+}
+
+// comments are cs as vod's, with the pictures of the emoji they name.
+func (p *Provider) comments(cs []dy.Comment) []vod.Comment {
+	out := comments(cs)
+	var names map[string]string
+	for i := range out {
+		for _, name := range emojiName.FindAllString(out[i].Content, -1) {
+			if names == nil {
+				if names = p.emojis(); names == nil {
+					return out
+				}
+			}
+			if u := names[name]; u != "" {
+				if out[i].Emotes == nil {
+					out[i].Emotes = map[string]string{}
+				}
+				out[i].Emotes[name] = u
+			}
+		}
+	}
+	return out
 }
 
 func comments(cs []dy.Comment) []vod.Comment {
@@ -488,7 +573,12 @@ func comments(cs []dy.Comment) []vod.Comment {
 			ReplyTo:    c.ReplyTo,
 		}
 		for _, pic := range c.Pics {
-			vc.Pictures = append(vc.Pictures, pic.Thumb)
+			vc.Pictures = append(vc.Pictures, vod.Picture{Thumb: pic.Thumb, Full: pic.Full()})
+		}
+		for _, l := range c.Links {
+			if l.Kind == dy.CommentSearch && l.Start >= 0 && l.End <= len(c.Text) && l.Start < l.End {
+				vc.Searches = append(vc.Searches, vod.SearchWord{Text: c.Text[l.Start:l.End], Query: l.Target})
+			}
 		}
 		out = append(out, vc)
 	}

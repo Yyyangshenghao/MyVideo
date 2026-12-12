@@ -2,31 +2,31 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// The caption of a swiped video, after Douyin's own: over the bottom left
-// of the picture, clear of the action rail, @author · when, then the words
-// with their #topics in bold, two lines until a click unfolds them. It
-// stays while the controls come and go, rising above them as they show.
+// The caption of a swiped video, after MyDouyin's: over the bottom left of
+// the picture, clear of the action rail and above the controls, @author ·
+// when, then the words with their #topics in Douyin's yellow, two lines
+// until a click unfolds them. It comes and goes with the controls, on a
+// shade of its own so that it reads on a white picture.
 
 const (
-	captionLeft  = 20
-	captionRight = 96  // clear of the rail
-	captionLow   = 26  // above the thin progress, the controls hidden
-	captionHigh  = 84  // above the controls
-	captionShadH = 240 // the shade under it
+	captionLeft  = 18
+	captionRight = 96 // clear of the rail
+	captionLow   = 84 // above the controls: their row, the progress and a gap
 )
 
 var (
-	captionInk    = ui.RGBA(255, 255, 255, 0.9)
-	captionShadow = ui.RGBA(0, 0, 0, 0.45)
+	captionInk    = ui.RGBA(255, 255, 255, 0.88)
+	captionShadow = ui.RGBA(0, 0, 0, 0.4)
+	captionTopic  = ui.Hex("#F1C941") // a #topic, as Douyin's
 )
 
-// swipeCaption is the caption of what plays; shown is whether the controls are.
-func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) {
+// swipeCaption is the caption of what plays; shown is whether the controls
+// are. It reports whether the pointer is on its author or its words.
+func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) bool {
 	v := vw.video
 	words := v.Title
 	if d := vw.detail; d != nil {
@@ -38,36 +38,37 @@ func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) {
 		}
 	}
 	open := vw.capOpen == v.ID
-	captionShade(c)
-	at := float32(captionLow)
-	if shown {
-		at = captionHigh
-	}
 	author := v.Author
-	col := captionBody(c, author.Name, published(v), words, open, func() {
+	hovered := false
+	col := captionBody(c, author.Name, published(v), words, open, &hovered, func() {
 		if open {
 			vw.capOpen = ""
 		} else {
 			vw.capOpen = v.ID
 		}
 	}, func() { vw.openAuthor(author) })
-	col.Absolute().Left(captionLeft).Right(captionRight).ZIndex(5)
-	col.Bottom(col.AnimateTo("cap-y", at, ui.Animation{Duration: 220 * time.Millisecond}))
+	fadeRise(col, shown).ZIndex(5)
+	return shown && hovered
 }
 
-// captionShade darkens the bottom of the picture under the caption, so
-// that it reads on a white one.
-func captionShade(c *ui.Context) {
-	ui.Box(c.Key("cap-shade")).Absolute().Left(0).Right(0).Bottom(0).Height(captionShadH).PassThrough().
-		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.5), Angle: 180})
-}
-
-// captionBody is the caption's column: @author · when over the words;
-// toggle unfolds or folds the words on a click, onAuthor opens the
-// author's page; both nil, as on a cover, it takes no clicks.
-func captionBody(c *ui.Context, author, when, words string, open bool, toggle, onAuthor func()) ui.Element {
-	return ui.Column(c.Key("cap")).Gap(6).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
+// captionBody is the caption's column along the bottom of the picture, on
+// its shade: @author · when over the words; toggle unfolds or folds the
+// words on a click, onAuthor opens the author's page; both nil, as on a
+// cover, it takes no clicks. hovered, if not nil, notes the pointer on
+// the author or the words.
+func captionBody(c *ui.Context, author, when, words string, open bool, hovered *bool, toggle, onAuthor func()) ui.Element {
+	hover := func(b ui.Element) {
+		if hovered != nil && b.Hovered() {
+			*hovered = true
+		}
+	}
+	col := ui.Column(c.Key("cap")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, captionRight, captionLow, captionLeft).Gap(6).
+		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.55), Angle: 180})
+	if toggle == nil && onAuthor == nil {
+		col.PassThrough()
+	}
+	return col.Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if author != "" {
 				b := ui.ButtonBase(c.Key("cap-author")).FocusRing(false).Shrink(1).MinWidth(0).Label(author).Tooltip("作者主页")
 				if onAuthor == nil {
@@ -80,18 +81,19 @@ func captionBody(c *ui.Context, author, when, words string, open bool, toggle, o
 						t.Underline()
 					}
 				})
+				hover(b)
 				if onAuthor != nil && b.Clicked() {
 					onAuthor()
 				}
 			}
 			if when != "" {
-				ui.Text(c, "· "+when).FontSize(12).TextColor(colOnMediaMuted).TextShadow(0, 1, 2, captionShadow).Shrink(0).SingleLine()
+				ui.Text(c, "· "+when).FontSize(12.5).TextColor(ui.RGBA(255, 255, 255, 0.6)).Shrink(0).SingleLine()
 			}
 		})
 		if words == "" {
 			return
 		}
-		w := ui.ButtonBase(c.Key("cap-words")).FocusRing(false).Label(words)
+		w := ui.ButtonBase(c.Key("cap-words")).AlignSelf(ui.Start).FocusRing(false).Label(words)
 		if toggle == nil {
 			w.IgnoreInput(true)
 		} else {
@@ -103,25 +105,27 @@ func captionBody(c *ui.Context, author, when, words string, open bool, toggle, o
 			}
 		}
 		w.Children(func() {
-			t := captionText(c, words, 14).LineHeight(1.5).TextShadow(0, 1, 2, captionShadow)
+			t := captionText(c, words, 14).TextShadow(0, 1, 2, captionShadow)
 			if open {
 				t.MaxLines(8).Ellipsis("…") // within the shade
 			} else {
 				t.MaxLines(2).Ellipsis("…")
 			}
 		})
+		hover(w)
 		if toggle != nil && w.Clicked() {
 			toggle()
 		}
 	})
 }
 
-// captionText is a caption's words, its #topics and @mentions in bold.
+// captionText is a caption's words, its #topics in yellow and its
+// @mentions brighter, as Douyin's.
 func captionText(c *ui.Context, s string, size float32) ui.Element {
 	var spans []ui.Span
-	add := func(text string, weight int) {
+	add := func(text string, ink ui.Color) {
 		if text != "" {
-			spans = append(spans, ui.Span{Text: text, Size: size, Weight: weight, Color: captionInk})
+			spans = append(spans, ui.Span{Text: text, Size: size, Color: ink})
 		}
 	}
 	rs := []rune(s)
@@ -137,35 +141,17 @@ func captionText(c *ui.Context, s string, size float32) ui.Element {
 		if j == i+1 {
 			continue
 		}
-		add(string(rs[from:i]), 400)
-		add(string(rs[i:j]), 700)
+		add(string(rs[from:i]), captionInk)
+		ink := colOnMedia // @someone
+		if rs[i] == '#' {
+			ink = captionTopic
+		}
+		add(string(rs[i:j]), ink)
 		from, i = j, j-1
 	}
-	add(string(rs[from:]), 400)
+	add(string(rs[from:]), captionInk)
 	if len(spans) == 0 {
 		spans = append(spans, ui.Span{Text: s, Size: size, Color: captionInk})
 	}
 	return ui.RichText(c, spans...).FontSize(size)
-}
-
-// thinProgress is a hairline of the progress along the bottom of the
-// picture while the controls are away, as Douyin's.
-func (vw *videoWindow) thinProgress(c *ui.Context, shown bool) {
-	pl := vw.player
-	if pl == nil {
-		return
-	}
-	pos, dur := pl.Position(), pl.Duration()
-	if dur <= 0 {
-		return
-	}
-	f := min(1, max(0, float32(pos)/float32(dur)))
-	fade(ui.Box(c.Key("thin-progress")), !shown).Absolute().Left(0).Right(0).Bottom(0).Height(2).PassThrough().
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(r, ui.RGBA(255, 255, 255, 0.22), 0)
-			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * f, H: r.H}, ui.RGBA(255, 255, 255, 0.85), 0)
-		})
-	if !pl.Paused() {
-		c.After(250 * time.Millisecond)
-	}
 }

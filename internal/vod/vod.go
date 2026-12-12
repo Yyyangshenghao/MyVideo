@@ -124,10 +124,16 @@ type Danmaku struct {
 
 // Comment is one comment, with a few of its replies.
 type Comment struct {
-	ID         string
-	Author     Author
-	Content    string
-	Pictures   []string
+	ID       string
+	Author   Author
+	Content  string
+	Pictures []Picture // its pictures and sticker, in order
+	// Emotes are the pictures of the inline emoji Content names, as [doge]
+	// or [赞], by name.
+	Emotes map[string]string
+	// Searches are words of Content the platform links to its search, as
+	// Douyin's and Bilibili's 🔍 words.
+	Searches   []SearchWord
 	Likes      int64
 	ReplyCount int64
 	Created    time.Time
@@ -135,6 +141,31 @@ type Comment struct {
 	Pinned     bool
 	ReplyTo    string
 	Replies    []Comment
+}
+
+// SearchWord is a word of a comment's Content that searches Query.
+type SearchWord struct {
+	Text, Query string
+}
+
+// CommentSearcher suggests a word to search atop a video's comments, as
+// Douyin's 大家都在搜: hint is what it says before it.
+type CommentSearcher interface {
+	CommentSearch(ctx context.Context, t Target) (hint, word string, err error)
+}
+
+// Picture is a picture a comment carries: Thumb for the list, Full (or
+// Thumb) to look at.
+type Picture struct {
+	Thumb, Full string
+}
+
+// Large is the picture to look at.
+func (p Picture) Large() string {
+	if p.Full != "" {
+		return p.Full
+	}
+	return p.Thumb
 }
 
 // CommentPage is one page of comments.

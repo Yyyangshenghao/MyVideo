@@ -52,6 +52,7 @@ type videoWindow struct {
 	swipe      *swipeQueue // the list the window steps through, for a Swiper; nil: one video
 	embed      *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
 	capOpen    string      // the swiped video whose caption is unfolded
+	viewer     picViewer   // a comment's pictures, opened over the window
 	seq        int         // the order it opened in, for 播放窗口
 	hud        hud
 	refocus    bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
@@ -86,6 +87,9 @@ type commentList struct {
 	target  vod.Target              // what the comments are on: an episode of a season has its own
 	threads map[string]*replyThread // the replies opened, by the comment they answer
 	pos     ui.ScrollState
+
+	searchHint, searchWord string // the word to search atop them (大家都在搜), once asked
+	searchAsked            bool
 }
 
 // openVideo plays v in a window of its own, or, for a Swiper, in the
@@ -399,6 +403,7 @@ func (vw *videoWindow) view(c *ui.Context) {
 				vw.side_(c)
 			}
 		})
+		vw.picViewerView(c)
 	})
 	vw.keys(c)
 }
@@ -515,13 +520,13 @@ func (vw *videoWindow) stage(c *ui.Context) {
 				}
 			}
 		})
+		overlay := false // the pointer on the caption or the rail keeps them, as on the controls
 		if vw.swipe != nil && vw.player != nil {
-			vw.swipeCaption(c, shown)
-			vw.thinProgress(c, shown)
-			vw.actionRail(c)
+			overlay = vw.swipeCaption(c, shown)
+			overlay = vw.actionRail(c, shown, stage.Bounds().H) || overlay
 		}
 		bottom := fade(hudBottom(c), shown)
-		vw.hudHeld = bottom.Hovered() || vw.typing || vw.bar.held()
+		vw.hudHeld = overlay || bottom.Hovered() || vw.typing || vw.bar.held()
 		bottom.Children(func() { vw.controls(c) })
 		vw.bar.flashView(c)
 		vw.speedView(c)

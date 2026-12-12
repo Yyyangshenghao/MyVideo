@@ -418,7 +418,18 @@ func comment(c bili.Comment) vod.Comment {
 		ReplyTo:    c.ReplyTo,
 	}
 	for _, pic := range c.Pictures {
-		out.Pictures = append(out.Pictures, pic.URL)
+		out.Pictures = append(out.Pictures, vod.Picture{Thumb: pic.URL, Full: pic.URL})
+	}
+	for _, sg := range c.Segments {
+		if sg.Kind == bili.SegmentSearch && sg.Text != "" {
+			out.Searches = append(out.Searches, vod.SearchWord{Text: sg.Text, Query: sg.Text})
+		}
+		if sg.Kind == bili.SegmentEmote && sg.URL != "" {
+			if out.Emotes == nil {
+				out.Emotes = map[string]string{}
+			}
+			out.Emotes[sg.Text] = sg.URL
+		}
 	}
 	for _, r := range c.PreviewReplies {
 		out.Replies = append(out.Replies, comment(r))

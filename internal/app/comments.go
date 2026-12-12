@@ -2,8 +2,12 @@ package app
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
@@ -13,9 +17,9 @@ import (
 
 // The comments, after MyDouyin's: a flat list with no cards, no blocks and
 // no dividers. Each comment is an avatar with its name beside it at the
-// top, the words under the name, then one faint line of when, where,
-// reply and likes. Replies run on under it, indented to its words, with
-// a smaller avatar; the way to open more is a quiet line under them.
+// top, the words under the name, then one faint line of when and where,
+// reply and likes at its end. Replies run on under it, indented to its
+// words, with a smaller avatar; 展开 N 条回复 is a quiet link under them.
 //
 // Four steps of ink keep what matters first: the words in text, the names
 // muted, time and counts faint, the tags fainter still.
@@ -24,9 +28,10 @@ import (
 const (
 	cmAvatar      = 36
 	cmReplyAvatar = 24
-	cmText        = 14
-	cmReplyText   = 13
-	cmSmall       = 12
+	cmText        = 15
+	cmReplyText   = 14
+	cmSmall       = 12   // when and where from, like counts
+	cmLink        = 12.5 // 展开 N 条回复, 展开更多
 	cmLineHeight  = 1.55
 	cmPadX        = 16
 	cmGap         = 12
@@ -58,13 +63,15 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 	if tg := vw.target(); tg != cl.target {
 		*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: tg}
 	}
-	ui.Row(c).Padding(14, cmPadX, 6).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Grow(1).Children(func() {
-			ui.Text(c, "评论").FontSize(15).FontWeight(700)
-			if cl.total > 0 {
-				ui.Text(c, count(cl.total)).FontSize(13).FontFeatures("tnum").TextColor(colFaint)
-			}
-		})
+	// The tab says how many: the head has the word the platform suggests
+	// searching (Douyin's 大家都在搜), and the order.
+	vw.loadCommentSearch()
+	ui.Row(c).Shrink(0).Padding(2, cmPadX-6, 0, 8).Gap(8).AlignItems(ui.Center).Children(func() {
+		if cl.searchWord != "" {
+			vw.searchPromptBar(c, cl.searchHint, cl.searchWord)
+		} else {
+			ui.Spacer(c)
+		}
 		order := 0
 		if cl.newest {
 			order = 1
@@ -97,7 +104,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 				case cl.err != nil:
 					vw.commentRetry(c, cl)
 				case cl.loading || cl.next != "":
-					ui.Spinner(c)
+					ui.Text(c, "载入中…").FontSize(cmSmall).TextColor(colFaint)
 				case cl.limited:
 					ui.Text(c, "未登录只能看到部分评论").FontSize(cmSmall).TextColor(colFaint)
 				default:
@@ -107,6 +114,50 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		})
 	}
 	vw.composer(c)
+}
+
+// loadCommentSearch asks, once a video, for the word to suggest searching
+// atop its comments, where the platform has one.
+func (vw *videoWindow) loadCommentSearch() {
+	cl := &vw.comments
+	in, ok := capability[vod.CommentSearcher](vw)
+	if !ok || cl.searchAsked {
+		return
+	}
+	cl.searchAsked = true
+	target, ctx := cl.target, vw.context()
+	go func() {
+		hint, word, err := in.CommentSearch(ctx, target)
+		vw.win.Update(func() {
+			if err == nil && cl.target == target {
+				cl.searchHint, cl.searchWord = strings.TrimRight(strings.TrimSpace(hint), "：: "), strings.TrimSpace(word)
+			}
+		})
+	}()
+}
+
+// searchPromptBar is the word suggested searching atop the comments, after
+// MyDouyin's: 🔍 大家都在搜：word, the word in the link ink; a click
+// searches it in the browser.
+func (vw *videoWindow) searchPromptBar(c *ui.Context, hint, word string) {
+	if hint == "" {
+		hint = "大家都在搜"
+	}
+	b := ui.ButtonBase(c.Key("search-prompt")).Row().Grow(1).Shrink(1).MinWidth(0).Padding(6, 8).Gap(6).Radius(8).
+		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Cursor(ui.CursorPointer).Label(hint + "：" + word).Tooltip("搜索“" + word + "”")
+	ink := vw.linkInk(c)
+	if b.Hovered() {
+		b.Background(ui.RGBA(255, 255, 255, 0.06))
+		ink = c.Theme().Text
+	}
+	b.Children(func() {
+		ui.Icon(c, iconSearch).Size(13, 13).Shrink(0).TextColor(colFaint)
+		ui.Text(c, hint+"：").FontSize(13).TextColor(colFaint).SingleLine().Shrink(0)
+		ui.Text(c, word).FontSize(13).TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	})
+	if b.Clicked() {
+		vw.searchWord(word)
+	}
 }
 
 func (vw *videoWindow) commentRetry(c *ui.Context, cl *commentList) {
@@ -157,7 +208,7 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 	ui.Column(c.Key("c-" + cm.ID)).Children(func() {
 		ui.Row(c).Padding(14, cmPadX, bottom).Gap(cmGap).AlignItems(ui.Start).Children(func() {
 			vw.commentAvatar(c, cm.Author, cmAvatar)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 				vw.commentBody(c, cm, cmText, cm.ID)
 			})
 		})
@@ -197,10 +248,10 @@ func (vw *videoWindow) commentAvatar(c *ui.Context, a vod.Author, size float32) 
 func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, root string) {
 	t := c.Theme()
 	ui.Row(c.Key("who")).Gap(4).AlignItems(ui.Center).MinHeight(18).Children(func() {
-		vw.nameLink(c, "name", cm.Author, size-1)
+		vw.nameLink(c, "name", cm.Author, size-2)
 		if cm.ReplyTo != "" {
-			ui.Icon(c, iconChevronRight).Size(12, 12).TextColor(colFaint).Shrink(0)
-			ui.Text(c, cm.ReplyTo).FontSize(size - 1).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(c, "▸").FontSize(size - 2).TextColor(colFaint).Shrink(0)
+			ui.Text(c, cm.ReplyTo).FontSize(size - 2).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		}
 		if d := vw.detail; d != nil && cm.Author.ID != "" && cm.Author.ID == d.Author.ID {
 			commentTag(c, "作者")
@@ -209,8 +260,8 @@ func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, 
 			commentTag(c, "置顶")
 		}
 	})
-	commentText(c, cm.Content, size).LineHeight(cmLineHeight)
-	commentPictures(c, cm.Pictures)
+	vw.commentWords(c, cm, size)
+	vw.commentPictures(c, cm.Pictures)
 	vw.commentMeta(c, cm, root)
 }
 
@@ -238,9 +289,10 @@ func commentTag(c *ui.Context, s string) {
 	ui.Text(c, s).FontSize(10).FontWeight(700).TextColor(t.TextMuted).Padding(1, 5).Radius(4).Background(t.Surface).Shrink(0)
 }
 
-// commentPictures are a comment's pictures, each fitted into a square of
-// 120 at most, keeping its shape.
-func commentPictures(c *ui.Context, pics []string) {
+// commentPictures are a comment's pictures and sticker, each fitted into
+// a square of 120 at most (88 for several), keeping its shape; a click
+// opens them in the viewer.
+func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 	if len(pics) == 0 {
 		return
 	}
@@ -249,9 +301,26 @@ func commentPictures(c *ui.Context, pics []string) {
 	if len(pics) > 1 {
 		edge = 88
 	}
-	ui.Row(c).Wrap().Gap(6).PaddingTop(2).Children(func() {
-		for _, p := range pics {
-			netimage.Image(c, p, netimage.Options{MaxSide: 360, Fit: ui.Cover}).Size(edge, edge).Radius(8).Background(t.Surface)
+	ui.Row(c.Key("pics")).Wrap().Gap(6).PaddingTop(2).Children(func() {
+		for i, p := range pics {
+			w, h := edge, edge
+			src, _ := netimage.Load(c, p.Thumb, netimage.Options{MaxSide: 360})
+			if b, ok := src.(*ui.Bitmap); ok && b != nil {
+				if bw, bh := b.Size(); bw > 0 && bh > 0 {
+					s := edge / float32(max(bw, bh))
+					w, h = float32(bw)*s, float32(bh)*s
+				}
+			}
+			b := ui.ButtonBase(c.Key(fmt.Sprint("pic-", i))).Size(w, h).Radius(8).Clip().Background(t.Surface).
+				FocusRing(false).Cursor(ui.CursorZoomIn).Label("查看评论图片").Tooltip("查看图片")
+			b.Children(func() {
+				if src != nil {
+					ui.Image(c, src).Size(w, h).Fit(ui.Cover)
+				}
+			})
+			if b.Clicked() {
+				vw.openPictures(pics, i)
+			}
 		}
 	})
 }
@@ -259,7 +328,7 @@ func commentPictures(c *ui.Context, pics []string) {
 // commentMeta is the faint line under a comment: when and where, then
 // reply and likes at its end.
 func (vw *videoWindow) commentMeta(c *ui.Context, cm vod.Comment, root string) {
-	ui.Row(c.Key("meta")).Gap(2).AlignItems(ui.Center).MarginTop(-2).Children(func() {
+	ui.Row(c.Key("meta")).Gap(4).AlignItems(ui.Center).Children(func() {
 		meta := commentTime(cm.Created)
 		if cm.Location != "" {
 			meta += " · " + cm.Location
@@ -290,26 +359,25 @@ func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Ele
 		col = t.Text
 	}
 	return b.TextColor(col).Children(func() {
-		ui.Icon(c, icon).Size(15, 15)
+		ui.Icon(c, icon).Size(14, 14)
 		if n != "" {
 			ui.Text(c, n).FontSize(cmSmall).FontFeatures("tnum").TextColor(col)
 		}
 	})
 }
 
-// threadActions is the quiet line under a comment's replies: a short rule,
-// then 展开 N 条回复 or 展开更多, and, opened, a chevron to fold them.
+// threadActions is the quiet line under a comment's replies, MyDouyin's:
+// 展开 N 条回复 or 展开更多, and, opened, a chevron to fold them.
 func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThread, more bool) {
-	t := c.Theme()
 	cl := &vw.comments
-	ui.Row(c.Key("thread")).Padding(6, cmPadX, 12, cmReplyIndent).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(20, 1).Background(t.Border).Shrink(0)
+	ui.Row(c.Key("thread")).Padding(4, cmPadX, 12, cmReplyIndent).Gap(16).AlignItems(ui.Center).Children(func() {
 		open := th != nil && th.open
 		switch {
 		case open && th.loading:
-			ui.Spinner(c).Size(14, 14)
+			ui.Text(c, "载入中…").FontSize(cmLink).TextColor(colFaint)
+			return
 		case open && th.err != nil:
-			ui.Text(c, humanErr(th.err)).FontSize(cmSmall).TextColor(colFaint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, humanErr(th.err)).FontSize(cmLink).TextColor(colFaint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if k, ok := verifyKey(vw.st, th.err); ok {
 				if threadLink(c, "verify", "", iconShield, "去验证").Clicked() {
 					vw.app.openVerify(vw.st, k, func(err error) {
@@ -331,7 +399,7 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 					note = fmt.Sprintf("展开 %d 条回复", cm.ReplyCount)
 				}
 			}
-			if threadLink(c, "more", note, iconMore, note).Clicked() {
+			if threadLink(c, "more", note, nil, note).Clicked() {
 				if th == nil {
 					if cl.threads == nil {
 						cl.threads = map[string]*replyThread{}
@@ -343,62 +411,252 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 				vw.loadReplies(cm.ID)
 			}
 		}
-		if open && threadLink(c, "fold", "", iconCollapse, "收起回复").Clicked() {
+		if open && threadLink(c, "fold", "", iconCollapse, "收起").Clicked() {
 			th.open = false
 		}
 	})
 }
 
-// threadLink is a muted way on in a thread: words, if any, and a chevron.
+// threadLink is a muted way on in a thread: its words 12.5/600, or an
+// icon, brightening under the pointer.
 func threadLink(c *ui.Context, key, note string, icon *ui.SVG, label string) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Row().Height(24).Padding(0, 6).Margin(0, 0, 0, -6).Gap(3).Radius(6).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c.Key(key)).Row().Padding(4, 6).Margin(0, 0, 0, -6).Gap(3).Radius(6).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).FocusRing(false).Label(label)
+	if note == "" {
+		b.Tooltip(label)
+	}
 	col := t.TextMuted
 	if b.Hovered() {
 		col = t.Text
 	}
 	return b.TextColor(col).Children(func() {
 		if note != "" {
-			ui.Text(c, note).FontSize(cmSmall).FontWeight(700).FontFeatures("tnum").TextColor(col)
+			ui.Text(c, note).FontSize(cmLink).FontWeight(600).FontFeatures("tnum").TextColor(col)
 		}
-		ui.Icon(c, icon).Size(14, 14)
+		if icon != nil {
+			ui.Icon(c, icon).Size(14, 14)
+		}
 	})
 }
 
-// commentText is a comment's words, the people it mentions (@name) in
-// bold.
-func commentText(c *ui.Context, s string, size float32) ui.Element {
+// commentWords are a comment's words, after MyDouyin's: @mentions in
+// bold; the emoji it names drawn in them as pictures, Douyin's [赞] and
+// Bilibili's [doge] alike, a click opening one in the viewer; and the
+// words the platform links to its search in the link ink with a small 🔍,
+// a click searching them in the browser.
+func (vw *videoWindow) commentWords(c *ui.Context, cm vod.Comment, size float32) {
 	t := c.Theme()
-	var spans []ui.Span
-	add := func(text string, weight int) {
-		if text != "" {
-			spans = append(spans, ui.Span{Text: text, Size: size, Weight: weight, Color: t.Text})
+	toks := commentTokens(cm)
+	if !slices.ContainsFunc(toks, func(tk token) bool { return tk.kind == tokEmote || tk.kind == tokSearch }) {
+		commentText(c, cm.Content, size).LineHeight(cmLineHeight).TextColor(t.Text)
+		return
+	}
+	link := vw.linkInk(c)
+	pics := map[int]ui.ImageSource{} // the emoji, by their place in runes
+	icons := map[int]ui.Color{}      // the 🔍 after a search word, and its ink
+	offset := 0
+	root := ui.RichText(c, ui.Span{Text: ""}).FontSize(size).LineHeight(cmLineHeight).TextColor(t.Text).Label(cm.Content).Selectable()
+	root.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
+		if ink, ok := icons[at]; ok {
+			p.Icon(iconSearch, r, ink)
+			return
+		}
+		if src := pics[at]; src != nil {
+			p.Image(src, r, ui.Contain)
+		}
+	})
+	root.Children(func() {
+		for i, tk := range toks {
+			key := fmt.Sprint("w", i)
+			switch tk.kind {
+			case tokText, tokMention:
+				w := 400
+				if tk.kind == tokMention {
+					w = 700
+				}
+				ui.RichText(c, ui.Span{Text: tk.text, Weight: w})
+				offset += utf8.RuneCountInString(tk.text)
+			case tokEmote:
+				pics[offset], _ = netimage.Load(c, tk.target, netimage.Options{MaxSide: 96})
+				offset++
+				el := ui.Link(c.Key(key), "", "").Label(tk.text).Cursor(ui.CursorZoomIn)
+				el.Children(func() {
+					ui.RichText(c, ui.Span{Text: "\uFFFC", ObjectWidth: size * 1.3, ObjectHeight: size * 1.1, ObjectDescent: size * 0.2})
+				})
+				if el.Clicked() {
+					vw.openPictures([]vod.Picture{{Thumb: tk.target}}, 0)
+				}
+			case tokSearch:
+				el := ui.Link(c.Key(key), "", "").DecorationColor(ui.Color{}).Label("搜索 " + tk.target).Tooltip("搜索“" + tk.target + "”")
+				ink := link
+				if el.Hovered() {
+					ink = t.Text
+				}
+				el.TextColor(ink)
+				offset += utf8.RuneCountInString(tk.text)
+				icons[offset] = ink
+				offset++
+				el.Children(func() {
+					ui.RichText(c, ui.Span{Text: tk.text}, ui.Span{Text: "\uFFFC", ObjectWidth: size * 0.95, ObjectHeight: size * 0.85, ObjectDescent: size * 0.1})
+				})
+				if el.Clicked() {
+					vw.searchWord(tk.target)
+				}
+			}
+		}
+	})
+}
+
+// linkInk is the ink of what a comment links to: Douyin's yellow in a
+// Douyin window; elsewhere, as DESIGN.md has no color, the muted ink.
+func (vw *videoWindow) linkInk(c *ui.Context) ui.Color {
+	if vw.st.p.ID() == "douyin" {
+		return commentLinkInk
+	}
+	return c.Theme().TextMuted
+}
+
+var commentLinkInk = ui.Hex("#F9CC66")
+
+var iconSearch = svgIcon(`<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>`)
+
+// searchWord searches q on the platform of the window in the browser,
+// which comes to the front.
+func (vw *videoWindow) searchWord(q string) {
+	a, st := vw.app, vw.st
+	show := func() {
+		for _, p := range a.platforms {
+			if p.vod == st {
+				a.switchTo(p)
+				a.showSearchOf(p, false, q)
+				a.showMain()
+				return
+			}
 		}
 	}
-	rs := []rune(s)
-	from := 0
-	for i := 0; i < len(rs); i++ {
-		if rs[i] != '@' {
+	if a.win == nil {
+		show()
+		return
+	}
+	a.win.Update(show) // the browser's to build, whichever window this is
+}
+
+type tokKind uint8
+
+const (
+	tokText tokKind = iota
+	tokMention
+	tokEmote  // target is its picture
+	tokSearch // target is what it searches
+)
+
+// token is a run of a comment's words.
+type token struct {
+	kind   tokKind
+	text   string
+	target string
+}
+
+// commentTokens are cm's words as runs: its search words (the first place
+// each is found), the emoji it has pictures for, its @mentions, and the
+// text between.
+func commentTokens(cm vod.Comment) []token {
+	s := cm.Content
+	type span struct {
+		from, to int
+		tk       token
+	}
+	var marks []span
+	taken := func(from, to int) bool {
+		for _, m := range marks {
+			if from < m.to && m.from < to {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range cm.Searches {
+		if w.Text == "" {
+			continue
+		}
+		at, off := -1, 0
+		for at < 0 {
+			i := strings.Index(s[off:], w.Text)
+			if i < 0 {
+				break
+			}
+			if !taken(off+i, off+i+len(w.Text)) {
+				at = off + i
+			} else {
+				off += i + len(w.Text)
+			}
+		}
+		if at >= 0 {
+			q := w.Query
+			if q == "" {
+				q = w.Text
+			}
+			marks = append(marks, span{at, at + len(w.Text), token{tokSearch, w.Text, q}})
+		}
+	}
+	if len(cm.Emotes) > 0 {
+		for _, m := range emojiName.FindAllStringIndex(s, -1) {
+			if u := cm.Emotes[s[m[0]:m[1]]]; u != "" && !taken(m[0], m[1]) {
+				marks = append(marks, span{m[0], m[1], token{tokEmote, s[m[0]:m[1]], u}})
+			}
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != '@' {
 			continue
 		}
 		j := i + 1
-		for j < len(rs) && !strings.ContainsRune(" \t\n:：，,@", rs[j]) {
-			j++
+		for j < len(s) {
+			r, n := utf8.DecodeRuneInString(s[j:])
+			if strings.ContainsRune(" \t\n:：，,@[", r) {
+				break
+			}
+			j += n
 		}
-		if j == i+1 {
-			continue
+		if j > i+1 && !taken(i, j) {
+			marks = append(marks, span{i, j, token{tokMention, s[i:j], ""}})
 		}
-		add(string(rs[from:i]), 400)
-		add(string(rs[i:j]), 700)
-		from, i = j, j-1
+		i = j - 1
 	}
-	add(string(rs[from:]), 400)
-	if len(spans) == 0 {
-		spans = append(spans, ui.Span{Text: s, Size: size, Color: t.Text})
+	sort.Slice(marks, func(i, j int) bool { return marks[i].from < marks[j].from })
+	var out []token
+	last := 0
+	for _, m := range marks {
+		if m.from > last {
+			out = append(out, token{kind: tokText, text: s[last:m.from]})
+		}
+		out = append(out, m.tk)
+		last = m.to
+	}
+	if last < len(s) || len(out) == 0 {
+		out = append(out, token{kind: tokText, text: s[last:]})
+	}
+	return out
+}
+
+// commentText is words with no links nor emoji, the people they mention
+// (@name) in bold.
+func commentText(c *ui.Context, s string, size float32) ui.Element {
+	t := c.Theme()
+	var spans []ui.Span
+	for _, tk := range commentTokens(vod.Comment{Content: s}) {
+		w := 400
+		if tk.kind == tokMention {
+			w = 700
+		}
+		spans = append(spans, ui.Span{Text: tk.text, Size: size, Weight: w, Color: t.Text})
 	}
 	return ui.RichText(c, spans...).FontSize(size).Selectable()
 }
+
+// emojiName finds what may name an emoji in a comment, as [捂脸] or [doge].
+var emojiName = regexp.MustCompile(`\[[^\[\]]{1,12}\]`)
 
 // loadReplies reads the next page of the replies to comment id.
 func (vw *videoWindow) loadReplies(id string) {
