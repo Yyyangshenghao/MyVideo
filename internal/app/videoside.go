@@ -261,80 +261,180 @@ func (vw *videoWindow) hasParts() bool {
 }
 
 func (vw *videoWindow) infoView(c *ui.Context) {
-	t := c.Theme()
 	d := vw.detail
-	ui.Scroll(c.Key("info")).Grow(1).Padding(14).Gap(10).Children(func() {
+	ui.Scroll(c.Key("info")).Grow(1).Padding(16).Gap(16).Children(func() {
 		if d == nil {
 			ui.Spinner(c)
 			return
 		}
-		title := ui.Text(c, d.Title).FontWeight(700).FontSize(16).LineHeight(1.4).Selectable()
-		desc := d.Desc != "" && d.Desc != d.Title
-		if desc && strings.Contains(d.Desc, strings.TrimSpace(d.Title)) {
-			title.MaxLines(3) // 抖音的标题就是简介开头，全文在下面的简介卡里
-		}
-		vw.authorRow(c, d)
-		vw.statGrid(c, d.Stats)
-		vw.actions(c)
-		when := published(d.Video)
-		if !desc && len(d.Tags) == 0 {
-			if when != "" {
-				ui.Text(c, "发布于 "+when).FontSize(12).TextColor(t.TextMuted)
+		// What it is: its title, and under it how much it was watched and
+		// when, in one quiet line.
+		ui.Column(c).Gap(8).Children(func() {
+			title := ui.Text(c, d.Title).FontWeight(700).FontSize(17).LineHeight(1.45).Selectable()
+			if d.Desc != "" && strings.Contains(d.Desc, strings.TrimSpace(d.Title)) {
+				title.MaxLines(3) // 抖音的标题就是简介开头，全文在下面的简介卡里
 			}
-			return
-		}
-		ui.Column(c).Padding(12).Gap(8).Radius(10).Background(t.Surface).Children(func() {
-			if when != "" {
-				ui.Text(c, "发布于 "+when).FontSize(12).FontWeight(700).TextColor(t.TextMuted)
-			}
-			if desc {
-				ui.Text(c, d.Desc).FontSize(13).LineHeight(1.6).Selectable()
-			}
-			if len(d.Tags) > 0 {
-				ui.Row(c).Wrap().Gap(6).Children(func() {
-					for _, tag := range d.Tags {
-						tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).Padding(4, 10).Radius(pillRadius).Background(t.SurfaceHover).Cursor(ui.CursorPointer).Transition(hoverFade)
-						if tg.Hovered() {
-							tg.Background(t.SurfacePressed)
-						}
-						tg.OnClick(func() {
-							vw.st.query = tag
-							vw.st.feed = len(vw.st.p.Feeds())
-							vw.app.submitSearch(vw.st)
-							for i, x := range vw.app.vods {
-								if x == vw.st {
-									vw.app.selectVOD(i)
-								}
-							}
-							vw.app.win.Focus()
-						})
-					}
-				})
-			}
+			infoMeta(c, d)
 		})
+		vw.authorRow(c, d)
+		if vw.hasActions() {
+			vw.actionBar(c)
+		} else {
+			vw.statGrid(c, d.Stats)
+		}
+		vw.descCard(c, d)
+	})
+}
+
+// infoMeta is a video's views, danmaku and when it came out, each a small
+// grey icon or word and its count, in one line.
+func infoMeta(c *ui.Context, d *vod.Detail) {
+	t := c.Theme()
+	ui.Row(c).Wrap().Gap(14).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
+		item := func(icon *ui.SVG, n int64) {
+			if n <= 0 {
+				return
+			}
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, icon).Size(15, 15)
+				ui.Text(c, count(n)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+			})
+		}
+		item(iconViews, d.Stats.Views)
+		item(iconDanmaku, d.Stats.Danmaku)
+		if when := published(d.Video); when != "" {
+			ui.Text(c, when+" 发布").FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+		}
+	})
+}
+
+// descLines is how many lines of a video's words show till it is unfolded.
+const descLines = 4
+
+// descCard is the video's words, folded to descLines when long, and its
+// tags, on a surface card; nothing when it has neither.
+func (vw *videoWindow) descCard(c *ui.Context, d *vod.Detail) {
+	t := c.Theme()
+	desc := strings.TrimSpace(d.Desc)
+	if desc == strings.TrimSpace(d.Title) {
+		desc = ""
+	}
+	if desc == "" && len(d.Tags) == 0 {
+		return
+	}
+	open := vw.descOpen == d.ID
+	long := strings.Count(desc, "\n") >= descLines || len([]rune(desc)) > 110
+	ui.Column(c.Key("desc")).Padding(14).Gap(12).Radius(12).Background(t.Surface).Children(func() {
+		if desc != "" {
+			txt := ui.Text(c, desc).FontSize(13).LineHeight(1.65).TextColor(t.Text.Alpha(0.86)).Selectable()
+			if long && !open {
+				txt.MaxLines(descLines).Ellipsis("…")
+			}
+		}
+		if len(d.Tags) > 0 && (open || !long) {
+			ui.Row(c).Wrap().Gap(6).Children(func() {
+				for _, tag := range d.Tags {
+					vw.tagChip(c, tag)
+				}
+			})
+		}
+		if long {
+			icon, label := iconChevronDown, "展开"
+			if open {
+				icon, label = iconCollapse, "收起"
+			}
+			b := ui.ButtonBase(c.Key("desc-fold")).Height(24).Radius(pillRadius).Padding(0, 8).Center().
+				AlignSelf(ui.Center).Cursor(ui.CursorPointer).Label(label).Tooltip(label).TextColor(t.TextMuted).Transition(hoverFade)
+			if b.Hovered() {
+				b.Background(t.SurfaceHover).TextColor(t.Text)
+			}
+			b.Children(func() { ui.Icon(c, icon).Size(16, 16) })
+			if b.Clicked() {
+				if open {
+					vw.descOpen = ""
+				} else {
+					vw.descOpen = d.ID
+				}
+			}
+		}
+	})
+}
+
+// tagChip is one of a video's tags; a click searches it in the browser.
+func (vw *videoWindow) tagChip(c *ui.Context, tag string) {
+	t := c.Theme()
+	tg := ui.Text(c.Key("tag-"+tag), "#"+tag).FontSize(12).TextColor(t.TextMuted).Padding(4, 10).Radius(pillRadius).
+		Background(t.SurfaceHover).Cursor(ui.CursorPointer).Transition(hoverFade)
+	if tg.Hovered() {
+		tg.Background(t.SurfacePressed).TextColor(t.Text)
+	}
+	tg.OnClick(func() {
+		vw.st.query = tag
+		vw.st.feed = len(vw.st.p.Feeds())
+		vw.app.submitSearch(vw.st)
+		for i, x := range vw.app.vods {
+			if x == vw.st {
+				vw.app.selectVOD(i)
+			}
+		}
+		vw.app.win.Focus()
 	})
 }
 
 var iconChevronRight = svgIcon(`<path d="M10 7l5 5-5 5"/>`)
 
-// authorRow is the author's avatar and name; a click opens their videos.
+// authorRow is the author's avatar, name and fans, a click opening their
+// page, then the button that follows them.
 func (vw *videoWindow) authorRow(c *ui.Context, d *vod.Detail) {
 	t := c.Theme()
-	au := ui.Row(c.Key("author")).Padding(8).Gap(10).Radius(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("作者主页").Transition(hoverFade)
-	bg := t.SurfaceHover.Alpha(0)
-	if au.Hovered() {
-		bg = t.SurfaceHover
-	}
-	au.Background(bg).OnClick(func() { vw.openAuthor(d.Author) }).Children(func() {
-		if d.Author.Avatar != "" {
-			netimage.Image(c, d.Author.Avatar, netimage.Options{MaxSide: 96}).Size(40, 40).Radius(20).Shrink(0)
+	vw.loadUploader(d.Author)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		au := ui.Row(c.Key("author")).Grow(1).Shrink(1).Padding(6).Margin(0, 0, 0, -6).Gap(12).Radius(12).AlignItems(ui.Center).
+			Cursor(ui.CursorPointer).Label("作者主页").Tooltip("作者主页").Transition(hoverFade)
+		bg := t.SurfaceHover.Alpha(0)
+		if au.Hovered() {
+			bg = t.SurfaceHover
 		}
-		ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-			ui.Text(c, d.Author.Name).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
-			ui.Text(c, "查看作者主页").FontSize(12).TextColor(t.TextMuted).SingleLine()
+		au.Background(bg).OnClick(func() { vw.openAuthor(d.Author) }).Children(func() {
+			ui.Box(c).Size(42, 42).Radius(21).Shrink(0).Clip().Background(t.SurfaceHover).Center().Children(func() {
+				if !avatarImage(c, d.Author.Avatar, 42) {
+					ui.Text(c, firstRune(d.Author.Name)).FontSize(16).FontWeight(700).TextColor(t.TextMuted)
+				}
+			})
+			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
+				ui.Text(c, d.Author.Name).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
+				if pr := vw.uploader; pr != nil && pr.ID == d.Author.ID && pr.Fans > 0 {
+					sub := count(pr.Fans) + " 粉丝"
+					if pr.Videos > 0 {
+						sub += " · " + count(pr.Videos) + " 个作品"
+					}
+					ui.Text(c, sub).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				}
+			})
 		})
-		ui.Icon(c, iconChevronRight).Size(18, 18).Shrink(0).TextColor(t.TextMuted)
+		vw.followButton(c, d.Author)
 	})
+}
+
+// loadUploader reads the counts of the author of the video showing, once
+// per author, for authorRow.
+func (vw *videoWindow) loadUploader(au vod.Author) {
+	if au.ID == "" || vw.uploaderFor == au.ID {
+		return
+	}
+	vw.uploaderFor = au.ID
+	p, ctx, update := vw.st.p, vw.context(), vw.win.Update
+	go func() {
+		pr, err := p.Profile(ctx, au.ID)
+		if err != nil {
+			return
+		}
+		update(func() {
+			if vw.uploaderFor == au.ID {
+				vw.uploader = &pr
+			}
+		})
+	}()
 }
 
 // stat is a count and its name, as a statCard shows it.
@@ -571,21 +671,40 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			return
 		}
 		for _, v := range vw.related {
-			row := ui.Row(c.Key("rel-" + v.ID)).Gap(8).Padding(6).Radius(8).Cursor(ui.CursorPointer)
+			row := ui.Row(c.Key("rel-" + v.ID)).Gap(10).Padding(6).Radius(10).Cursor(ui.CursorPointer).Transition(hoverFade)
 			if row.Hovered() {
 				row.Background(t.SurfaceHover)
 			}
 			vw.app.playOnClick(row, func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
-				ui.Box(c).Size(128, 72).Shrink(0).Radius(6).Background(t.Surface).Children(func() {
-					netimage.Image(c, v.Cover, netimage.Options{MaxSide: 320}).Fill().Radius(6)
+				ui.Box(c).Size(136, 76).Shrink(0).Radius(8).Clip().Background(t.Surface).Children(func() {
+					netimage.Image(c, v.Cover, netimage.Options{MaxSide: 320}).Fill()
 					if v.Duration > 0 {
 						badge(c, clock(v.Duration)).Absolute().Right(4).Bottom(4)
 					}
 				})
-				ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-					ui.Text(c, v.Title).FontSize(13).FontWeight(700).MaxLines(2).Ellipsis("…")
-					ui.Text(c, v.Author.Name).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					ui.Text(c, "▶ "+count(v.Views)).FontSize(11).TextColor(t.TextMuted)
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(76).Gap(4).Children(func() {
+					ui.Text(c, v.Title).FontSize(13).FontWeight(700).LineHeight(1.4).MaxLines(2).Ellipsis("…")
+					ui.Box(c).Grow(1)
+					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+						if v.Author.Name != "" && vw.st.p.ID() == "bilibili" {
+							upTag(c)
+						}
+						ui.Text(c, v.Author.Name).FontSize(12).TextColor(t.TextMuted).Shrink(1).SingleLine().Ellipsis("…")
+					})
+					ui.Row(c).Gap(10).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
+						for _, s := range []struct {
+							icon *ui.SVG
+							n    int64
+						}{{iconViews, v.Views}, {iconDanmaku, v.Danmaku}} {
+							if s.n <= 0 {
+								continue
+							}
+							ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+								ui.Icon(c, s.icon).Size(13, 13)
+								ui.Text(c, count(s.n)).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+							})
+						}
+					})
 				})
 			})
 		}

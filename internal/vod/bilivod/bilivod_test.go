@@ -224,7 +224,7 @@ func TestInteractionsTargetTheEpisode(t *testing.T) {
 	if err := p.SetFolders(context.Background(), target, []string{"7"}, nil); err != nil || f.commentAID != 1002 || len(f.favAdd) != 1 || f.favAdd[0] != 7 {
 		t.Errorf("favorited aid %d add %v %v", f.commentAID, f.favAdd, err)
 	}
-	if err := p.Coin(context.Background(), target, 3); err == nil {
+	if err := p.Coin(context.Background(), target, 3, true); err == nil {
 		t.Error("3 coins should be refused")
 	}
 }

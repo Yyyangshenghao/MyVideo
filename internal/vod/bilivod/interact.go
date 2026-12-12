@@ -56,7 +56,7 @@ func (p *Provider) Like(ctx context.Context, t vod.Target, like bool) error {
 	return p.c.LikeVideo(ctx, r.bvid, like)
 }
 
-func (p *Provider) Coin(ctx context.Context, t vod.Target, n int) error {
+func (p *Provider) Coin(ctx context.Context, t vod.Target, n int, alsoLike bool) error {
 	if err := p.loggedIn(); err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func (p *Provider) Coin(ctx context.Context, t vod.Target, n int) error {
 	if err != nil {
 		return err
 	}
-	return p.c.CoinVideo(ctx, r.bvid, n, true)
+	return p.c.CoinVideo(ctx, r.bvid, n, alsoLike)
 }
 
 func (p *Provider) Triple(ctx context.Context, t vod.Target) (vod.Relation, error) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"myvideo/internal/vod"
@@ -28,6 +29,8 @@ type interactState struct {
 	replyRoot   string // the comment replyTo is in, which a reply goes under
 	dmDraft     string
 	notice      string
+	held        string // the actionButton held till it gave its hold, till let go
+	coin        coinSheet
 	noticeAt    time.Time
 }
 
@@ -117,69 +120,64 @@ func (vw *videoWindow) loadRelation() {
 // The icons of the row of actions; one done shows its pill in near white.
 var (
 	iconLike      = svgIcon(`<path d="M7.5 10.5v9H5a1.5 1.5 0 0 1-1.5-1.5v-6A1.5 1.5 0 0 1 5 10.5z"/><path d="M7.5 10.5l3.6-6.3a1.6 1.6 0 0 1 2.9 1.1l-.7 3.7h5a1.8 1.8 0 0 1 1.8 2.1l-1.2 6.6a2 2 0 0 1-2 1.8H7.5"/>`)
-	iconTriple    = svgIcon(`<path d="M13 3.5L5.5 13.5H12l-1 7 7.5-10H12z"/>`)
 	iconFav       = svgIcon(`<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>`)
 	iconFollow    = svgIcon(`<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11-4.7"/><path d="M18.5 14v6M15.5 17h6"/>`)
 	iconFollowing = svgIcon(`<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 19.5a6.5 6.5 0 0 1 11-4.7"/><path d="M15.5 17.5l2 2 4-4"/>`)
-	iconCoins     = [2]*ui.SVG{
-		svgIcon(`<circle cx="12" cy="12" r="8"/><path d="M11 9.5l1.5-1v7"/>`),
-		svgIcon(`<circle cx="12" cy="12" r="8"/><path d="M9.8 10a2.2 2.2 0 0 1 4.4 0c0 1.6-4.4 3.3-4.4 5.5h4.4"/>`),
-	}
+	iconCoin      = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M8.8 9.2h6.4M12 9.2v7M9.3 12.6h5.4"/>`)
+	iconShare     = svgIcon(`<path d="M14 5.5l6 5.5-6 5.5"/><path d="M20 11h-9a6 6 0 0 0-6 6v1.5"/>`)
 )
 
-// actions is the row of 点赞 投币 三连 收藏 关注, of what the platform has.
-func (vw *videoWindow) actions(c *ui.Context) {
+// actionBar is the row of 点赞 投币 收藏 分享, of what the platform has,
+// after Bili.Copilot's: equal columns, each a round icon over its count.
+// What the account did shows its circle in near white. Holding 点赞 a
+// moment gives 一键三连, as Bilibili's own does; signed out, a press opens
+// the sign-in.
+func (vw *videoWindow) actionBar(c *ui.Context) {
 	if !vw.hasActions() {
 		return
 	}
-	t := c.Theme()
 	ix := &vw.ix
-	if !vw.signedIn() {
-		ui.Text(c, "登录后可以点赞、收藏和关注").FontSize(12).TextColor(t.TextMuted)
-		return
+	signed := vw.signedIn()
+	if signed {
+		vw.loadRelation()
 	}
-	vw.loadRelation()
+	ready := signed && ix.rel != nil && ix.relTarget == vw.target()
 	rel := ix.rel
-	if rel == nil {
-		ui.Spinner(c)
-		return
+	if !ready {
+		rel = &vod.Relation{} // the buttons show, off, till it is read
+	}
+	var s vod.Stats
+	if vw.detail != nil {
+		s = vw.detail.Stats
+	}
+	needLogin := func() bool {
+		if signed {
+			return false
+		}
+		if vw.st.auth != nil {
+			vw.app.openLogin(vw.st)
+			vw.app.win.Focus()
+		}
+		vw.say("登录" + vw.st.p.Name() + "后可以点赞、投币和收藏")
+		return true
 	}
 	target := ix.relTarget
-	ui.Row(c).Wrap().Gap(6).Children(func() {
-		if in, ok := capability[vod.Liker](vw); ok {
-			like := "点赞"
-			if rel.Liked {
-				like = "已点赞"
+	ui.Row(c.Key("actions")).Children(func() {
+		if _, ok := capability[vod.Liker](vw); ok {
+			coiner, triple := capability[vod.Coiner](vw)
+			tip := "点赞"
+			switch {
+			case rel.Liked:
+				tip = "取消点赞"
+			case triple:
+				tip = "点赞（长按一键三连）"
 			}
-			if iconPill(c.Key("like"), iconLike, like, rel.Liked).Clicked() {
-				want := !rel.Liked
-				vw.act(func(ctx context.Context) error { return in.Like(ctx, target, want) }, func(err error) {
-					if err != nil {
-						vw.sayErr("点赞", err)
-						return
-					}
-					rel.Liked = want
-				})
-			}
-		}
-		if in, ok := capability[vod.Coiner](vw); ok {
-			for _, n := range []int{1, 2} {
-				if iconPill(c.Key(fmt.Sprint("coin", n)), iconCoins[n-1], fmt.Sprintf("投 %d 币", n), false).Disabled(rel.Coins+n > 2).Clicked() {
-					vw.act(func(ctx context.Context) error { return in.Coin(ctx, target, n) }, func(err error) {
-						if err != nil {
-							vw.sayErr("投币", err)
-							return
-						}
-						rel.Coins += n
-						rel.Liked = true
-						vw.say(fmt.Sprintf("投了 %d 个币", n))
-					})
-				}
-			}
-			if iconPill(c.Key("triple"), iconTriple, "一键三连", false).Clicked() {
+			clicked, held := vw.actionButton(c, "act-like", iconLike, tip, countOr(s.Likes, "点赞"), rel.Liked, triple)
+			switch {
+			case held && !needLogin() && ready:
 				var r vod.Relation
 				vw.act(func(ctx context.Context) (err error) {
-					r, err = in.Triple(ctx, target)
+					r, err = coiner.Triple(ctx, target)
 					return err
 				}, func(err error) {
 					if err != nil {
@@ -190,6 +188,21 @@ func (vw *videoWindow) actions(c *ui.Context) {
 					*rel = r
 					vw.say("三连成功")
 				})
+			case clicked && !needLogin() && ready:
+				vw.toggleLike(rel)
+			}
+		}
+		if _, ok := capability[vod.Coiner](vw); ok {
+			tip := "投币"
+			if rel.Coins > 0 {
+				tip = fmt.Sprintf("已投 %d 币", rel.Coins)
+			}
+			if clicked, _ := vw.actionButton(c, "act-coin", iconCoin, tip, countOr(s.Coins, "投币"), rel.Coins > 0, false); clicked && !needLogin() && ready {
+				if rel.Coins >= 2 {
+					vw.say("这个视频已经投满 2 枚硬币了")
+				} else {
+					vw.openCoins(rel)
+				}
 			}
 		}
 		fav := "收藏"
@@ -197,7 +210,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 			fav = "已收藏"
 		}
 		if in, ok := capability[vod.Folderer](vw); ok {
-			if iconPill(c.Key("fav"), iconFav, fav, rel.Favorited).Clicked() {
+			if clicked, _ := vw.actionButton(c, "act-fav", iconFav, fav, countOr(s.Favorites, "收藏"), rel.Favorited, false); clicked && !needLogin() && ready {
 				ix.foldersOpen = !ix.foldersOpen
 				if ix.foldersOpen {
 					ix.folders = nil
@@ -216,7 +229,7 @@ func (vw *videoWindow) actions(c *ui.Context) {
 				}
 			}
 		} else if in, ok := capability[vod.Saver](vw); ok {
-			if iconPill(c.Key("fav"), iconFav, fav, rel.Favorited).Clicked() {
+			if clicked, _ := vw.actionButton(c, "act-fav", iconFav, fav, countOr(s.Favorites, "收藏"), rel.Favorited, false); clicked && !needLogin() && ready {
 				want := !rel.Favorited
 				vw.act(func(ctx context.Context) error { return in.Save(ctx, target, want) }, func(err error) {
 					if err != nil {
@@ -224,29 +237,116 @@ func (vw *videoWindow) actions(c *ui.Context) {
 						return
 					}
 					rel.Favorited = want
+					vw.bump(&vw.detail, func(s *vod.Stats) *int64 { return &s.Favorites }, want)
 				})
 			}
 		}
-		if in, ok := capability[vod.Follower](vw); ok && vw.detail != nil && vw.detail.Author.ID != "" {
-			follow, followIcon := "关注作者", iconFollow
-			if rel.Following {
-				follow, followIcon = "已关注", iconFollowing
-			}
-			if iconPill(c.Key("follow"), followIcon, follow, rel.Following).Clicked() {
-				want, author := !rel.Following, vw.detail.Author.ID
-				vw.act(func(ctx context.Context) error { return in.Follow(ctx, author, want) }, func(err error) {
-					if err != nil {
-						vw.sayErr("关注", err)
-						return
-					}
-					rel.Following = want
-				})
+		if u := shareURL(vw.st.p.ID(), vw.video.ID); u != "" {
+			if clicked, _ := vw.actionButton(c, "act-share", iconShare, "分享：复制链接", countOr(s.Shares, "分享"), false, false); clicked {
+				mygo.Clipboard.WriteText(u)
+				vw.say("链接已复制")
 			}
 		}
 	})
-	if in, ok := capability[vod.Folderer](vw); ok && ix.foldersOpen {
+	if in, ok := capability[vod.Folderer](vw); ok && ix.foldersOpen && ready {
 		vw.foldersView(c, in, target, rel)
 	}
+}
+
+// holdTime is how long 点赞 is held for 一键三连.
+const holdTime = 800 * time.Millisecond
+
+// actionButton is one column of the actionBar: a round icon over under,
+// its circle near white when done. With hold, holding it fills its circle
+// from the foot, and it reports held once full; the click its release
+// then makes is not reported.
+func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, label, under string, done, hold bool) (clicked, held bool) {
+	t := c.Theme()
+	b := ui.ButtonBase(c.Key(key)).Column().Grow(1).Basis(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		FocusRing(false).Label(label).Tooltip(label)
+	pressed := b.Pressed()
+	clicked = b.Clicked()
+	fill := float32(0)
+	if hold {
+		want, d := float32(0), 160*time.Millisecond
+		if pressed {
+			want, d = 1, holdTime
+		}
+		fill = b.AnimateTo("hold", want, ui.Animation{Duration: d})
+		switch {
+		case pressed && fill >= 0.99 && vw.ix.held != key:
+			vw.ix.held, held = key, true
+		case !pressed && vw.ix.held == key:
+			vw.ix.held, clicked = "", false // the release of a hold
+		}
+	}
+	bg, fg := t.Surface, t.Text
+	switch {
+	case done:
+		bg, fg = t.Accent, t.AccentText
+	case pressed:
+		bg = t.SurfacePressed
+	case b.Hovered():
+		bg = t.SurfaceHover
+	}
+	bg = b.AnimateColor("bg", bg, ui.Animation{Duration: 140 * time.Millisecond})
+	b.Children(func() {
+		const size = 44
+		ui.Box(c).Size(size, size).Radius(size / 2).Clip().Background(bg).TextColor(fg).Center().Children(func() {
+			if fill > 0.01 {
+				ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(size * fill).Background(t.Accent.Alpha(0.32)).IgnoreInput(true)
+			}
+			pressedIcon(c, b, icon, 20)
+		})
+		col, weight := t.TextMuted, 400
+		if done {
+			col, weight = t.Text, 700
+		}
+		ui.Text(c, under).FontSize(12).FontWeight(weight).FontFeatures("tnum").TextColor(col).SingleLine()
+	})
+	return clicked, held
+}
+
+// followButton follows author, or stops: a near white + till they are
+// followed, then a charcoal check. Signed out it opens the sign-in.
+func (vw *videoWindow) followButton(c *ui.Context, author vod.Author) {
+	in, ok := capability[vod.Follower](vw)
+	if !ok || author.ID == "" {
+		return
+	}
+	ix := &vw.ix
+	signed := vw.signedIn()
+	ready := signed && ix.rel != nil && ix.relTarget == vw.target()
+	following := ready && ix.rel.Following
+	icon, label := iconFollow, "关注作者"
+	if following {
+		icon, label = iconFollowing, "已关注（点击取消）"
+	}
+	if !iconPill(c.Key("follow"), icon, label, !following).Clicked() {
+		return
+	}
+	if !signed {
+		if vw.st.auth != nil {
+			vw.app.openLogin(vw.st)
+			vw.app.win.Focus()
+		}
+		vw.say("登录" + vw.st.p.Name() + "后可以关注作者")
+		return
+	}
+	if !ready {
+		return
+	}
+	rel, want, id := ix.rel, !following, author.ID
+	vw.act(func(ctx context.Context) error { return in.Follow(ctx, id, want) }, func(err error) {
+		if err != nil {
+			vw.sayErr("关注", err)
+			return
+		}
+		rel.Following = want
+		if want {
+			vw.say("已关注")
+		}
+	})
 }
 
 // foldersView lists the account's folders, each checked if it holds the

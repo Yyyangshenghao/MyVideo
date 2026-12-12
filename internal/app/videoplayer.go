@@ -27,44 +27,47 @@ type videoWindow struct {
 	video vod.Video
 	win   *mygo.Window
 
-	detail     *vod.Detail
-	part       int
-	stream     vod.Stream
-	cand       int
-	quality    string // the chosen quality's name, for the Select
-	player     *streamPlayer
-	danmaku    *danmakuLayer
-	status     string
-	err        error
-	muted      bool
-	volume     float64
-	speed      float64 // how fast it plays, but while → is held
-	sidebar    bool
-	side       int         // 0 简介 1 选集 2 评论 3 相关
-	author     *authorPage // the uploader's page the side panel shows over its tabs; nil: the tabs
-	authorPos  ui.ScrollState
-	reported   time.Time
-	comments   commentList
-	related    []vod.Video
-	relLoaded  bool
-	seriesFor  *vod.Detail // the detail whose collection was asked for (vod.SeriesLoader)
-	ix         interactState
-	swipe      *swipeQueue // the list the window steps through, for a Swiper; nil: one video
-	embed      *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
-	capOpen    string      // the swiped video whose caption is unfolded
-	viewer     picViewer   // a comment's pictures, opened over the window
-	seq        int         // the order it opened in, for 播放窗口
-	hud        hud
-	refocus    bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
-	hudHeld    bool    // the pointer is on the controls, or a danmaku is being typed
-	typing     bool    // a danmaku is being typed: the letters are its
-	fwdHeld    bool    // → is down: let go soon it seeks, held it plays at boostSpeed
-	boost      bool    // → is held: plays at boostSpeed until it is let go of
-	boostSpeed float64 // how fast it plays while → is held
-	wheel      speedWheel
-	bar        barState
-	surface    nativeSurface // where its picture's layer shows, in a window of its own
-	pip        pipState      // 小窗: what it was before
+	detail      *vod.Detail
+	part        int
+	stream      vod.Stream
+	cand        int
+	quality     string // the chosen quality's name, for the Select
+	player      *streamPlayer
+	danmaku     *danmakuLayer
+	status      string
+	err         error
+	muted       bool
+	volume      float64
+	speed       float64 // how fast it plays, but while → is held
+	sidebar     bool
+	side        int         // 0 简介 1 选集 2 评论 3 相关
+	author      *authorPage // the uploader's page the side panel shows over its tabs; nil: the tabs
+	authorPos   ui.ScrollState
+	uploader    *vod.Profile // the counts of the author of the video showing, for 简介
+	uploaderFor string       // the author they were asked for
+	descOpen    string       // the video whose words 简介 shows unfolded
+	reported    time.Time
+	comments    commentList
+	related     []vod.Video
+	relLoaded   bool
+	seriesFor   *vod.Detail // the detail whose collection was asked for (vod.SeriesLoader)
+	ix          interactState
+	swipe       *swipeQueue // the list the window steps through, for a Swiper; nil: one video
+	embed       *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
+	capOpen     string      // the swiped video whose caption is unfolded
+	viewer      picViewer   // a comment's pictures, opened over the window
+	seq         int         // the order it opened in, for 播放窗口
+	hud         hud
+	refocus     bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
+	hudHeld     bool    // the pointer is on the controls, or a danmaku is being typed
+	typing      bool    // a danmaku is being typed: the letters are its
+	fwdHeld     bool    // → is down: let go soon it seeks, held it plays at boostSpeed
+	boost       bool    // → is held: plays at boostSpeed until it is let go of
+	boostSpeed  float64 // how fast it plays while → is held
+	wheel       speedWheel
+	bar         barState
+	surface     nativeSurface // where its picture's layer shows, in a window of its own
+	pip         pipState      // 小窗: what it was before
 
 	ctx    context.Context    // the window's: its reads beside the video end with it
 	cancel context.CancelFunc // the video's load in flight
@@ -404,6 +407,7 @@ func (vw *videoWindow) view(c *ui.Context) {
 			}
 		})
 		vw.picViewerView(c)
+		vw.coinSheetView(c)
 	})
 	vw.keys(c)
 }

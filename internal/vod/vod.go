@@ -197,6 +197,7 @@ type Account struct {
 	Name   string
 	Avatar string
 	VIP    bool
+	Coins  float64 // the coins the account has to give, on a platform with Coiner
 }
 
 // QR is a code to scan with the platform's phone app.
@@ -293,8 +294,8 @@ type Liker interface {
 
 // Coiner gives a video coins (Bilibili's 投币), and its 一键三连.
 type Coiner interface {
-	// Coin gives n coins, and likes the video too.
-	Coin(ctx context.Context, t Target, n int) error
+	// Coin gives n coins, and likes the video too when alsoLike.
+	Coin(ctx context.Context, t Target, n int, alsoLike bool) error
 	// Triple likes, gives coins to and favorites the video at once.
 	Triple(ctx context.Context, t Target) (Relation, error)
 }

@@ -3,6 +3,9 @@ package app
 import (
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"myvideo/internal/vod"
 )
@@ -42,5 +45,43 @@ func TestSideTabs(t *testing.T) {
 	vw.swipe = nil
 	if got := vw.sideTabs(); len(got) != 3 || got[0].name != "简介" {
 		t.Fatalf("window tabs = %+v", got)
+	}
+}
+
+// Holding 点赞 gives 一键三连 once, and its release is no click; a short
+// press is a click.
+func TestActionButtonHold(t *testing.T) {
+	vw := &videoWindow{}
+	var clicks, holds int
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Width(200).Children(func() {
+			clicked, held := vw.actionButton(c, "like", iconLike, "点赞", "1", false, true)
+			if clicked {
+				clicks++
+			}
+			if held {
+				holds++
+			}
+		})
+	}, 300, 120)
+	tt.Frame()
+	tt.PressButton(0, 100, 20)
+	for range 12 {
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+	}
+	tt.ReleaseButton(0, 100, 20)
+	tt.Frame()
+	tt.Frame()
+	if holds != 1 || clicks != 0 {
+		t.Fatalf("held: %d holds, %d clicks; want 1, 0", holds, clicks)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.ClickAt(100, 20)
+	tt.Frame()
+	if holds != 1 || clicks != 1 {
+		t.Fatalf("clicked: %d holds, %d clicks; want 1, 1", holds, clicks)
 	}
 }

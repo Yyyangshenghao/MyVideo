@@ -589,6 +589,7 @@ func (sw *swipePane) body(c *ui.Context) {
 		}
 	})
 	vw.picViewerView(c)
+	vw.coinSheetView(c)
 	sw.settle(c)
 }
 

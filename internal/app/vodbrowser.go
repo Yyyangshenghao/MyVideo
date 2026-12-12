@@ -79,18 +79,19 @@ func loadVideosOn(update func(func()), l *videoList) {
 
 // vodState is what the browser shows of one platform's videos.
 type vodState struct {
-	p        vod.Provider
-	auth     vod.Auth      // nil for a platform without sign-in
-	page     *webpage.Page // the platform's own page its sign-in and writes go through, if it has one
-	feed     int
-	feeds    map[string]*videoList
-	query    string
-	search   *videoList
-	searched string
-	searches map[string]*videoList // what each query searched in this run found
-	author   *authorPage
-	swipe    *swipePane // the Swipe feed's page, once shown
-	swipeWin *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open
+	p          vod.Provider
+	auth       vod.Auth      // nil for a platform without sign-in
+	page       *webpage.Page // the platform's own page its sign-in and writes go through, if it has one
+	feed       int
+	feeds      map[string]*videoList
+	query      string
+	search     *videoList
+	searched   string
+	searches   map[string]*videoList // what each query searched in this run found
+	author     *authorPage
+	swipe      *swipePane // the Swipe feed's page, once shown
+	swipeWin   *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open
+	coinsSpent float64    // coins given since the account was read, off its balance
 }
 
 type authorPage struct {

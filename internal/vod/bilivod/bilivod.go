@@ -474,7 +474,7 @@ func (p *Provider) Account() (vod.Account, bool) {
 		return vod.Account{}, false
 	}
 	a := p.c.CurrentAccount()
-	return vod.Account{ID: strconv.FormatInt(a.MID, 10), Name: a.Name, Avatar: a.Avatar, VIP: a.IsVIP()}, true
+	return vod.Account{ID: strconv.FormatInt(a.MID, 10), Name: a.Name, Avatar: a.Avatar, VIP: a.IsVIP(), Coins: a.Coins}, true
 }
 
 func (p *Provider) LoginQR(ctx context.Context) (vod.QR, error) {
