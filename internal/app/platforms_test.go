@@ -45,7 +45,7 @@ func TestPlatformsGroupLiveAndVideos(t *testing.T) {
 	if bili.live == nil || bili.vod == nil || bili.abilities() != "直播 · 视频" {
 		t.Fatalf("bilibili = %+v", bili)
 	}
-	if got := bili.pageNames(); len(got) != 4 || got[2] != "直播" {
+	if got := bili.pageNames(); len(got) != 5 || got[2] != "直播" || got[4] != "搜索" {
 		t.Fatalf("pages = %v", got)
 	}
 	if bili.onLive() {
@@ -126,7 +126,7 @@ func (historySite) History(context.Context, int) (site.RoomPage, error) { return
 
 func TestHistoryPage(t *testing.T) {
 	p := &platform{id: "huya", live: historySite{followSite{fakeSite{id: "huya"}}}}
-	if got := p.pageNames(); len(got) != 4 || got[1] != "关注" || got[2] != "历史" || p.historyPage() != 2 || p.pageCount() != 4 {
+	if got := p.pageNames(); len(got) != 5 || got[1] != "关注" || got[2] != "历史" || p.historyPage() != 2 || p.pageCount() != 4 {
 		t.Fatalf("pages = %v, history at %d", got, p.historyPage())
 	}
 	if (&platform{live: followSite{fakeSite{id: "b"}}}).historyPage() != -1 {
@@ -136,11 +136,11 @@ func TestHistoryPage(t *testing.T) {
 
 func TestFollowPage(t *testing.T) {
 	solo := &platform{id: "huya", live: followSite{fakeSite{id: "huya"}}}
-	if got := solo.pageNames(); len(got) != 3 || got[1] != "关注" || solo.followPage() != 1 || solo.pageCount() != 3 {
+	if got := solo.pageNames(); len(got) != 4 || got[1] != "关注" || solo.followPage() != 1 || solo.pageCount() != 3 {
 		t.Fatalf("huya pages = %v, follow at %d", got, solo.followPage())
 	}
 	both := &platform{id: "x", live: followSite{fakeSite{id: "x"}}, vod: &vodState{p: fakeVOD{id: "x"}}}
-	if got := both.pageNames(); len(got) != 5 || got[3] != "直播关注" || both.followPage() != 3 {
+	if got := both.pageNames(); len(got) != 6 || got[3] != "直播关注" || both.followPage() != 3 {
 		t.Fatalf("pages = %v, follow at %d", got, both.followPage())
 	}
 	both.page = 3
@@ -178,7 +178,7 @@ func TestPageGroups(t *testing.T) {
 	for _, g := range gs {
 		got = append(got, g.name)
 	}
-	if len(gs) != 4 || got[0] != "视频" || got[1] != "影视" || got[2] != "直播" || got[3] != "我的" {
+	if len(gs) != 5 || got[0] != "视频" || got[1] != "影视" || got[2] != "直播" || got[3] != "我的" || got[4] != "搜索" {
 		t.Fatalf("groups = %v", got)
 	}
 	if v := gs[0]; len(v.pages) != 2 || v.pages[0] != 0 || v.pages[1] != 2 {
@@ -186,6 +186,9 @@ func TestPageGroups(t *testing.T) {
 	}
 	if l := gs[2]; l.pages[0] != 4 || l.labels[0] != "推荐" || l.pages[len(l.pages)-1] != ps[0].pageCount()-1 {
 		t.Fatalf("直播 = %+v", l)
+	}
+	if s := gs[4]; len(s.pages) != 1 || s.pages[0] != ps[0].pageCount() {
+		t.Fatalf("搜索 = %+v", s)
 	}
 	if testApp(t).platforms[1].pageGroups() != nil {
 		t.Fatal("feeds without groups show in one row")

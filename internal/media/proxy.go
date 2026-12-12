@@ -30,7 +30,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/net/http/httpproxy"
 )
 
 const (
@@ -186,9 +185,11 @@ var localProxy = &streamProxy{
 	routes: make(map[string]*proxyRoute),
 	client: &http.Client{
 		Transport: &http.Transport{
-			Proxy: func(r *http.Request) (*url.URL, error) {
-				return httpproxy.FromEnvironment().ProxyFunc()(r.URL)
-			},
+			// Direct, never HTTP(S)_PROXY: MyVideo's streams are mainland
+			// CDNs, and a proxy in the environment (a shell's, as Clash
+			// sets) carried Douyin's 原画 at 9 Mbps of its 18, so it fell
+			// behind and stalled; directly it came at 19.
+			Proxy: nil,
 			DialContext: (&net.Dialer{
 				Timeout:   15 * time.Second,
 				KeepAlive: 30 * time.Second,

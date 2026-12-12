@@ -87,8 +87,10 @@ type vodState struct {
 	query    string
 	search   *videoList
 	searched string
+	searches map[string]*videoList // what each query searched in this run found
 	author   *authorPage
 	swipe    *swipePane // the Swipe feed's page, once shown
+	swipeWin *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open
 }
 
 type authorPage struct {
@@ -154,21 +156,10 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 		return
 	}
 	feeds := st.p.Feeds()
-	if st.feed >= len(feeds) { // what the search in the title bar found
-		if st.search == nil {
-			emptyState(c, "vod-search-hint", iconEmptySearch, "在右上角输入关键词后按回车搜索；粘贴视频或番剧链接会直接打开")
-			return
+	if st.feed >= len(feeds) { // 搜索
+		if p := a.platformFor(st.p.ID()); p != nil {
+			a.searchPage(c, p)
 		}
-		ui.Row(c).Padding(0, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
-			pageTitle(c, "搜索“"+st.searched+"”").Shrink(1)
-			if clearSearch(c, "clear-vod").Clicked() {
-				a.cur.closeSearch()
-			}
-			if iconPill(c.Key("global-vod"), iconGlobe, "在全部平台搜索“"+st.searched+"”（"+cmdName("⇧F")+"）", false).Clicked() {
-				a.startGlobalSearch(st.searched)
-			}
-		})
-		a.videoGrid(c, st, st.search)
 		return
 	}
 	f := feeds[st.feed]
@@ -198,10 +189,9 @@ func (a *App) submitSearch(st *vodState) {
 	if a.openLink(q) { // a video's or a room's link, of any platform
 		return
 	}
-	p := st.p
-	st.searched = q
-	st.search = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return p.Search(ctx, q, cursor) })
-	st.feed = len(p.Feeds()) // the results take the place of the feeds
+	if p := a.platformFor(st.p.ID()); p != nil {
+		a.searchNow(p, false, q)
+	}
 }
 
 func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {

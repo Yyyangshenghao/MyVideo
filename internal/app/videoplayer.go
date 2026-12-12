@@ -308,7 +308,7 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 	if pos > 0 {
 		pl.Seek(pos)
 	}
-	if sw := vw.embed; sw != nil && sw.shown != vw.app.frame {
+	if sw := vw.embed; sw != nil && sw.own == nil && sw.shown != vw.app.frame {
 		sw.resume = true // the browser went to another page meanwhile: play on its return
 	} else {
 		pl.Play()
@@ -321,7 +321,7 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 // frameWin is the window whose frame vw draws, nil when it plays in the
 // browser's swipe page.
 func (vw *videoWindow) frameWin() *mygo.Window {
-	if vw.embed != nil {
+	if vw.embed != nil && vw.embed.own == nil {
 		return nil
 	}
 	return vw.win
@@ -428,7 +428,7 @@ func (vw *videoWindow) keys(c *ui.Context) {
 			vw.nudge(5 * time.Second)
 		}
 	}
-	if vw.win.IsFullScreen() && vw.embed == nil {
+	if vw.win.IsFullScreen() && vw.frameWin() != nil {
 		c.OnWindowShortcut(0, ui.KeyEscape, func() { vw.win.SetFullScreen(false) })
 	}
 	switch {
@@ -468,7 +468,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 	}
 	hold := pl == nil || pl.Paused() || pl.Ended() || vw.hudHeld
 	shown := vw.hud.show(c, stage, hold)
-	if vw.embed == nil {
+	if vw.frameWin() != nil {
 		trafficLights(vw.win, shown)
 	}
 	if !shown {
@@ -481,7 +481,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 		if !vw.sidebar {
 			win = vw.frameWin()
 		}
-		hudTop(c, shown, win, vw.embed == nil, func() {
+		hudTop(c, shown, win, vw.frameWin() != nil, func() {
 			title := vw.video.Title
 			if vw.detail != nil && vw.detail.Title != "" {
 				title = vw.detail.Title
@@ -502,8 +502,17 @@ func (vw *videoWindow) stage(c *ui.Context) {
 				}
 			})
 		}, func() {
-			if vw.embed == nil {
+			switch {
+			case vw.embed == nil:
 				windowActions(c, vw.app, vw.win, vw)
+			case vw.embed.own != nil: // 刷视频窗口: no small window of its own
+				if iconButton(c.Key("home"), iconHome, "回到主窗口", nil).Clicked() {
+					vw.app.showMain()
+				}
+				top := vw.win.IsAlwaysOnTop()
+				if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
+					vw.win.SetAlwaysOnTop(!top)
+				}
 			}
 		})
 		if vw.swipe != nil && vw.player != nil {
@@ -580,7 +589,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 // toggleFull goes in and out of full screen: the browser's swipe page, or
 // the window of its own.
 func (vw *videoWindow) toggleFull() {
-	if vw.embed != nil {
+	if vw.embed != nil && vw.embed.own == nil {
 		vw.embed.toggleFull()
 	} else {
 		vw.win.ToggleFullScreen()
@@ -632,6 +641,9 @@ func (vw *videoWindow) controls(c *ui.Context) {
 		base := float32(38 + 8 + 104 + 34*3 + 4*7)
 		if vw.swipe != nil {
 			base += 34 * 2
+		}
+		if vw.embed != nil && vw.embed.own == nil {
+			base += 34 // 独立窗口
 		} else if vw.detail != nil && len(vw.detail.Parts) > 1 {
 			base += 34
 		}
@@ -689,6 +701,11 @@ func (vw *videoWindow) controls(c *ui.Context) {
 		barVolume(c, b, &vw.muted, &vw.volume, vw.setSound)
 		if iconButton(c.Key("sidebar"), iconSidebar, "侧栏", &vw.sidebar).Clicked() {
 			vw.sidebar = !vw.sidebar
+		}
+		if sw := vw.embed; sw != nil && sw.own == nil {
+			if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中刷视频", nil).Clicked() {
+				vw.app.win.Update(func() { vw.app.popOut(sw) }) // after this frame, which still builds what plays
+			}
 		}
 		label := "全屏（F）"
 		if vw.embed != nil {

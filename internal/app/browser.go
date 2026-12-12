@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -44,6 +43,7 @@ type siteState struct {
 	query     string
 	searched  string
 	search    *roomList
+	searches  map[string]*roomList // what each query searched in this run found
 }
 
 func (a *App) state(s site.Site) *siteState {
@@ -117,7 +117,6 @@ func (a *App) view(c *ui.Context) {
 		ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
 			a.platformPill(c)
 			ui.Spacer(c)
-			a.searchBox(c, p)
 			a.followsButton(c)
 			a.historyButton(c)
 			a.windowsButton(c)
@@ -289,11 +288,14 @@ func (a *App) pageView(c *ui.Context, p *platform) {
 			return
 		}
 		a.vodView(c, p.vod)
-	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil:
-		p.vod.feed = nf // vodView shows what the search found
-		a.vodView(c, p.vod)
+	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil && p.vod.author != nil:
+		p.vod.feed = nf
+		a.vodView(c, p.vod) // an uploader opened from what the search found
 	case p.page >= p.pageCount():
-		a.searchView(c, p, a.state(p.live))
+		if p.vod != nil {
+			p.vod.feed = nf
+		}
+		a.searchPage(c, p)
 	case p.page == nf:
 		a.rooms(c, p.live, a.state(p.live).recommend)
 	case p.page == p.followPage():
@@ -356,41 +358,6 @@ func (a *App) historyView(c *ui.Context, p *platform) {
 		st.watched.empty = "还没有看过的直播间"
 	}
 	a.rooms(c, p.live, st.watched)
-}
-
-// searchBox is the search in the title bar: of rooms while the platform
-// shows live rooms, else of its videos.
-func (a *App) searchBox(c *ui.Context, p *platform) {
-	if !p.onLive() {
-		vs := p.vod
-		if ui.SearchField(c.Key("vq-"+p.id), &vs.query).Placeholder("搜索" + p.name + "视频，或粘贴链接").
-			Label("搜索视频").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Bind(&a.searchField).Submitted() {
-			a.globalOpen = false
-			a.submitSearch(vs)
-			if vs.feed >= p.feeds() {
-				p.showSearch(false)
-				vs.author = nil
-			}
-		}
-		return
-	}
-	s, st := p.live, a.state(p.live)
-	if ui.SearchField(c.Key("q-"+p.id), &st.query).Placeholder("搜索" + p.name + "直播间或房间号").
-		Label("搜索直播间").Width(280).MinWidth(160).Shrink(1).Radius(pillRadius).Bind(&a.searchField).Submitted() {
-		q := strings.TrimSpace(st.query)
-		if q == "" {
-			return
-		}
-		if a.openLink(q) { // a room's or a video's link, of any platform
-			return
-		}
-		a.globalOpen = false
-		st.searched = q
-		st.search = newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
-			return s.Search(ctx, q, page)
-		})
-		p.showSearch(true)
-	}
 }
 
 // navItem is a row of the sidebar: white and bold while chosen.
@@ -591,33 +558,6 @@ func areaIcon(c *ui.Context, sub site.SubCategory, size float32) ui.Element {
 	return ui.Box(c).Size(size, size).Radius(r).Shrink(0).Background(t.SurfacePressed).Center().Children(func() {
 		ui.Text(c, firstRune(sub.Name)).FontSize(size * 0.4).FontWeight(700).TextColor(t.TextMuted)
 	})
-}
-
-// searchView is what the search in the title bar found; a number is
-// also a room to open.
-func (a *App) searchView(c *ui.Context, p *platform, st *siteState) {
-	s := p.live
-	if st.search == nil {
-		emptyState(c, "live-search-hint", iconEmptySearch, "在右上角输入关键词或房间号，按回车搜索")
-		return
-	}
-	q := st.searched
-	ui.Row(c).Padding(4, 24, 16-cardPadTop).Gap(16).AlignItems(ui.Center).Children(func() {
-		pageTitle(c, "搜索“"+q+"”").Shrink(1)
-		if clearSearch(c, "clear-live").Clicked() {
-			st.query = ""
-			p.closeSearch()
-		}
-		if iconPill(c.Key("global-live"), iconGlobe, "在全部平台搜索“"+q+"”（"+cmdName("⇧F")+"）", false).Clicked() {
-			a.startGlobalSearch(q)
-		}
-		if digits(q) {
-			a.playOnClick(iconPill(c.Key("open-rid"), iconEnter, "打开房间 "+q, true), func() {
-				a.openRoom(s, site.Room{ID: q, Title: q, User: q})
-			})
-		}
-	})
-	a.rooms(c, s, st.search)
 }
 
 // digits reports whether s is a number, as a room's.

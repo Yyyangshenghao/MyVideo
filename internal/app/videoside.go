@@ -18,7 +18,7 @@ import (
 // side_ is the panel beside the picture.
 func (vw *videoWindow) side_(c *ui.Context) {
 	ui.Column(c.Key("side")).Width(340).Background(appTheme.Background).Children(func() {
-		if ownControls && vw.embed == nil && !vw.win.IsFullScreen() {
+		if ownControls && vw.frameWin() != nil && !vw.win.IsFullScreen() {
 			// The window's buttons take the title bar; the tabs go under it.
 			ui.Row(c).Height(44).Shrink(0).Padding(0, 8).AlignItems(ui.Center).DragWindow().Children(func() {
 				ui.Spacer(c)

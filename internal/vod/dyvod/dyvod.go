@@ -65,12 +65,13 @@ var _ client = (*dy.Client)(nil)
 type Provider struct {
 	c client
 
-	mu      sync.Mutex
-	videos  map[string]dy.Video // every video a list brought, by ID: Douyin will not read one by ID signed out
-	order   []string            // videos' IDs, oldest first, to forget the oldest
-	pagers  map[string]any      // cursor → the dy.Pager that reads the next page
-	nextID  int
-	watched map[string]bool // videos told Douyin as watched, once each
+	mu           sync.Mutex
+	videos       map[string]dy.Video    // every video a list brought, by ID: Douyin will not read one by ID signed out
+	order        []string               // videos' IDs, oldest first, to forget the oldest
+	pagers       map[string]any         // cursor → the dy.Pager that reads the next page
+	roomSearches map[string]*roomSearch // SearchRooms' searches, by keyword
+	nextID       int
+	watched      map[string]bool // videos told Douyin as watched, once each
 
 	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
 	signed     bool          // a login Douyin accepted

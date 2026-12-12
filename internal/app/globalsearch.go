@@ -30,9 +30,10 @@ type globalRow struct {
 func (a *App) startGlobalSearch(q string) {
 	g := &globalSearch{query: q}
 	for _, p := range a.shownPlatforms() {
-		if s := p.live; s != nil {
+		if p.live != nil {
+			search := p.searchRooms()
 			g.rows = append(g.rows, &globalRow{p: p, rooms: newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
-				return s.Search(ctx, q, page)
+				return search(ctx, q, page)
 			})})
 		}
 		if st := p.vod; st != nil {
@@ -54,14 +55,18 @@ func (a *App) seeAll(r *globalRow) {
 	a.globalOpen = false
 	if r.rooms != nil {
 		st := a.state(p.live)
-		st.query, st.searched, st.search = q, q, r.rooms
-		p.showSearch(true)
+		if st.searches == nil {
+			st.searches = map[string]*roomList{}
+		}
+		st.searches[q] = r.rooms
+		a.showSearchOf(p, true, q)
 		return
 	}
-	st := p.vod
-	st.query, st.searched, st.search, st.author = q, q, r.videos, nil
-	st.feed = len(st.p.Feeds())
-	p.showSearch(false)
+	if p.vod.searches == nil {
+		p.vod.searches = map[string]*videoList{}
+	}
+	p.vod.searches[q] = r.videos
+	a.showSearchOf(p, false, q)
 }
 
 // globalCols is how many cards a row of 全平台搜索 shows in width w, and

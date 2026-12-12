@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"maps"
@@ -29,15 +30,15 @@ type platform struct {
 	started bool
 
 	// page is what the platform shows: its feeds of videos first, then
-	// its live rooms and their areas; pageCount is the search's results.
+	// its live rooms and their areas; pageCount is its 搜索.
 	page       int
-	liveSearch bool // the results are rooms, not videos
-	before     int  // the page the search took the place of
+	liveSearch bool // 搜索 searches rooms, not videos
+	before     int  // the page shown before 搜索, for ⌘[
 
 	lastIn map[string]int // the page last shown of each group of pages, to come back to
 }
 
-// showSearch shows what the search found in place of the page showing.
+// showSearch shows 搜索, of rooms (live) or videos.
 func (p *platform) showSearch(live bool) {
 	if p.page < p.pageCount() {
 		p.before = p.page
@@ -45,7 +46,7 @@ func (p *platform) showSearch(live bool) {
 	p.page, p.liveSearch = p.pageCount(), live
 }
 
-// closeSearch goes back to the page the search took the place of.
+// closeSearch goes back to the page shown before 搜索.
 func (p *platform) closeSearch() {
 	p.page = p.before
 	if p.vod != nil {
@@ -74,6 +75,23 @@ func (p *platform) follows() site.FollowLister {
 		return f
 	}
 	return nil
+}
+
+// roomSearcher searches rooms through a platform's videos' account, for a
+// live site whose search answers only those signed in, as Douyin's.
+type roomSearcher interface {
+	SearchRooms(ctx context.Context, keyword string, page int) (site.RoomPage, error)
+}
+
+// searchRooms is how the platform searches its rooms: through its videos'
+// account when that can, else as its live site does.
+func (p *platform) searchRooms() func(ctx context.Context, keyword string, page int) (site.RoomPage, error) {
+	if p.vod != nil {
+		if s, ok := p.vod.p.(roomSearcher); ok {
+			return s.SearchRooms
+		}
+	}
+	return p.live.Search
 }
 
 // histories is the platform's list of rooms watched lately, or nil.
@@ -165,7 +183,7 @@ func (p *platform) pageGroups() []pageGroup {
 		gs = append(gs, g)
 	}
 	sort.SliceStable(gs, func(i, j int) bool { return !own[gs[i].name] && own[gs[j].name] })
-	return gs
+	return append(gs, pageGroup{name: "搜索", pages: []int{p.pageCount()}, labels: []string{"搜索"}})
 }
 
 // pageNames are the chips over the platform's pages.
@@ -190,7 +208,7 @@ func (p *platform) pageNames() []string {
 		}
 		names = append(names, areas)
 	}
-	return names
+	return append(names, "搜索")
 }
 
 // onLive is whether the platform shows live rooms now, which the search

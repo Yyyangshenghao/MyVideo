@@ -78,10 +78,12 @@ type App struct {
 
 	// 观看记录: what was watched, on every platform, and its panel.
 	watchLog        *watchLog
-	historyKind     int    // watchAll…
-	historyPlatform string // the platform shown, "" all
+	searchLog       *searchLog // each platform's 搜索's queries
+	historyKind     int        // watchAll…
+	historyPlatform string     // the platform shown, "" all
 
-	searchField ui.Handle     // the search in the title bar, for ⌘F
+	searchField ui.Handle     // the search of the platform's 搜索, for ⌘F
+	searchFocus bool          // 搜索's search is to take the focus
 	global      *globalSearch // 全平台搜索's last query and what it found
 	globalOpen  bool          // it shows in place of the platform's page
 
@@ -206,6 +208,7 @@ func Run() error {
 	a.platforms = newPlatforms(a.sites2, a.vods)
 	a.prefsFile = prefsPath()
 	a.watchLog = loadWatchLog(watchLogPath())
+	a.searchLog = loadSearchLog(searchLogPath())
 	a.watchLog.changed = func() {
 		if a.shows(overlayHistory) {
 			a.windowsChanged()

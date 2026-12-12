@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
 
@@ -323,6 +324,15 @@ type swipePane struct {
 	vw    *videoWindow // what plays; nil until the list has a video
 	full  bool         // it fills the browser, in full screen
 	fullT time.Time    // when full was asked, as the window takes a while to get there
+	own   *mygo.Window // the window of its own it fills (刷视频窗口); nil: the browser's page
+	start int          // the list's video it starts at, once it has none playing
+
+	// A swipe goes one video on: what more of the same gesture comes is
+	// dropped (wheel).
+	inputAt  time.Time // when the last scroll came
+	passedAt time.Time // when the last notch of a wheel was let through
+	momentum bool      // the last scroll was a touchpad's momentum
+	stepped  bool      // this gesture went on to another video already
 
 	scroll ui.ScrollState
 	h      float32 // a page's height: the view's, as the last frame laid it out
@@ -354,6 +364,15 @@ func (sw *swipePane) drop() {
 	}
 	sw.scroll.Y = 0
 	sw.lastY = 0
+	sw.start = 0
+}
+
+// window is the window it shows in.
+func (sw *swipePane) window() *mygo.Window {
+	if sw.own != nil {
+		return sw.own
+	}
+	return sw.a.win
 }
 
 func (sw *swipePane) scrollTo(i int) {
@@ -364,6 +383,10 @@ func (sw *swipePane) scrollTo(i int) {
 
 func (sw *swipePane) toggleFull() {
 	a := sw.a
+	if sw.own != nil {
+		sw.own.ToggleFullScreen()
+		return
+	}
 	sw.full = !sw.full
 	sw.fullT = time.Now()
 	if sw.full != a.win.IsFullScreen() {
@@ -389,6 +412,10 @@ func (sw *swipePane) hide(resume bool) {
 func (a *App) pauseSwipes() {
 	for _, st := range a.vods {
 		if sw := st.swipe; sw != nil {
+			sw.hide(false)
+			sw.resume = false
+		}
+		if sw := st.swipeWin; sw != nil {
 			sw.hide(false)
 			sw.resume = false
 		}
@@ -440,12 +467,26 @@ func (a *App) fullSwipe() *swipePane {
 
 // swipeView is the swipe page of l.
 func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
+	if w := st.swipeWin; w != nil {
+		emptyState(c, "swipe-elsewhere-"+st.p.ID(), iconWindows, "正在独立窗口中刷视频", func() {
+			if iconPill(c.Key("swipe-focus"), iconWindows, "切到刷视频窗口", true).Clicked() {
+				w.own.Focus()
+			}
+		})
+		return
+	}
 	sw := a.swipePane(st, l)
 	sw.shown = a.frame
 	if sw.release != nil {
 		sw.release.Stop()
 		sw.release = nil
 	}
+	sw.body(c)
+}
+
+// body is the swipe page: its pages, the one at rest playing.
+func (sw *swipePane) body(c *ui.Context) {
+	a, st, l := sw.a, sw.st, sw.list
 	if sw.gen != l.gen { // read anew, as after a sign-in
 		sw.drop()
 		sw.gen = l.gen
@@ -456,10 +497,18 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	}
 	vw := sw.vw
 	if vw == nil {
-		q := &swipeQueue{list: l}
-		vw = &videoWindow{app: a, st: st, key: st.p.ID() + "/swipe-page", video: l.items[0], win: a.win, embed: sw,
+		q := &swipeQueue{list: l, idx: min(max(sw.start, 0), len(l.items)-1)}
+		key := st.p.ID() + "/swipe-page"
+		if sw.own != nil {
+			key = st.p.ID() + "/swipe-window"
+		}
+		vw = &videoWindow{app: a, st: st, key: key, video: l.items[q.idx], win: sw.window(), embed: sw,
 			volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
+		if sw.h > 0 {
+			y := float32(q.idx) * sw.h
+			sw.scroll.Y, sw.lastY = y, y
+		}
 		vw.load(0, 0, -1)
 		a.readAhead(q)
 	}
@@ -477,7 +526,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	a.readAhead(q) // and again once a page that came short is in
 	vw.keys(c)
 	ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).Background(colSidebar).Children(func() {
-		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false)
+		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
 		if b := sc.Bounds(); b.H > 0 {
 			sw.resize(b.H, q.idx)
 		}
@@ -525,11 +574,45 @@ func (sw *swipePane) resize(h float32, idx int) {
 	if h == sw.h {
 		return
 	}
-	if sw.h > 0 {
-		y := float32(idx) * h
-		sw.scroll.Y, sw.lastY = y, y // stops a ScrollTo on its way too
-	}
+	y := float32(idx) * h
+	sw.scroll.Y, sw.lastY = y, y // stops a ScrollTo on its way too
 	sw.h = h
+}
+
+// A gesture is the scrolls that come less than gestureGap apart: a
+// touchpad's swipe and its momentum, or the notches of a wheel turned in
+// one go. A wheel turned on and on goes a video on every wheelRepeat.
+const (
+	gestureGap  = 180 * time.Millisecond
+	wheelRepeat = 600 * time.Millisecond
+)
+
+// wheel takes the scrolls of the page, and drops those that would take it
+// a second video on in the same gesture: a wheel turned in one go sends
+// several notches, each of which the snapping takes to the next page, and
+// a touchpad's momentum goes on past the page it came to.
+func (sw *swipePane) wheel(ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputScroll || ev.DY == 0 {
+		return false
+	}
+	now := ev.Time
+	if now.IsZero() {
+		now = time.Now()
+	}
+	quiet := now.Sub(sw.inputAt) > gestureGap
+	fresh := quiet || sw.momentum && !ev.Momentum // fingers down again
+	sw.inputAt, sw.momentum = now, ev.Momentum
+	if ev.Precise {
+		if fresh && !ev.Momentum {
+			sw.stepped = false
+		}
+		return sw.stepped
+	}
+	if fresh || now.Sub(sw.passedAt) > wheelRepeat {
+		sw.passedAt, sw.stepped = now, false
+		return false // the snapping takes it to the next page
+	}
+	return true
 }
 
 // settle plays the page the scrolling comes to rest at.
@@ -566,6 +649,9 @@ func (sw *swipePane) settle(c *ui.Context) {
 		return // between pages, as a page taller than the view lets it rest
 	}
 	if i != q.idx && i < len(q.list.items) {
+		if c.Now().Sub(sw.inputAt) < gestureGap {
+			sw.stepped = true // what more the gesture brings stays here
+		}
 		sw.vw.show(i)
 	}
 }
@@ -621,4 +707,56 @@ func (a *App) swipeEmpty(c *ui.Context, st *vodState, l *videoList) {
 			emptyNote(c, "这里还没有视频")
 		}
 	})
+}
+
+// popOut moves the browser's swipe page to a window of its own (刷视频窗口),
+// at the video it plays; the page shows it again as the window closes.
+func (a *App) popOut(sw *swipePane) {
+	st := sw.st
+	if w := st.swipeWin; w != nil {
+		w.own.Focus()
+		return
+	}
+	idx := 0
+	if sw.vw != nil {
+		idx = sw.vw.swipe.idx
+	}
+	if sw.full {
+		sw.toggleFull()
+	}
+	sw.drop()
+	w := &swipePane{a: a, st: st, list: sw.list, gen: sw.list.gen, start: idx}
+	st.swipeWin = w
+	w.own = mygo.NewWindow(framed(mygo.WindowOptions{
+		Title:           st.p.Name() + " · 刷视频",
+		Width:           560,
+		Height:          860,
+		MinWidth:        400,
+		MinHeight:       520,
+		BackgroundColor: "#000000",
+		Content:         ui.View(w.view),
+	}, 48))
+	watchFrame(w.own)
+	w.own.OnClosed(func() {
+		at := w.start
+		if w.vw != nil {
+			at = w.vw.swipe.idx
+		}
+		w.drop()
+		if st.swipeWin == w {
+			st.swipeWin = nil
+		}
+		if b := st.swipe; b != nil && b.list == w.list && b.vw == nil {
+			b.start = at // the page goes on where the window was
+		}
+		a.win.Update(func() {})
+	})
+	a.win.Update(func() {}) // the page says where it went
+}
+
+// view is 刷视频窗口.
+func (sw *swipePane) view(c *ui.Context) {
+	devFrame("刷视频窗口")
+	c.SetTheme(appTheme)
+	ui.Column(c).Fill().Background(colSidebar).Children(func() { sw.body(c) })
 }

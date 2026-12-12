@@ -6,14 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// browserKeys are the browser's keys for its pages: ⌘F (⌘K) the search,
+// browserKeys are the browser's keys for its pages: ⌘F (⌘K) 搜索,
 // ⌘R the page read anew, ⌘[ back to the page it came from.
 func (a *App) browserKeys(c *ui.Context) {
 	a.devKeys(c)
 	if a.shows(overlaySettings) || a.login != nil {
 		return
 	}
-	find := func() { a.searchField.SelectAll() }
+	find := func() { a.openSearch(a.cur) }
 	c.OnShortcut(ui.Cmd, ui.KeyF, find)
 	c.OnShortcut(ui.Cmd, ui.KeyK, find)
 	c.OnShortcut(ui.Cmd, ui.KeyR, a.refreshPage)
@@ -21,8 +21,8 @@ func (a *App) browserKeys(c *ui.Context) {
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, a.globalFromBox)
 }
 
-// globalFromBox searches what the title bar's search holds on every
-// platform (⌘⇧F); with nothing in it, it takes the focus first.
+// globalFromBox searches what the platform's 搜索 holds on every
+// platform (⌘⇧F); with nothing in it, it opens 搜索 first.
 func (a *App) globalFromBox() {
 	p := a.cur
 	q := ""
@@ -34,7 +34,7 @@ func (a *App) globalFromBox() {
 		q = p.vod.query
 	}
 	if q = strings.TrimSpace(q); q == "" {
-		a.searchField.SelectAll()
+		a.openSearch(p)
 		a.toast("输入关键词后按 " + cmdName("⇧F") + " 在全部平台搜索")
 		return
 	}
