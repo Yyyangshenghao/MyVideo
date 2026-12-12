@@ -58,6 +58,9 @@ const (
 
 // closeWarm lets go of the videos opened ahead.
 func (q *swipeQueue) closeWarm() {
+	if q == nil {
+		return
+	}
 	for id, r := range q.ready {
 		r.close()
 		delete(q.ready, id)
@@ -107,7 +110,10 @@ func (vw *videoWindow) keep() {
 // nearest first, once that one plays, and lets go of those further off.
 func (vw *videoWindow) preloadNext() {
 	q := vw.swipe
-	if q == nil || vw.player == nil {
+	// Paused (by the user, or as another video or room plays), it opens
+	// none: each holds a hardware decoder, which on Windows the other
+	// player may need (Douyin's swipe page left open, Bilibili's would not play).
+	if q == nil || vw.player == nil || vw.player.Paused() {
 		return
 	}
 	want := map[string]bool{}
@@ -408,16 +414,20 @@ func (sw *swipePane) hide(resume bool) {
 	}
 }
 
-// pauseSwipes pauses the swipe pages, as another video or room plays.
+// pauseSwipes pauses the swipe pages, as another video or room plays, and
+// lets go of the videos they opened ahead, so that their decoders do not
+// stand in the way of the one opening.
 func (a *App) pauseSwipes() {
 	for _, st := range a.vods {
-		if sw := st.swipe; sw != nil {
+		for _, sw := range []*swipePane{st.swipe, st.swipeWin} {
+			if sw == nil {
+				continue
+			}
 			sw.hide(false)
 			sw.resume = false
-		}
-		if sw := st.swipeWin; sw != nil {
-			sw.hide(false)
-			sw.resume = false
+			if sw.vw != nil {
+				sw.vw.swipe.closeWarm()
+			}
 		}
 	}
 }
@@ -431,6 +441,10 @@ func (a *App) swipesOutOfSight() {
 			continue
 		}
 		sw.hide(true)
+		// The page is no longer visible: keep its current player paused so
+		// returning is quick, but release adjacent decoders before another
+		// site's video opens.
+		sw.vw.swipe.closeWarm()
 		var t *time.Timer
 		t = time.AfterFunc(swipeRelease, func() {
 			a.win.Update(func() {

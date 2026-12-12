@@ -167,8 +167,12 @@ func (p *streamPlayer) Close() {
 
 func (p *streamPlayer) SetMuted(m bool)     { p.live.SetMuted(m) }
 func (p *streamPlayer) SetVolume(v float64) { p.live.SetVolume(v) }
-func (p *streamPlayer) Play()               { p.paused = false; p.lastUpdate = time.Time{}; p.live.Play() }
-func (p *streamPlayer) Pause()              { p.paused = true; p.live.Pause() }
+func (p *streamPlayer) Play() {
+	p.paused = false
+	p.waitFrom, p.lastUpdate = time.Now(), time.Time{}
+	p.live.Play()
+}
+func (p *streamPlayer) Pause() { p.paused = true; p.live.Pause() }
 func (p *streamPlayer) Size() (w, h int) {
 	if p.engine != nil {
 		return p.engine.Size()
@@ -184,7 +188,12 @@ func (p *streamPlayer) update(now time.Time) {
 	if p.closed || p.err != nil || p.ended {
 		return
 	}
-	if p.paused || p.live.Seeking() || now.Sub(p.lastUpdate) > time.Second {
+	hasPicture := p.engine == nil
+	if p.engine != nil {
+		w, h := p.engine.Size()
+		hasPicture = w > 0 && h > 0
+	}
+	if p.paused || p.live.Seeking() || now.Sub(p.lastUpdate) > time.Second && hasPicture {
 		p.waitFrom = now // not shown, paused or seeking: nothing was due
 	}
 	p.lastUpdate = now
@@ -192,12 +201,19 @@ func (p *streamPlayer) update(now time.Time) {
 		p.live.Sync()
 		if vp := p.live.Player(); vp != nil && vp != p.engine {
 			p.engine, p.hasPos = vp, false
-		}
-		pos := p.engine.Position()
-		if p.hasPos && pos != p.lastPos || !p.engine.Ready() && !p.hasPos {
 			p.waitFrom = now
 		}
-		p.lastPos, p.hasPos = pos, true
+		pos := p.engine.Position()
+		w, h := p.engine.Size()
+		hasPicture = w > 0 && h > 0
+		if hasPicture {
+			if !p.hasPos || pos != p.lastPos {
+				p.waitFrom = now
+			}
+			p.lastPos, p.hasPos = pos, true
+		} else {
+			p.hasPos = false // no picture yet: position may advance on audio alone
+		}
 		if p.vod && !p.engine.Playing() && p.engine.Ready() && !p.paused && p.Duration() > 0 && p.Duration()-pos < time.Second {
 			p.ended = true
 		}
