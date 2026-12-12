@@ -39,54 +39,9 @@ B 站视频窗口：分P与合集、清晰度、倍速、进度拖动、分段�
 
 Windows / Linux 上 ⌘ 换成 Ctrl。
 
-## 运行
+## 开发
 
-```bash
-go tool mygo dev -sign - .
-```
-
-## 验证
-
-```bash
-go test -short ./...                 # 单元测试，不联网
-go test ./internal/site/...          # 加上联网的站点测试
-go run ./cmd/sitecheck huya          # 分区与推荐
-go run ./cmd/sitecheck huya room 10188   # 详情、清晰度、取流
-go tool mygo vet .                   # MyGo 的 UI 生命周期检查
-```
-
-CI（`.github/workflows/ci.yml`）每次推送在 Linux、Windows 上跑 gofmt、go vet、mygo vet 和 `go test -short`，Linux 上还交叉 vet macOS 和 release 构建；macOS 上的测试按分钟计费贵 10 倍，只在 Actions › CI › Run workflow 手动触发时跑。只改文档不触发。
-
-## 开发监控（只在开发版）
-
-`go tool mygo dev`、`go run .`、`mygo build -debug` 的构建带一个监控插件（`internal/devtools`）；`mygo build` 打的 release 会加 `mygo_noinspector` 标签，插件不会编译进去（`devtools_test.go` 守着这一点）。⇧⌘M 打开它的独立窗口：
-
-- 进程内存 / Go 堆 / goroutine / CPU / 主线程延迟 / GC 的 5 分钟曲线；活着的对象（播放窗口、播放器、原生图层、直播弹幕连接）和各窗口每秒帧数。
-- 主线程超过 250ms 没响应时自动存下全部 goroutine 栈；最后一个播放窗口关掉 5 秒后自动查泄漏（对象没关、goroutine 和堆比基线多），附报告；没在播放却持续占 CPU、内存超过 1.5 GB 也会告警。严重的问题会在主窗口底部提示。
-- 一键 GC、写堆快照、CPU 采样 10 秒、写 goroutine 栈；报告都在数据文件夹的 `logs/dev/` 下，用 `go tool pprof -http=: <文件>` 打开。pprof 地址是 http://127.0.0.1:6060/debug/pprof/（端口被占时随机）。
-- `MYVIDEO_DEVTOOLS=off` 关掉，`MYVIDEO_DEVTOOLS=open` 启动时直接打开面板。每帧耗时看 MyGo 自带的检查器（F12）或设 `MYGO_FRAME_STATS=1`。
-
-## 打包
-
-```bash
-go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
-```
-
-macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行文件和 NSIS 安装包，Linux 得到 tar.gz 与 deb / rpm。
-
-发版：改 `mygo.json` 的 `version`，提交后推送带说明的 tag（`git tag -a v0.2.3 -F notes.md && git push origin v0.2.3`）。`.github/workflows/release.yml` 会在 macOS runner 上打包三个平台，并把安装包和 SHA256SUMS 发布到这个 tag 的 Release，tag 说明就是 Release 说明；如果已经手动建好 Release，只补传文件。应用内的检查更新读的就是最新 Release。图标是 `resources/icon.png`，由 `go run scripts/icon.go` 生成。
-
-## 目录
-
-- `internal/site`：站点接口，每个平台一个包（`huya`、`bilibili`、`douyin`）
-- `internal/media`、`internal/netproxy`：从 MyDouyin 复制来的硬解播放层
-- `internal/sign`：抖音 a_bogus 签名，来自 MyDouyin
-- `internal/vod`：MyVideo 自己的点播接口；`internal/vod/bilivod` 是 B 站适配器
-- `internal/vod/dyvod`：抖音适配器（登录与签名页在 `auth.go`、`signpage.go`）
-- `internal/webpage`：隐藏在窗口下的站点网页（WebKit），登录和签名写操作经它走
-- `internal/bili`、`internal/dy`：从 MyDouyin 原样复制的 B 站、抖音客户端，只能经各自的适配器使用（见 [VENDORED.md](VENDORED.md)）
-- `internal/devtools`：开发监控插件，只有 `internal/app/devtools_on.go`（release 不编译）引用它
-- `internal/app`：主窗口（`browser.go`、`vodbrowser.go`，分页在 `pager.go`）、直播窗口（`player.go`、`livedanmaku.go`）、视频窗口（`videoplayer.go`、侧栏 `videoside.go`、`comments.go`、`danmaku.go`、`autoplay.go`，抖音的刷视频在 `swipe.go`）、登录（`login.go`）、设置（`settings.go`、`about.go`）、链接（`links.go`）、全平台搜索（`globalsearch.go`）、菜单栏图标（`tray.go`）、日志与错误提示（`applog.go`、`errors.go`）
+运行、验证、目录结构、开发监控、打包和发版见 [开发手册](docs/DEVELOPMENT.md)。
 
 ## 已知限制
 
@@ -94,7 +49,7 @@ macOS 得到 .app 和 .dmg（默认 ad hoc 签名），Windows 得到可执行�
 - 抖音直播只能看弹幕、不能发。
 - 抖音：列表里的图文帖、直播间和广告会被跳过；抖音要求的额外验证（滑块等）在登录、搜索和评论时会弹出抖音的页面让你完成，其他读取被拦下时只会报错。
 - 会员剧集需账号有大会员才能播。
-- macOS 上画面默认走原生 AVPlayerLayer（移植自 MyDouyin）；遇到画面问题可设环境变量 `MYVIDEO_PIXELS=1` 回到像素拷贝（1080p 内存占用偏高）。
+- macOS 上画面默认走原生 AVPlayerLayer（移植自 MyDouyin）；遇到画面问题可以设环境变量 `MYVIDEO_PIXELS=1` 回到像素拷贝（1080p 内存占用偏高）。
 - macOS 包未公证（需要自己的 Developer ID，见 `mygo build -h`）。「设置 › 关于」可检查更新，有新版本时点下载会在浏览器里下载安装包，运行后覆盖安装。
 
 ## 许可证

@@ -29,6 +29,13 @@ type Video struct {
 	Danmaku   int64
 	Reason    string // why a feed recommends it, as 百万播放; a season's episodes, as 更新至第12话
 	Score     string // a season's rating, as 9.8
+	Likes     int64  // its likes, for a platform whose covers show them (Douyin's)
+	Pinned    bool   // its author pinned it atop their videos
+
+	// What a list of the account's own knows of it: when the account
+	// watched it last and how far (< 0: to the end), as 历史 does.
+	Watched  time.Time
+	Progress time.Duration
 }
 
 // Author is an uploader.
@@ -81,7 +88,32 @@ type Feed struct {
 	// 视频, 影视 or 我的: a platform whose feeds have groups shows them
 	// two levels deep, the groups over the feeds of the one chosen.
 	Group string
+
+	// How a list of the account's own (我的) shows, beyond the grid:
+	// Portrait: upright 9:16 covers, as Douyin's lists of short videos.
+	Portrait bool
+	// Timeline: in sections by when the account watched (Video.Watched),
+	// each cover with how far it got (Video.Progress), as 历史.
+	Timeline bool
+	// Queue: numbered rows the account works through, as 稍后再看; a
+	// Remover takes a video off it.
+	Queue bool
+	// Folders: the feed's videos are in the account's folders (收藏夹),
+	// which a FolderBrowser lists.
+	Folders FolderView
 }
+
+// FolderView is how a feed of folders shows them.
+type FolderView int
+
+const (
+	NoFolders FolderView = iota
+	// FoldersOnly: a shelf of the folders, each opening its videos.
+	FoldersOnly
+	// FoldersToo: the feed's own videos, all of them, and the shelf beside
+	// them, as Douyin's 收藏 has 视频 and 收藏夹.
+	FoldersToo
+)
 
 // Page is one page of a list. Next is the cursor of the next page, ""
 // when there is none.
@@ -152,6 +184,25 @@ type SearchWord struct {
 // Douyin's 大家都在搜: hint is what it says before it.
 type CommentSearcher interface {
 	CommentSearch(ctx context.Context, t Target) (hint, word string, err error)
+}
+
+// HotWord is a term of a platform's hot searches: Heat is how hot, 0 when
+// the platform does not say.
+type HotWord struct {
+	Word string
+	Heat int64
+}
+
+// HotSearcher lists what is searched most on the platform now, hottest
+// first, as Bilibili's and Douyin's 热搜.
+type HotSearcher interface {
+	HotSearch(ctx context.Context) ([]HotWord, error)
+}
+
+// Suggester completes what is typed in the search, as the platform's own
+// search box suggests.
+type Suggester interface {
+	Suggest(ctx context.Context, prefix string) ([]string, error)
 }
 
 // Picture is a picture a comment carries: Thumb for the list, Full (or
@@ -273,8 +324,10 @@ type Relation struct {
 type Folder struct {
 	ID       string
 	Title    string
-	Count    int
-	Contains bool // the video is in it
+	Count    int    // its videos, -1 when the platform does not say
+	Contains bool   // the video is in it
+	Cover    string // its cover, as a shelf of folders shows it
+	Private  bool   // only the account sees it
 }
 
 // A platform's actions on videos need a signed-in account. Each is an
@@ -304,6 +357,19 @@ type Coiner interface {
 type Folderer interface {
 	Folders(ctx context.Context, t Target) ([]Folder, error)
 	SetFolders(ctx context.Context, t Target, add, remove []string) error
+}
+
+// FolderBrowser lists the folders of a feed whose Folders is set, and the
+// videos in one of them.
+type FolderBrowser interface {
+	FeedFolders(ctx context.Context, feedID string) ([]Folder, error)
+	FolderVideos(ctx context.Context, feedID, folderID, cursor string) (Page, error)
+}
+
+// Remover takes a video off a list of the account's, as 稍后再看 (a feed
+// whose Queue is set).
+type Remover interface {
+	Remove(ctx context.Context, feedID, videoID string) error
 }
 
 // Saver keeps a video in the account's one list of favorites (收藏), for a

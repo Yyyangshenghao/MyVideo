@@ -165,7 +165,7 @@ func mediaThumb(c *ui.Context, cover string, live bool, progress float32) {
 	t := c.Theme()
 	ui.Box(c).Size(96, 54).Shrink(0).Radius(6).Background(t.SurfacePressed).Clip().Children(func() {
 		if cover != "" {
-			netimage.Image(c, cover, netimage.Options{MaxSide: 240, Fit: ui.Cover}).Fill().IgnoreInput(true)
+			netPic(c, cover, netimage.Options{MaxSide: 240, Fit: ui.Cover}).Fill().IgnoreInput(true)
 		}
 		switch {
 		case live:

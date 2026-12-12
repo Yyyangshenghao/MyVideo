@@ -15,6 +15,7 @@ var (
 	colSidebar      = ui.Hex("#000000")
 	colLive         = ui.Hex("#FF4D5E")
 	colScrim        = ui.RGBA(0, 0, 0, 0.62)
+	colOfflineDim   = ui.RGBA(0, 0, 0, 0.5) // over the cover of a room off air
 	colOnMedia      = ui.RGB(255, 255, 255)
 	colOnMediaMuted = ui.RGBA(255, 255, 255, 0.62)
 )
@@ -116,6 +117,10 @@ var (
 	hoverFade = ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond}
 	pageEnter = ui.ElementTransition{Colors: true, Duration: 220 * time.Millisecond,
 		Enter: &ui.Motion{Opacity: 0, Y: 10}, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 160 * time.Millisecond}
+	// chipsEnter cross-fades the top bar's chips from one group's to the
+	// next in place, the new rising a little.
+	chipsEnter = ui.ElementTransition{Colors: true, Duration: 200 * time.Millisecond,
+		Enter: &ui.Motion{Opacity: 0, Y: 4}, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 120 * time.Millisecond}
 )
 
 // chip is a pill choosing between pages: near white when chosen, the
@@ -213,17 +218,18 @@ func tabs(c *ui.Context, key, name string, chosen *int, labels ...string) bool {
 	return changed
 }
 
-// groupTabs is a row of text tabs over labels, each as wide as its word,
-// one of them *chosen (-1 for none): the chosen 16/700 in ink over a short
-// near-white underline sliding across, the rest ink-muted brightening
-// under the pointer. It reports a new choice.
+// groupTabs is a row of text tabs in the title row over labels, each as
+// wide as its word at its boldest (so choosing one moves none), one of
+// them *chosen (-1 for none): the chosen 16/700 in ink over a short
+// near-white underline at the row's foot sliding across, the rest
+// ink-muted brightening under the pointer. It reports a new choice.
 func groupTabs(c *ui.Context, key string, chosen *int, labels ...string) bool {
 	t := c.Theme()
 	changed := false
-	ui.Row(c.Key(key)).Gap(4).Role(ui.RoleTabList).Children(func() {
+	ui.Row(c.Key(key)).AlignSelf(ui.Stretch).Shrink(0).Gap(2).Role(ui.RoleTabList).Children(func() {
 		for i, l := range labels {
 			on := i == *chosen
-			b := ui.ButtonBase(c.Key(key+"-"+l)).Column().AlignItems(ui.Center).Padding(6, 10, 0).Gap(6).
+			b := ui.ButtonBase(c.Key(key+"-"+l)).AlignSelf(ui.Stretch).Center().Padding(0, 10).
 				Cursor(ui.CursorPointer).FocusRing(false).Label(l).Role(ui.RoleTab).AccessSelected(on)
 			ink := t.TextMuted
 			switch {
@@ -233,17 +239,20 @@ func groupTabs(c *ui.Context, key string, chosen *int, labels ...string) bool {
 				ink = t.Text.Alpha(0.86)
 			}
 			b.Children(func() {
+				ui.Text(c, l).FontSize(16).FontWeight(700).SingleLine().Opacity(0).IgnoreInput(true) // the width
 				w := 400
 				if on {
 					w = 700
 				}
-				txt := ui.Text(c, l).FontSize(16).FontWeight(w).SingleLine()
-				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().IgnoreInput(true).Children(func() {
+					txt := ui.Text(c, l).FontSize(16).FontWeight(w).SingleLine()
+					txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				})
 				if on {
-					ui.Box(c.Key("tab-mark")).Size(16, 3).Radius(2).Background(t.Accent).IgnoreInput(true).
-						Transition(ui.ElementTransition{Match: tabMark{key}, Position: true, Size: true, Animation: &ui.Snappy})
-				} else {
-					ui.Box(c).Size(16, 3)
+					ui.Row(c).Absolute().Left(0).Right(0).Bottom(6).Justify(ui.Center).IgnoreInput(true).Children(func() {
+						ui.Box(c.Key("tab-mark")).Size(16, 3).Radius(2).Background(t.Accent).
+							Transition(ui.ElementTransition{Match: tabMark{key}, Position: true, Size: true, Animation: &ui.Snappy})
+					})
 				}
 			})
 			if b.Clicked() && !on {
@@ -365,6 +374,25 @@ func offlineBadge(c *ui.Context) ui.Element {
 }
 
 var (
+	iconStarSolid  = svgIcon(`<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="currentColor"/>`)
+	iconHeartSolid = svgIcon(`<path d="M12 19.5s-7.5-4.4-7.5-10a4.2 4.2 0 0 1 7.5-2.6 4.2 4.2 0 0 1 7.5 2.6c0 5.6-7.5 10-7.5 10z" fill="currentColor"/>`)
+)
+
+// followBadge marks the cover of a room whose streamer the account
+// follows: a white heart on scrim, or, marked 特别关注, a near-black star
+// on near-white, as other states done are.
+func followBadge(c *ui.Context, special bool) ui.Element {
+	t := c.Theme()
+	bg, ink, icon := colScrim, colOnMedia, iconHeartSolid
+	if special {
+		bg, ink, icon = t.Accent, t.AccentText, iconStarSolid
+	}
+	return ui.Box(c).Size(22, 22).Radius(11).Background(bg).TextColor(ink).Center().IgnoreInput(true).Children(func() {
+		ui.Icon(c, icon).Size(12, 12)
+	})
+}
+
+var (
 	iconPlay  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>`))
 	iconPause = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>`))
 )
@@ -374,7 +402,7 @@ var coverZoom = ui.Animation{Duration: 240 * time.Millisecond}
 // cover is a card's picture, filling its frame, which draws in a little
 // as the pointer comes over the card.
 func cover(c *ui.Context, url string, hovered bool) {
-	img := netimage.Image(c, url, netimage.Options{MaxSide: 480}).Fill()
+	img := netPic(c, url, netimage.Options{MaxSide: coverSide}).Fill()
 	target := float32(1)
 	if hovered {
 		target = 1.04
@@ -459,7 +487,7 @@ func cardGrid(c *ui.Context, grid func() ui.Element) ui.Element {
 // the error and a way to try again), so the window is never a black hole.
 func stageWait(c *ui.Context, cover string, body func()) {
 	if cover != "" {
-		netimage.Image(c, cover, netimage.Options{MaxSide: 480}).Absolute().Top(-60).Left(-60).Right(-60).Bottom(-60).
+		netPic(c, cover, netimage.Options{MaxSide: coverSide}).Absolute().Top(-60).Left(-60).Right(-60).Bottom(-60).
 			Blur(48).Opacity(0.5).IgnoreInput(true)
 	}
 	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(12).Padding(24).

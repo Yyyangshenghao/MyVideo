@@ -60,9 +60,7 @@ func (a *App) refreshPage() {
 	}
 	switch {
 	case p.page < nf:
-		l := p.vod.list(p.vod.p.Feeds()[p.page])
-		l.reset()
-		l.grid = ui.GridState{}
+		p.vod.refreshFeed(p.vod.p.Feeds()[p.page])
 	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil:
 		if l := p.vod.search; l != nil {
 			l.reset()

@@ -10,7 +10,7 @@ var (
 // pageIcons are the icons of the account's pages in 我的, by name.
 var pageIcons = map[string]*ui.SVG{
 	"动态": iconDynamic, "关注": iconFollowing, "直播关注": iconFollowing, "历史": iconHistory,
-	"稍后再看": iconLater, "收藏": iconFav, "点赞": iconLike,
+	"稍后再看": iconLater, "收藏": iconFav, "点赞": iconLike, "喜欢": iconHeart, "作品": iconPosts,
 }
 
 // accountPages are the pages of p only an account has, by index: the

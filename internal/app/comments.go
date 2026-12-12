@@ -304,7 +304,7 @@ func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 	ui.Row(c.Key("pics")).Wrap().Gap(6).PaddingTop(2).Children(func() {
 		for i, p := range pics {
 			w, h := edge, edge
-			src, _ := netimage.Load(c, p.Thumb, netimage.Options{MaxSide: 360})
+			src, _ := netPicLoad(c, p.Thumb, netimage.Options{MaxSide: 360})
 			if b, ok := src.(*ui.Bitmap); ok && b != nil {
 				if bw, bh := b.Size(); bw > 0 && bh > 0 {
 					s := edge / float32(max(bw, bh))
@@ -478,7 +478,7 @@ func (vw *videoWindow) commentWords(c *ui.Context, cm vod.Comment, size float32)
 				ui.RichText(c, ui.Span{Text: tk.text, Weight: w})
 				offset += utf8.RuneCountInString(tk.text)
 			case tokEmote:
-				pics[offset], _ = netimage.Load(c, tk.target, netimage.Options{MaxSide: 96})
+				pics[offset], _ = netPicLoad(c, tk.target, netimage.Options{MaxSide: 96})
 				offset++
 				el := ui.Link(c.Key(key), "", "").Label(tk.text).Cursor(ui.CursorZoomIn)
 				el.Children(func() {

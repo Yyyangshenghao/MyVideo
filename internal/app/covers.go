@@ -98,7 +98,8 @@ func (f *coverFeed) run(preload func(...string), sleep func(time.Duration)) {
 // preloadCovers has the covers of a page just read downloaded to disk
 // before the grid scrolls to them, so that they show at once rather than
 // fade in late; of a first page (later false), those after the first
-// screen, which load as they show anyway.
+// screen, which load as they show anyway. They are sized as the cards
+// show them, at coverSide, so that the cards find them.
 func preloadCovers(list []string, later bool) {
 	if !later {
 		list = list[min(firstScreen, len(list)):]
@@ -106,7 +107,7 @@ func preloadCovers(list []string, later bool) {
 	var urls []string
 	for _, u := range list {
 		if u != "" {
-			urls = append(urls, u)
+			urls = append(urls, sized(u, coverSide))
 		}
 	}
 	startCovers.Do(func() {

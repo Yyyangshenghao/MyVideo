@@ -373,6 +373,8 @@ type FavFolder struct {
 	Title    string
 	Count    int
 	Contains bool
+	Cover    string // its cover, which FavShelf reads and FavFolders does not
+	Private  bool   // only its owner sees it
 }
 
 // Comment is a Bilibili video comment or reply.

@@ -33,6 +33,8 @@ type client interface {
 	WatchLater(ctx context.Context) ([]bili.Video, error)
 	History(ctx context.Context, cursor bili.HistoryCursor) (bili.HistoryPage, error)
 	FavResources(ctx context.Context, folderID int64, page int) ([]bili.Video, bool, error)
+	FavShelf(ctx context.Context) ([]bili.FavFolder, error)
+	RemoveWatchLater(ctx context.Context, aid int64) error
 	LikedVideos(ctx context.Context) ([]bili.Video, error)
 	Search(ctx context.Context, keyword string, page int) ([]bili.Video, bool, error)
 	Related(ctx context.Context, bvid string) ([]bili.Video, error)
@@ -50,6 +52,8 @@ type client interface {
 
 	PGCIndex(ctx context.Context, seasonType int, page int) ([]bili.PGCSeason, bool, error)
 	SearchPGC(ctx context.Context, keyword string, page int) ([]bili.PGCSeason, bool, error)
+	HotSearch(ctx context.Context) ([]bili.HotWord, error)
+	Suggest(ctx context.Context, term string) ([]string, error)
 	PGCSeasonDetail(ctx context.Context, seasonID, epID int64) (bili.PGCSeason, error)
 	PGCPlayURL(ctx context.Context, epID, cid int64, qn int) (bili.Playback, error)
 
@@ -117,9 +121,9 @@ func (*Provider) Feeds() []vod.Feed {
 		feeds = append(feeds, vod.Feed{ID: pgcFeedPrefix + strconv.Itoa(f.typ), Name: f.name, Poster: true, Group: "影视"})
 	}
 	feeds = append(feeds,
-		vod.Feed{ID: feedWatchLater, Name: "稍后再看", NeedsLogin: true, Group: mine},
-		vod.Feed{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine},
-		vod.Feed{ID: feedFavorites, Name: "收藏", NeedsLogin: true, Group: mine},
+		vod.Feed{ID: feedWatchLater, Name: "稍后再看", NeedsLogin: true, Group: mine, Queue: true},
+		vod.Feed{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine, Timeline: true},
+		vod.Feed{ID: feedFavorites, Name: "收藏", NeedsLogin: true, Group: mine, Folders: vod.FoldersOnly},
 		vod.Feed{ID: feedLiked, Name: "点赞", NeedsLogin: true, Group: mine},
 	)
 	return feeds
@@ -574,4 +578,26 @@ func (p *Provider) video(v bili.Video) vod.Video {
 		Danmaku:   v.Stat.Danmaku,
 		Reason:    v.RcmdReason,
 	}
+}
+
+var (
+	_ vod.HotSearcher = (*Provider)(nil)
+	_ vod.Suggester   = (*Provider)(nil)
+)
+
+// HotSearch is Bilibili's 热搜, which says no heat.
+func (p *Provider) HotSearch(ctx context.Context) ([]vod.HotWord, error) {
+	ws, err := p.c.HotSearch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]vod.HotWord, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, vod.HotWord{Word: w.Keyword})
+	}
+	return out, nil
+}
+
+func (p *Provider) Suggest(ctx context.Context, prefix string) ([]string, error) {
+	return p.c.Suggest(ctx, prefix)
 }

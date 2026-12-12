@@ -30,6 +30,8 @@ type client interface {
 	Feed() ([]dy.Video, error)
 	Picks(tab int) dy.Pager[dy.Video]
 	Search(keyword string) dy.Pager[dy.Video]
+	HotSearch() ([]dy.Hot, error)
+	Suggest(keyword string) ([]string, error)
 	Related(videoID string) dy.Pager[dy.Video]
 	MixVideos(mixID string) dy.Pager[dy.Video]
 	Video(id string) (dy.Video, error)
@@ -42,6 +44,10 @@ type client interface {
 	History() dy.Pager[dy.Video]
 	Collected() dy.Pager[dy.Video]
 	Liked(secUID string) dy.Pager[dy.Video]
+	MyPosts(secUID string) dy.Pager[dy.Video]
+	WatchLater() dy.Pager[dy.Video]
+	CollectFolders() ([]dy.CollectFolder, error)
+	CollectFolderVideos(id string) dy.Pager[dy.Video]
 
 	SetWeb(w dy.Web)
 	CheckLogin(cs []dy.Cookie) (bool, error)
@@ -118,6 +124,8 @@ const (
 	feedHistory   = "history"
 	feedSaved     = "saved"
 	feedLiked     = "liked"
+	feedPosts     = "posts"
+	feedLater     = "later"
 	feedPicks     = "picks:" // + the 精选 tab's ID
 	keepVideos    = 3000
 	keepPagers    = 64
@@ -131,9 +139,13 @@ func (*Provider) Feeds() []vod.Feed {
 	// In groups, as the browser shows them two levels deep: 视频, 精选,
 	// then 直播 of the live side, and 我的 last.
 	const video, picks, mine = "视频", "精选", "我的"
+	// 我的 is as the app's: upright covers, 作品 first.
 	feeds := []vod.Feed{{ID: feedRecommend, Name: "推荐", Swipe: true, Group: video}, {ID: feedFollowing, Name: "关注", NeedsLogin: true, Group: video},
-		{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine}, {ID: feedSaved, Name: "收藏", NeedsLogin: true, Group: mine},
-		{ID: feedLiked, Name: "点赞", NeedsLogin: true, Group: mine}}
+		{ID: feedPosts, Name: "作品", NeedsLogin: true, Group: mine, Portrait: true},
+		{ID: feedLiked, Name: "喜欢", NeedsLogin: true, Group: mine, Portrait: true},
+		{ID: feedSaved, Name: "收藏", NeedsLogin: true, Group: mine, Portrait: true, Folders: vod.FoldersToo},
+		{ID: feedHistory, Name: "历史", NeedsLogin: true, Group: mine, Portrait: true},
+		{ID: feedLater, Name: "稍后再看", NeedsLogin: true, Group: mine, Portrait: true}}
 	for _, name := range picksTabs {
 		for _, t := range dy.Tabs {
 			if t.Name != name {
@@ -166,15 +178,18 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		return p.videoPage(cursor, p.c.FollowFeed)
 	}
 	switch feedID {
-	case feedHistory, feedSaved:
+	case feedHistory, feedSaved, feedLater:
 		if _, err := p.signedIn(); err != nil {
 			return vod.Page{}, err
 		}
-		if feedID == feedHistory {
+		switch feedID {
+		case feedHistory:
 			return p.videoPage(cursor, p.c.History)
+		case feedLater:
+			return p.videoPage(cursor, p.c.WatchLater)
 		}
 		return p.videoPage(cursor, p.c.Collected)
-	case feedLiked:
+	case feedLiked, feedPosts:
 		me, err := p.signedIn()
 		if err != nil {
 			return vod.Page{}, err
@@ -184,6 +199,9 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 				return vod.Page{}, errors.New("读取抖音账号资料失败，请稍后刷新")
 			}
 			me, _ = p.signedIn()
+		}
+		if feedID == feedPosts {
+			return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.MyPosts(me.ID) })
 		}
 		return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Liked(me.ID) })
 	}
@@ -195,6 +213,42 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Picks(id) })
 	}
 	return vod.Page{}, fmt.Errorf("dyvod: no feed %q", feedID)
+}
+
+var _ vod.FolderBrowser = (*Provider)(nil)
+
+// FeedFolders lists the account's collect folders (收藏夹), for 收藏.
+func (p *Provider) FeedFolders(ctx context.Context, feedID string) ([]vod.Folder, error) {
+	if feedID != feedSaved {
+		return nil, fmt.Errorf("dyvod: no folders in %q", feedID)
+	}
+	if _, err := p.signedIn(); err != nil {
+		return nil, err
+	}
+	fs, err := p.c.CollectFolders()
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out := make([]vod.Folder, 0, len(fs))
+	for _, f := range fs {
+		var cover string
+		if len(f.Cover.URLs) > 0 {
+			cover = f.Cover.URLs[0]
+		}
+		out = append(out, vod.Folder{ID: f.ID, Title: f.Name, Count: -1, Cover: cover})
+	}
+	return out, nil
+}
+
+// FolderVideos reads a page of the collect folder folderID.
+func (p *Provider) FolderVideos(ctx context.Context, feedID, folderID, cursor string) (vod.Page, error) {
+	if feedID != feedSaved {
+		return vod.Page{}, fmt.Errorf("dyvod: no folders in %q", feedID)
+	}
+	if _, err := p.signedIn(); err != nil {
+		return vod.Page{}, err
+	}
+	return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.CollectFolderVideos(folderID) })
 }
 
 func (p *Provider) Search(ctx context.Context, keyword, cursor string) (vod.Page, error) {
@@ -320,6 +374,8 @@ func video(v dy.Video) vod.Video {
 		Published: v.Created,
 		Author:    vod.Author{ID: v.AuthorID, Name: v.Author, Avatar: v.Avatar},
 		Reason:    likes(v.Likes),
+		Likes:     int64(v.Likes),
+		Pinned:    v.Pinned,
 	}
 }
 
@@ -599,4 +655,29 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 		Videos:    int64(u.Works),
 		Followed:  u.FollowStatus != 0,
 	}, nil
+}
+
+var (
+	_ vod.HotSearcher = (*Provider)(nil)
+	_ vod.Suggester   = (*Provider)(nil)
+)
+
+// HotSearch is Douyin's 热搜, hottest first.
+func (p *Provider) HotSearch(context.Context) ([]vod.HotWord, error) {
+	hs, err := p.c.HotSearch()
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out := make([]vod.HotWord, 0, len(hs))
+	for _, h := range hs {
+		if h.Word != "" {
+			out = append(out, vod.HotWord{Word: h.Word, Heat: int64(h.Value)})
+		}
+	}
+	return out, nil
+}
+
+func (p *Provider) Suggest(_ context.Context, prefix string) ([]string, error) {
+	ss, err := p.c.Suggest(prefix)
+	return ss, wrap(err)
 }

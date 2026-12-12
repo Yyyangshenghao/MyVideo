@@ -54,9 +54,9 @@ func (vw *videoWindow) picViewerView(c *ui.Context) {
 	}
 	pic := v.pics[v.at]
 	large := pic.Large()
-	src, _ := netimage.Load(c, large, netimage.Options{MaxSide: 2048})
+	src, _ := netPicLoad(c, large, netimage.Options{MaxSide: 2048})
 	if src == nil && pic.Thumb != "" && pic.Thumb != large {
-		src, _ = netimage.Load(c, pic.Thumb, netimage.Options{MaxSide: 360}) // the list's, while the large one comes
+		src, _ = netPicLoad(c, pic.Thumb, netimage.Options{MaxSide: 360}) // the list's, while the large one comes
 	}
 	w, h := c.Size()
 	stageW, stageH := max(float32(320), w-140), max(float32(240), h-150)

@@ -275,6 +275,7 @@ type library struct {
 	folders []bili.FavFolder
 	res     map[int64][][]bili.Video // folder → its pages
 	hist    bili.HistoryCursor
+	removed int64
 }
 
 func (l *library) FavFolders(context.Context, int64) ([]bili.FavFolder, error) { return l.folders, nil }
@@ -336,6 +337,43 @@ func TestHistory(t *testing.T) {
 	if l.hist != (bili.HistoryCursor{Max: 5, ViewAt: 6, Business: "archive"}) {
 		t.Fatalf("cursor %+v from %q", l.hist, pg.Next)
 	}
+	if pg.Videos[0].Progress != 30*time.Second || pg.Videos[1].Progress >= 0 {
+		t.Errorf("progress %v %v", pg.Videos[0].Progress, pg.Videos[1].Progress)
+	}
+}
+
+func (l *library) FavShelf(context.Context) ([]bili.FavFolder, error) { return l.folders, nil }
+func (l *library) RemoveWatchLater(_ context.Context, aid int64) error {
+	l.removed = aid
+	return nil
+}
+
+// 收藏's shelf lists the folders with their covers, and a folder opens
+// its own videos a page at a time.
+func TestFolderShelf(t *testing.T) {
+	l := &library{fake: fake{loggedIn: true},
+		folders: []bili.FavFolder{{ID: 1, Title: "默认", Count: 3, Cover: "https://c/1.jpg", Private: true}},
+		res:     map[int64][][]bili.Video{1: {{{BVID: "BVa", AID: 7}}, {{BVID: "BVb"}}}},
+	}
+	p := newProvider(l)
+	fs, err := p.FeedFolders(context.Background(), feedFavorites)
+	if err != nil || len(fs) != 1 || fs[0].ID != "1" || fs[0].Cover != "https://c/1.jpg" || !fs[0].Private || fs[0].Count != 3 {
+		t.Fatalf("folders %+v %v", fs, err)
+	}
+	pg, err := p.FolderVideos(context.Background(), feedFavorites, "1", "")
+	if err != nil || len(pg.Videos) != 1 || pg.Videos[0].ID != "BVa" || pg.Next != "2" {
+		t.Fatalf("first %+v %v", pg, err)
+	}
+	pg, err = p.FolderVideos(context.Background(), feedFavorites, "1", pg.Next)
+	if err != nil || len(pg.Videos) != 1 || pg.Videos[0].ID != "BVb" || pg.Next != "" {
+		t.Fatalf("second %+v %v", pg, err)
+	}
+	if err := p.Remove(context.Background(), feedWatchLater, "BVa"); err != nil || l.removed != 7 {
+		t.Fatalf("remove: %v, aid %d", err, l.removed)
+	}
+	if err := p.Remove(context.Background(), feedHistory, "BVa"); err == nil {
+		t.Fatal("removed from 历史")
+	}
 }
 
 // A comment's emotes, as [doge], come with their pictures, and its
@@ -352,5 +390,16 @@ func TestCommentEmotes(t *testing.T) {
 	}
 	if len(c.Pictures) != 1 || c.Pictures[0].Large() != "https://i0/p.jpg" {
 		t.Errorf("pictures %v", c.Pictures)
+	}
+}
+
+func (f *fake) HotSearch(context.Context) ([]bili.HotWord, error) {
+	return []bili.HotWord{{Keyword: "kw", ShowName: "展示"}}, nil
+}
+
+func TestHotSearch(t *testing.T) {
+	hs, err := newProvider(&fake{}).HotSearch(context.Background())
+	if err != nil || len(hs) != 1 || hs[0] != (vod.HotWord{Word: "kw"}) {
+		t.Fatalf("HotSearch = %+v, %v", hs, err)
 	}
 }

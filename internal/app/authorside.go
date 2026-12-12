@@ -82,9 +82,9 @@ func authorSideHead(c *ui.Context, ap *authorPage) {
 	ui.Box(c).Height(112).Radius(12).Clip().Background(t.Surface).Children(func() {
 		switch {
 		case pr.Banner != "":
-			netimage.Image(c, pr.Banner, netimage.Options{MaxSide: 800}).Fill().IgnoreInput(true)
+			netPic(c, pr.Banner, netimage.Options{MaxSide: 800}).Fill().IgnoreInput(true)
 		case pr.Avatar != "":
-			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-60).Left(-60).Right(-60).Bottom(-60).
+			netPic(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-60).Left(-60).Right(-60).Bottom(-60).
 				Blur(40).Opacity(0.55).IgnoreInput(true)
 		}
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).

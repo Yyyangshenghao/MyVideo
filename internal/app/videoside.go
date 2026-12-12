@@ -680,7 +680,7 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			}
 			vw.app.playOnClick(row, func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
 				ui.Box(c).Size(136, 76).Shrink(0).Radius(8).Clip().Background(t.Surface).Children(func() {
-					netimage.Image(c, v.Cover, netimage.Options{MaxSide: 320}).Fill()
+					netPic(c, v.Cover, netimage.Options{MaxSide: 320}).Fill()
 					if v.Duration > 0 {
 						badge(c, clock(v.Duration)).Absolute().Right(4).Bottom(4)
 					}

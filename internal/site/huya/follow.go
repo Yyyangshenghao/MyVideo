@@ -43,6 +43,8 @@ func parseFollowed(body []byte) (site.RoomPage, error) {
 				TotalCount  site.Int `json:"totalCount"`
 				IsLive      bool     `json:"isLive"`
 				ProfileRoom site.Str `json:"profileRoom"`
+				GameName    string   `json:"gameName"`
+				GameFull    string   `json:"gameFullName"`
 			} `json:"list"`
 		} `json:"result"`
 	}
@@ -62,7 +64,7 @@ func parseFollowed(body []byte) (site.RoomPage, error) {
 		if pic == "" {
 			pic = d.Avatar180
 		}
-		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Intro, d.Nick), Cover: cover(pic), User: d.Nick, Avatar: site.HTTPS(d.Avatar180), Online: int64(d.TotalCount), Offline: !d.IsLive})
+		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Intro, d.Nick), Cover: cover(pic), User: d.Nick, Avatar: site.HTTPS(d.Avatar180), Online: int64(d.TotalCount), Offline: !d.IsLive, Area: firstNonEmpty(d.GameFull, d.GameName)})
 	}
 	return out, nil
 }

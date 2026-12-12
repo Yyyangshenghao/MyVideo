@@ -97,3 +97,37 @@ func (c *Client) PutInCollectFolder(id string, folder CollectFolder, selected []
 	}
 	return c.post("/aweme/v1/web/collects/video/move/", query+selection.String(), "", form)
 }
+
+// CollectFolderVideos pages through the videos in the user's collect
+// folder id, the latest first, as the web's 收藏夹 shows them.
+func (c *Client) CollectFolderVideos(id string) Pager[Video] {
+	const path = "/aweme/v1/web/collects/video/list/"
+	var cursor int64
+	return pager(func() ([]Video, bool, error) {
+		q := url.Values{"collects_id": {id}, "cursor": {fmt.Sprint(cursor)}, "count": {"18"}}
+		b, err := c.pageGet(path, q.Encode())
+		if err != nil {
+			return nil, false, err
+		}
+		var r struct {
+			Code   *int            `json:"status_code"`
+			List   []aweme         `json:"aweme_list"`
+			Cursor int64           `json:"cursor"`
+			More   json.RawMessage `json:"has_more"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			return nil, false, fmt.Errorf("读取收藏夹视频：%w", err)
+		}
+		switch {
+		case r.Code == nil:
+			return nil, false, fmt.Errorf("读取收藏夹视频：抖音响应缺少状态码")
+		case *r.Code == 8:
+			return nil, false, ErrNeedLogin
+		case *r.Code != 0:
+			return nil, false, fmt.Errorf("读取收藏夹视频：抖音返回状态 %d", *r.Code)
+		}
+		more := (string(r.More) == "1" || string(r.More) == "true") && r.Cursor != cursor && len(r.List) > 0
+		cursor = r.Cursor
+		return videos(r.List), more, nil
+	})
+}

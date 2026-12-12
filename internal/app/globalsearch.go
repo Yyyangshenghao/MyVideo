@@ -149,7 +149,7 @@ func (a *App) globalRowView(c *ui.Context, r *globalRow, n int, cw float32) {
 		default:
 			ui.Row(c).Gap(cardGap).Children(func() {
 				for _, room := range l.items[:min(n, len(l.items))] {
-					ui.Column(c).Width(cw).Shrink(0).Children(func() { a.roomCard(c, r.p.live, room) })
+					ui.Column(c).Width(cw).Shrink(0).Children(func() { a.roomCard(c, r.p.live, nil, room) })
 				}
 			})
 		}

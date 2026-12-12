@@ -49,10 +49,11 @@ func (r *readyVideo) close() {
 	}
 }
 
-// Which videos about the one playing are kept open: the next two, as a
-// swiper often goes on twice in a row, and the one before, to go back to.
+// Which videos about the one playing are kept open: the next one and the
+// one before, to go back to. Each holds a player and its decoder, of tens
+// of MB at 1080p: a second ahead cost that for a swiper going on twice.
 const (
-	readyAhead  = 2
+	readyAhead  = 1
 	readyBehind = 1
 )
 
@@ -331,6 +332,7 @@ type swipePane struct {
 	full  bool          // it fills the browser, in full screen
 	fullT time.Time     // when full was asked, as the window takes a while to get there
 	own   *mygo.Window  // the window of its own it fills (刷视频窗口); nil: the browser's page
+	seq   int           // the order own opened in, for 播放窗口
 	start int           // the list's video it starts at, once it has none playing
 	at    time.Duration // where in that video it starts (0: where the account left it)
 	side  bool          // the side panel open as it starts
@@ -712,7 +714,7 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 		if r != nil && r.pl != nil && r.pl.bitmap != nil {
 			ui.Image(c, r.pl.bitmap).Fill().Fit(ui.Contain).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		} else if v.Cover != "" {
-			netimage.Image(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			netPic(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
 		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil)
 	})
@@ -782,7 +784,9 @@ func (a *App) popOutAs(sw *swipePane, wide bool) {
 		Content:         ui.View(w.view),
 	}, 48))
 	watchFrame(w.own)
+	w.seq = a.track(w)
 	w.own.OnClosed(func() {
+		a.untrack(w)
 		at := w.start
 		if w.vw != nil {
 			at = w.vw.swipe.idx
@@ -804,5 +808,6 @@ func (a *App) popOutAs(sw *swipePane, wide bool) {
 func (sw *swipePane) view(c *ui.Context) {
 	devFrame("刷视频窗口")
 	c.SetTheme(appTheme)
+	sw.a.watch(sw)
 	ui.Column(c).Fill().Background(colSidebar).Children(func() { sw.body(c) })
 }

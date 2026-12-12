@@ -229,10 +229,7 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 	if live {
 		searched = a.state(p.live).searched
 	}
-	if searched == "" && len(qs) > 0 {
-		a.showSearchOf(p, live, qs[0]) // back where it was left, even after a restart
-		searched = qs[0]
-	}
+	_, hot := hotSearcher(p.vod)
 	var query *string
 	what := p.name + "直播间或房间号"
 	if live {
@@ -240,17 +237,32 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 	} else {
 		query, what = &p.vod.query, p.name+"视频，或粘贴链接"
 	}
+	placeholder, hint := "搜索"+what, ""
+	if hot && strings.TrimSpace(*query) == "" {
+		if hint = a.hotHint(c, p.vod); hint != "" {
+			placeholder = "大家都在搜：" + hint
+		}
+	}
 	ui.Column(c).Shrink(0).Padding(4, 24, 14).Gap(14).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			f := ui.SearchField(c.Key("search-field-"+key), query).Placeholder("搜索" + what).Label("搜索" + p.name).
-				Grow(1).Shrink(1).MaxWidth(searchMaxW).MinWidth(200).Height(44).FontSize(15).Radius(pillRadius).Bind(&a.searchField)
-			if a.searchFocus {
-				a.searchFocus = false
-				a.searchField.SelectAll()
-			}
-			if f.Submitted() {
-				a.submitQuery(p, live, *query)
-			}
+			ui.Column(c).Grow(1).Shrink(1).MaxWidth(searchMaxW).MinWidth(200).Children(func() {
+				f := ui.SearchField(c.Key("search-field-"+key), query).Placeholder(placeholder).Label("搜索" + p.name).
+					Height(44).FontSize(15).Radius(pillRadius).Bind(&a.searchField)
+				if a.searchFocus {
+					a.searchFocus = false
+					a.searchField.SelectAll()
+				}
+				picked := a.suggestDrop(c, f, p, live, query, qs)
+				if f.Submitted() {
+					switch {
+					case picked != "":
+						*query = picked // the 联想 chosen with ↑↓
+					case strings.TrimSpace(*query) == "" && hint != "":
+						*query = hint // 热词提示: an empty search searches the word it shows
+					}
+					a.submitQuery(p, live, *query)
+				}
+			})
 			if p.live != nil && p.vod != nil {
 				kind := 0
 				if live {
@@ -273,15 +285,20 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 				}
 			}
 		})
-		if len(qs) == 0 {
+		if len(qs) == 0 && !(hot && searched != "") {
 			return
 		}
 		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, "最近").FontSize(12).FontWeight(700).TextColor(colFaint).Height(30).Shrink(0).
-				Padding(8, 2, 0, 4)
+			aidLabel(c, "最近")
 			ui.Row(c.Key("search-chips-" + key)).Wrap().Grow(1).Shrink(1).Gap(8).AlignItems(ui.Center).Children(func() {
+				if hot {
+					a.hotChip(c, p, live, searched == "")
+				}
 				for _, q := range qs {
 					a.searchChip(c, p, live, q, q == searched)
+				}
+				if len(qs) == 0 {
+					return
 				}
 				b := ui.ButtonBase(c.Key("search-clear-"+key)).Height(30).Padding(0, 10).Radius(pillRadius).
 					Cursor(ui.CursorPointer).Label("清空搜索记录").Tooltip("清空搜索记录").Transition(hoverFade).Center()
@@ -297,6 +314,8 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 		})
 	})
 	switch {
+	case searched == "" && hot:
+		a.discoverPage(c, p, live)
 	case searched == "" && live:
 		emptyState(c, "live-search-hint", iconEmptySearch, "输入关键词或房间号，按回车搜索"+p.name+"直播间")
 	case searched == "":

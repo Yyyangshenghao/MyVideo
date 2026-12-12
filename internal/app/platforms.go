@@ -454,8 +454,8 @@ func platformLogo(c *ui.Context, p *platform, size float32) {
 	t := c.Theme()
 	if icon := appIcons[p.id]; icon != "" {
 		opt := netimage.Options{MaxSide: 192}
-		if src, _ := netimage.Load(c, icon, opt); src != nil {
-			netimage.Image(c, icon, opt).Size(size, size).Radius(size * 0.24).Shrink(0)
+		if src, _ := netPicLoad(c, icon, opt); src != nil {
+			netPic(c, icon, opt).Size(size, size).Radius(size * 0.24).Shrink(0)
 			return
 		}
 	}
@@ -463,10 +463,10 @@ func platformLogo(c *ui.Context, p *platform, size float32) {
 		// The logo is the tiger and the wordmark beside it: the box shows
 		// the tiger alone, as wide as the box and in its middle.
 		opt := netimage.Options{MaxSide: 480}
-		if src, _ := netimage.Load(c, huyaLogo, opt); src != nil {
+		if src, _ := netPicLoad(c, huyaLogo, opt); src != nil {
 			k := size / huyaTiger.w
 			ui.Box(c).Size(size, size).Shrink(0).Clip().Children(func() {
-				netimage.Image(c, huyaLogo, opt).Size(huyaLogoW*k, huyaLogoH*k).Absolute().
+				netPic(c, huyaLogo, opt).Size(huyaLogoW*k, huyaLogoH*k).Absolute().
 					Left(-huyaTiger.x * k).Top(size/2 - huyaTiger.cy*k)
 			})
 			return
@@ -484,10 +484,10 @@ func avatarImage(c *ui.Context, avatar string, size float32) bool {
 		return false
 	}
 	opt := netimage.Options{MaxSide: 96}
-	if src, _ := netimage.Load(c, avatar, opt); src == nil {
+	if src, _ := netPicLoad(c, avatar, opt); src == nil {
 		return false
 	}
-	netimage.Image(c, avatar, opt).Size(size, size).Radius(size / 2).Shrink(0)
+	netPic(c, avatar, opt).Size(size, size).Radius(size / 2).Shrink(0)
 	return true
 }
 

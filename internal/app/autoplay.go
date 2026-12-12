@@ -126,7 +126,7 @@ func (vw *videoWindow) endedView(c *ui.Context, pl *streamPlayer) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).MaxWidth(440).Children(func() {
 			ui.Box(c).Size(128, 72).Radius(8).Clip().Shrink(0).Background(ui.RGBA(255, 255, 255, 0.12)).Children(func() {
 				if next.Cover != "" {
-					netimage.Image(c, next.Cover, netimage.Options{MaxSide: 320, Fit: ui.Cover}).Fill()
+					netPic(c, next.Cover, netimage.Options{MaxSide: 320, Fit: ui.Cover}).Fill()
 				}
 			})
 			ui.Column(c).Shrink(1).Gap(4).Children(func() {

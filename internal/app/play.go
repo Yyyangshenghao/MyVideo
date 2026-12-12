@@ -18,13 +18,23 @@ func (a *App) windowToReplace() managed {
 	if a.multiWindow || a.forceNew {
 		return nil
 	}
-	if m := a.lastPlayer; m != nil && !m.window().IsDestroyed() {
+	if m := a.lastPlayer; m != nil && !m.window().IsDestroyed() && replaceable(m) {
 		return m
 	}
-	if ms := a.managedWindows(); len(ms) > 0 {
-		return ms[len(ms)-1]
+	ms := a.managedWindows()
+	for i := len(ms) - 1; i >= 0; i-- {
+		if replaceable(ms[i]) {
+			return ms[i]
+		}
 	}
 	return nil
+}
+
+// replaceable says whether a click may close m for what it opens: 刷视频窗口
+// stays, as clicks there go on in the window.
+func replaceable(m managed) bool {
+	_, swipe := m.(*swipePane)
+	return !swipe
 }
 
 // inPlaceOf has o open the window where old's is, as large; nil old

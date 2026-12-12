@@ -89,6 +89,7 @@ type listRoom struct {
 	Nick         string   `json:"nick"`
 	Avatar180    string   `json:"avatar180"`
 	TotalCount   site.Int `json:"totalCount"`
+	GameFullName string   `json:"gameFullName"`
 }
 
 func cover(u string) string {
@@ -116,7 +117,7 @@ func (s *Site) liveList(ctx context.Context, gameID string, page int) (site.Room
 	}
 	out := site.RoomPage{HasMore: r.Data.Page < r.Data.TotalPage}
 	for _, d := range r.Data.Datas {
-		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Introduction, d.RoomName), Cover: cover(d.Screenshot), User: d.Nick, Avatar: site.HTTPS(d.Avatar180), Online: int64(d.TotalCount)})
+		out.Rooms = append(out.Rooms, site.Room{ID: string(d.ProfileRoom), Title: firstNonEmpty(d.Introduction, d.RoomName), Cover: cover(d.Screenshot), User: d.Nick, Avatar: site.HTTPS(d.Avatar180), Online: int64(d.TotalCount), Area: d.GameFullName})
 	}
 	return out, nil
 }
@@ -145,6 +146,7 @@ func (s *Site) Search(ctx context.Context, keyword string, page int) (site.RoomP
 					Nick           string   `json:"game_nick"`
 					Avatar         string   `json:"game_imgUrl"`
 					GameTotalCount site.Int `json:"game_total_count"`
+					GameName       string   `json:"gameName"`
 				} `json:"docs"`
 			} `json:"3"`
 		} `json:"response"`
@@ -155,7 +157,7 @@ func (s *Site) Search(ctx context.Context, keyword string, page int) (site.RoomP
 	res := r.Response.Live
 	out := site.RoomPage{HasMore: int64(res.NumFound) > int64(page*20)}
 	for _, d := range res.Docs {
-		out.Rooms = append(out.Rooms, site.Room{ID: string(d.RoomID), Title: firstNonEmpty(d.Introduction, d.RoomName), Cover: cover(d.Screenshot), User: d.Nick, Avatar: site.HTTPS(d.Avatar), Online: int64(d.GameTotalCount)})
+		out.Rooms = append(out.Rooms, site.Room{ID: string(d.RoomID), Title: firstNonEmpty(d.Introduction, d.RoomName), Cover: cover(d.Screenshot), User: d.Nick, Avatar: site.HTTPS(d.Avatar), Online: int64(d.GameTotalCount), Area: d.GameName})
 	}
 	return out, nil
 }

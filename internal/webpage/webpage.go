@@ -64,7 +64,7 @@ type Page struct {
 // New is the page of opts, to make under win when first asked.
 func New(win *mygo.Window, opts Options) *Page {
 	if opts.Idle <= 0 {
-		opts.Idle = 10 * time.Second
+		opts.Idle = 5 * time.Second
 	}
 	if opts.SignTimeout <= 0 {
 		opts.SignTimeout = 6 * time.Second

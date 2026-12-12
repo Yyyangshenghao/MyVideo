@@ -308,6 +308,63 @@ func (c *Client) FavResources(ctx context.Context, folderID int64, page int) ([]
 	return out, payload.HasMore && len(out) > 0, nil
 }
 
+// FavShelf lists the signed-in account's own favorite folders as its
+// space shows them, with their covers, a page of 50 at a time
+// (/x/v3/fav/folder/created/list).
+func (c *Client) FavShelf(ctx context.Context) ([]FavFolder, error) {
+	mid, err := c.selfMID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []FavFolder
+	for pn := 1; pn <= 20; pn++ {
+		params := map[string]string{"up_mid": strconv.FormatInt(mid, 10), "pn": itoa(pn), "ps": "50"}
+		data, _, err := c.getAPI(ctx, "/x/v3/fav/folder/created/list", params, false, defaultReferer)
+		if err != nil {
+			return nil, err
+		}
+		fs, more, err := parseFavShelf(data)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fs...)
+		if !more || len(fs) == 0 {
+			break
+		}
+	}
+	return out, nil
+}
+
+func parseFavShelf(data []byte) ([]FavFolder, bool, error) {
+	var payload struct {
+		HasMore bool `json:"has_more"`
+		List    []struct {
+			ID         flexInt64 `json:"id"`
+			Title      string    `json:"title"`
+			Cover      string    `json:"cover"`
+			MediaCount int       `json:"media_count"`
+			Attr       flexInt64 `json:"attr"` // bit 0: private
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, false, err
+	}
+	out := make([]FavFolder, 0, len(payload.List))
+	for _, f := range payload.List {
+		if f.ID <= 0 {
+			continue
+		}
+		out = append(out, FavFolder{
+			ID:      int64(f.ID),
+			Title:   strings.TrimSpace(f.Title),
+			Count:   f.MediaCount,
+			Cover:   NormalizeImageURL(f.Cover),
+			Private: f.Attr&1 == 1,
+		})
+	}
+	return out, payload.HasMore, nil
+}
+
 // WatchLater fetches the signed-in user's "稍后再看" queue (/x/v2/history/toview).
 func (c *Client) WatchLater(ctx context.Context) ([]Video, error) {
 	if err := c.requireLogin(); err != nil {

@@ -639,3 +639,16 @@ func TestScoreLiveStream(t *testing.T) {
 		t.Fatalf("darwin ordering wrong: fmp4/avc=%d ts/avc=%d", macAVCFMP4, macAVCTS)
 	}
 }
+
+func TestParseFavShelf(t *testing.T) {
+	fs, more, err := parseFavShelf([]byte(`{"has_more":true,"list":[{"id":11,"title":" 默认收藏夹 ","cover":"//i0.hdslb.com/a.jpg","media_count":5,"attr":1},{"id":12,"title":"公开","cover":"","media_count":0,"attr":2},{"id":0,"title":"坏"}]}`))
+	if err != nil || !more || len(fs) != 2 {
+		t.Fatalf("folders %+v more %v err %v", fs, more, err)
+	}
+	if fs[0].Title != "默认收藏夹" || fs[0].Cover != "https://i0.hdslb.com/a.jpg" || !fs[0].Private || fs[0].Count != 5 {
+		t.Errorf("first %+v", fs[0])
+	}
+	if fs[1].Private {
+		t.Errorf("second %+v", fs[1])
+	}
+}

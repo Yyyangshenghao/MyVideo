@@ -49,6 +49,11 @@ func (a *App) managedWindows() []managed {
 			ms = append(ms, vw)
 		}
 	}
+	for _, st := range a.vods {
+		if sw := st.swipeWin; sw != nil && sw.own != nil && !sw.own.IsDestroyed() {
+			ms = append(ms, sw)
+		}
+	}
 	sort.Slice(ms, func(i, j int) bool { return ms[i].opened() < ms[j].opened() })
 	return ms
 }
@@ -93,11 +98,6 @@ func (a *App) untrack(m managed) {
 func (a *App) playerClosed() {
 	if !a.returnMain || a.quitting || len(a.managedWindows()) > 0 {
 		return
-	}
-	for _, st := range a.vods {
-		if w := st.swipeWin; w != nil && w.own != nil && !w.own.IsDestroyed() {
-			return
-		}
 	}
 	a.showMain()
 }
@@ -584,4 +584,52 @@ func (vw *videoWindow) setMute(m bool) {
 		vw.player.SetMuted(m)
 	}
 	vw.win.Invalidate()
+}
+
+// 刷视频窗口: what plays is its videoWindow, nil until the list has a video.
+
+func (sw *swipePane) platformID() string { return sw.st.p.ID() }
+func (sw *swipePane) opened() int        { return sw.seq }
+func (sw *swipePane) live() bool         { return false }
+func (sw *swipePane) pausable() bool     { return sw.vw != nil && sw.vw.pausable() }
+func (sw *swipePane) playing() bool      { return sw.vw != nil && sw.vw.playing() }
+
+func (sw *swipePane) isMuted() bool {
+	if sw.vw == nil {
+		return sw.a.sound.Muted
+	}
+	return sw.vw.isMuted()
+}
+
+func (sw *swipePane) setMute(m bool) {
+	if sw.vw != nil {
+		sw.vw.setMute(m)
+	}
+}
+
+func (sw *swipePane) setPlaying(on bool) {
+	if sw.vw != nil {
+		sw.vw.setPlaying(on)
+	}
+}
+
+func (sw *swipePane) cover() string {
+	if sw.vw == nil {
+		return ""
+	}
+	return sw.vw.cover()
+}
+
+func (sw *swipePane) name() string {
+	if sw.vw != nil && sw.vw.name() != "" {
+		return sw.vw.name()
+	}
+	return sw.st.p.Name() + " · 刷视频"
+}
+
+func (sw *swipePane) state() string {
+	if sw.vw == nil {
+		return "刷视频 · 正在获取推荐…"
+	}
+	return "刷视频 · " + sw.vw.state()
 }

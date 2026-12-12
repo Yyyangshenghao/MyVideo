@@ -31,6 +31,7 @@ func (p *Provider) history(ctx context.Context, cursor string) (vod.Page, error)
 			v = p.video(it.Video)
 		}
 		v.Reason = watchedText(it.Progress, it.Video.Duration)
+		v.Watched, v.Progress = it.ViewAt, it.Progress
 		if !it.ViewAt.IsZero() {
 			v.Published, v.PubText = time.Time{}, viewedText(it.ViewAt)
 		}
@@ -130,4 +131,55 @@ func (p *Provider) favorites(ctx context.Context, cursor string) (vod.Page, erro
 func (p *Provider) liked(ctx context.Context) (vod.Page, error) {
 	vs, err := p.c.LikedVideos(ctx)
 	return vod.Page{Videos: p.videos(vs)}, err
+}
+
+var (
+	_ vod.FolderBrowser = (*Provider)(nil)
+	_ vod.Remover       = (*Provider)(nil)
+)
+
+// FeedFolders lists the account's favorite folders, for 收藏's shelf.
+func (p *Provider) FeedFolders(ctx context.Context, feedID string) ([]vod.Folder, error) {
+	if feedID != feedFavorites {
+		return nil, fmt.Errorf("bilivod: no folders in %q", feedID)
+	}
+	if !p.c.LoggedIn() {
+		return nil, vod.ErrLoginRequired
+	}
+	fs, err := p.c.FavShelf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]vod.Folder, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, vod.Folder{ID: strconv.FormatInt(f.ID, 10), Title: f.Title, Count: f.Count, Cover: f.Cover, Private: f.Private})
+	}
+	return out, nil
+}
+
+// FolderVideos reads a page of the favorite folder folderID; its cursor
+// counts pages from 1.
+func (p *Provider) FolderVideos(ctx context.Context, feedID, folderID, cursor string) (vod.Page, error) {
+	if feedID != feedFavorites {
+		return vod.Page{}, fmt.Errorf("bilivod: no folders in %q", feedID)
+	}
+	id, err := strconv.ParseInt(folderID, 10, 64)
+	if err != nil {
+		return vod.Page{}, fmt.Errorf("bilivod: bad folder %q", folderID)
+	}
+	n := page(cursor)
+	vs, more, err := p.c.FavResources(ctx, id, n)
+	return vod.Page{Videos: p.videos(vs), Next: next(n, more)}, err
+}
+
+// Remove takes a video off 稍后再看.
+func (p *Provider) Remove(ctx context.Context, feedID, videoID string) error {
+	if feedID != feedWatchLater {
+		return fmt.Errorf("bilivod: cannot remove from %q", feedID)
+	}
+	aid, err := p.aid(ctx, videoID)
+	if err != nil {
+		return err
+	}
+	return p.c.RemoveWatchLater(ctx, aid)
 }

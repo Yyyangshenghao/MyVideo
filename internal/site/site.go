@@ -31,6 +31,7 @@ type Room struct {
 	User   string
 	Avatar string // the streamer's, when the list has it
 	Online int64
+	Area   string // the area (game) it streams in, when the list has it
 	// Offline marks a room not live now, which only a list of followed
 	// rooms holds; the zero value is live.
 	Offline bool

@@ -3,6 +3,7 @@ package dyvod
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,11 @@ type fake struct {
 	byID      map[string]dy.Video
 	searchErr error
 	watched   []string
+	hot       []dy.Hot
 }
+
+func (f *fake) HotSearch() ([]dy.Hot, error)       { return f.hot, nil }
+func (f *fake) Suggest(q string) ([]string, error) { return []string{q + "1"}, nil }
 
 // signedOut is the part of the client a signed-out test does not reach.
 type signedOut struct{ liked map[string]bool }
@@ -32,6 +37,10 @@ func (signedOut) FollowFeed() dy.Pager[dy.Video]                { return pagerOf
 func (signedOut) History() dy.Pager[dy.Video]                   { return pagerOf[dy.Video](nil) }
 func (signedOut) Collected() dy.Pager[dy.Video]                 { return pagerOf[dy.Video](nil) }
 func (signedOut) Liked(string) dy.Pager[dy.Video]               { return pagerOf[dy.Video](nil) }
+func (signedOut) MyPosts(string) dy.Pager[dy.Video]             { return pagerOf[dy.Video](nil) }
+func (signedOut) WatchLater() dy.Pager[dy.Video]                { return pagerOf[dy.Video](nil) }
+func (signedOut) CollectFolders() ([]dy.CollectFolder, error)   { return nil, nil }
+func (signedOut) CollectFolderVideos(string) dy.Pager[dy.Video] { return pagerOf[dy.Video](nil) }
 func (signedOut) SetWeb(dy.Web)                                 {}
 func (signedOut) CheckLogin([]dy.Cookie) (bool, error)          { return false, nil }
 func (signedOut) SaveCookies([]dy.Cookie) error                 { return nil }
@@ -118,7 +127,7 @@ func TestListsLeaveOutWhatDoesNotPlay(t *testing.T) {
 func TestPagersByCursor(t *testing.T) {
 	p := newProvider(&fake{pages: [][]dy.Video{{clip("1")}, {clip("2")}}})
 	ctx := context.Background()
-	feed := p.Feeds()[5].ID // 精选, after 推荐 关注 历史 收藏 点赞
+	feed := p.Feeds()[7].ID // 精选, after 推荐 关注 and 我的's five
 	a, err := p.Feed(ctx, feed, "")
 	if err != nil || len(a.Videos) != 1 || a.Next == "" {
 		t.Fatalf("first %+v %v", a, err)
@@ -229,7 +238,8 @@ func TestLoginRequired(t *testing.T) {
 
 func TestFeedsAreKnownTabs(t *testing.T) {
 	fs := (&Provider{}).Feeds()
-	if len(fs) != 5+len(picksTabs) || fs[5].Name != "全部" || fs[5].Group != "精选" || !fs[1].NeedsLogin || !fs[4].NeedsLogin {
+	if len(fs) != 7+len(picksTabs) || fs[7].Name != "全部" || fs[7].Group != "精选" || !fs[1].NeedsLogin || !fs[6].NeedsLogin ||
+		fs[2].Name != "作品" || !fs[2].Portrait || fs[4].Folders != vod.FoldersToo {
 		t.Errorf("feeds %+v", fs)
 	}
 }
@@ -407,5 +417,20 @@ func TestCommentSearchWords(t *testing.T) {
 	}
 	if hint, word, err := p.CommentSearch(ctx, vod.Target{VideoID: "1"}); err != nil || hint != "大家都在搜" || word != "贵阳美食" {
 		t.Errorf("comment search %q %q %v", hint, word, err)
+	}
+}
+
+func TestHotSearch(t *testing.T) {
+	p := newProvider(&fake{hot: []dy.Hot{{Word: "置顶"}, {Word: ""}, {Word: "热词", Value: 12000}}})
+	hs, err := p.HotSearch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []vod.HotWord{{Word: "置顶"}, {Word: "热词", Heat: 12000}}
+	if !reflect.DeepEqual(hs, want) {
+		t.Fatalf("HotSearch = %+v, want %+v", hs, want)
+	}
+	if ss, _ := p.Suggest(context.Background(), "猫"); !reflect.DeepEqual(ss, []string{"猫1"}) {
+		t.Fatalf("Suggest = %v", ss)
 	}
 }

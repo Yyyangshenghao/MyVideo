@@ -19,6 +19,11 @@ type roomList struct {
 	page  int
 	more  bool
 	empty string // what an empty list says, if not the default
+
+	sections bool         // 关注 / 历史: under 特别关注, 直播中 and 未开播
+	oneArea  bool         // one area's rooms: their area goes without saying
+	followed bool         // the account's followed: they need no mark of it
+	rows     ui.ListState // the sections' scroll
 }
 
 func newRoomList(fetch func(ctx context.Context, page int) (site.RoomPage, error)) *roomList {
@@ -114,22 +119,15 @@ func (a *App) view(c *ui.Context) {
 	a.platformShortcuts(c)
 	a.browserKeys(c)
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		ui.Row(c).Height(52).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
-			a.platformPill(c)
-			ui.Spacer(c)
-			a.updateButton(c)
-			a.followsButton(c)
-			a.historyButton(c)
-			a.windowsButton(c)
-			a.accountButton(c)
-			windowControls(c, a.win)
-		})
-		if a.globalOpen && a.global != nil {
+		a.topBar(c, p, left, right)
+		if a.globalShows() {
 			a.globalView(c)
-		} else {
-			a.pageChips(c, p)
-			a.pageView(c, p)
+			return
 		}
+		if p.inMine() {
+			a.mineHeader(c, p)
+		}
+		a.pageView(c, p)
 	})
 	a.platformMenu(c, left)
 	a.windowsPanel(c, right)
@@ -143,70 +141,137 @@ func (a *App) view(c *ui.Context) {
 	a.toastView(c)
 }
 
-// pageChips are the platform's pages under the title bar: its feeds of
-// videos, then its live rooms and their areas; for a platform whose pages
-// come in groups, the groups and, under them, the pages of the one chosen.
-func (a *App) pageChips(c *ui.Context, p *platform) {
-	if gs := p.pageGroups(); len(gs) > 1 {
-		a.groupedChips(c, p, gs)
-		return
-	}
-	names := p.pageNames()
-	if len(names) < 2 {
-		return
-	}
-	ui.Row(c).Wrap().Shrink(0).Padding(4, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
-		split := -1
-		if p.vod != nil && p.live != nil {
-			split = p.feeds() // the live pages, after the videos
-		}
-		if chips(c, "pages-"+p.id, &p.page, split, names...) {
-			a.pageShown(p)
+// The browser's top bar: the title row the window drags by, with the
+// platform's pages (or, for a platform whose pages come in groups, its
+// groups) as tabs in it, and for grouped pages a row of the group's pages
+// under it. Neither row comes or goes, nor changes height, with the page
+// showing: going from page to page moves the tabs' underline and the
+// content, nothing else. A bar pinned or hidden has these to go by.
+const (
+	titleBarH = 52
+	subBarH   = 44 // its chips, 4 down, and 8 under them
+)
+
+// topBar is the bar over the browser's pages; left and right are the
+// insets of the title row, clear of the window's buttons.
+func (a *App) topBar(c *ui.Context, p *platform, left, right float32) {
+	gs := p.pageGroups()
+	grouped := len(gs) > 1
+	ui.Column(c.Key("top-bar")).Shrink(0).Children(func() {
+		ui.Row(c).Height(titleBarH).Shrink(0).Padding(0, right, 0, left).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() {
+			a.platformPill(c)
+			if grouped {
+				a.groupBar(c, p, gs)
+			} else {
+				a.pageTabs(c, p)
+			}
+			ui.Spacer(c)
+			a.updateButton(c)
+			a.followsButton(c)
+			a.historyButton(c)
+			a.windowsButton(c)
+			a.accountButton(c)
+			windowControls(c, a.win)
+		})
+		if grouped {
+			a.subBar(c, p, gs)
+		} else {
+			ui.Box(c).Height(16 - cardPadTop).Shrink(0)
 		}
 	})
 }
 
-// groupedChips are the groups of p's pages as text tabs, and under them
-// the pages of the one showing as chips (none for a group of one page);
-// a group chosen comes back to the page last shown of it.
-func (a *App) groupedChips(c *ui.Context, p *platform, gs []pageGroup) {
-	cur, sub := -1, -1 // a search's results are of no group
-	names := make([]string, len(gs))
+// globalShows says whether 全平台搜索 takes the place of the pages.
+func (a *App) globalShows() bool { return a.globalOpen && a.global != nil }
+
+// pageTabs are the pages of a platform whose pages come in no groups, as
+// tabs in the title row: none chosen while a search, or 全平台搜索, shows.
+func (a *App) pageTabs(c *ui.Context, p *platform) {
+	names := p.pageNames()
+	if len(names) < 2 {
+		return
+	}
+	chosen := p.page
+	if chosen >= len(names) || a.globalShows() {
+		chosen = -1
+	}
+	if groupTabs(c, "pages-"+p.id, &chosen, names...) {
+		a.globalOpen = false
+		p.page = chosen
+		a.pageShown(p)
+	}
+}
+
+// curGroup is the group of gs the page of p is in, and where in it: -1
+// for a search's results, of no group.
+func curGroup(p *platform, gs []pageGroup) (cur, sub int) {
 	for i, g := range gs {
-		names[i] = g.name
 		for j, n := range g.pages {
 			if n == p.page {
-				cur, sub = i, j
+				return i, j
 			}
 		}
 	}
+	return -1, -1
+}
+
+// inMine says whether the page of p is one of 我的 (an uploader opened
+// from it is not).
+func (p *platform) inMine() bool {
+	if p.vod != nil && p.vod.author != nil {
+		return false
+	}
+	gs := p.pageGroups()
+	cur, _ := curGroup(p, gs)
+	return cur >= 0 && p.mineGroup(gs[cur])
+}
+
+// groupBar is the groups of p's pages as tabs in the title row; a group
+// chosen comes back to the page last shown of it.
+func (a *App) groupBar(c *ui.Context, p *platform, gs []pageGroup) {
+	cur, _ := curGroup(p, gs)
 	if cur >= 0 {
 		if p.lastIn == nil {
 			p.lastIn = map[string]int{}
 		}
 		p.lastIn[gs[cur].name] = p.page
 	}
-	ui.Row(c).Shrink(0).Padding(0, 24, 0, 14).Children(func() { // the first word lines up with the chips
-		chosen := cur
-		if groupTabs(c, "groups-"+p.id, &chosen, names...) {
-			g := gs[chosen]
-			p.page = g.pages[0]
-			if last, ok := p.lastIn[g.name]; ok {
-				p.page = last
-			}
-			a.pageShown(p)
-		}
-	})
-	if cur < 0 || len(gs[cur].pages) < 2 {
-		ui.Box(c).Height(16 - cardPadTop).Shrink(0)
-		return
+	names := make([]string, len(gs))
+	for i, g := range gs {
+		names[i] = g.name
 	}
-	g := gs[cur]
-	ui.Row(c).Wrap().Shrink(0).Padding(12, 24, 16-cardPadTop).Gap(8).AlignItems(ui.Center).Children(func() {
-		if chips(c, "pages-"+p.id+"-"+g.name, &sub, -1, g.labels...) {
-			p.page = g.pages[sub]
-			a.pageShown(p)
+	chosen := cur
+	if a.globalShows() {
+		chosen = -1
+	}
+	if groupTabs(c, "groups-"+p.id, &chosen, names...) {
+		a.globalOpen = false
+		g := gs[chosen]
+		p.page = g.pages[0]
+		if last, ok := p.lastIn[g.name]; ok {
+			p.page = last
 		}
+		a.pageShown(p)
+	}
+}
+
+// subBar is the row under the title row: the pages of the group showing
+// as chips, fading in over those of the group before. It keeps its height
+// with nothing in it, for a group of one page or 全平台搜索.
+func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
+	cur, sub := curGroup(p, gs)
+	ui.Box(c.Key("sub-bar")).Height(subBarH).Shrink(0).Clip().Children(func() {
+		if a.globalShows() || cur < 0 || len(gs[cur].pages) < 2 {
+			return
+		}
+		g := gs[cur]
+		ui.Row(c.Key("sub-bar-" + p.id + "-" + g.name)).Absolute().Left(24).Right(24).Top(4).Height(32).AlignItems(ui.Center).
+			Transition(chipsEnter).Children(func() {
+			if chips(c, "pages-"+p.id+"-"+g.name, &sub, -1, g.labels...) {
+				p.page = g.pages[sub]
+				a.pageShown(p)
+			}
+		})
 	})
 }
 
@@ -246,7 +311,7 @@ func (a *App) refreshable(p *platform) *videoList {
 // refreshCorner shows page with a refresh button in its bottom right
 // corner, light and see-through, half there: it comes out in full as the
 // pointer comes near.
-func refreshCorner(c *ui.Context, l *videoList, page func()) {
+func refreshCorner(c *ui.Context, reset func(), page func()) {
 	const zoneW, zoneH = 160, 120 // how near the corner the pointer brings it out
 	box := ui.Column(c.Key("refresh-corner")).Grow(1).Basis(0).MinHeight(0)
 	x, y, over := box.PointerPosition()
@@ -273,8 +338,7 @@ func refreshCorner(c *ui.Context, l *videoList, page func()) {
 			ui.Icon(c, iconReload).Size(18, 18)
 		})
 		if btn.Clicked() {
-			l.reset()
-			l.grid = ui.GridState{} // back to the top
+			reset() // and back to the top
 		}
 	})
 }
@@ -286,7 +350,8 @@ func (a *App) pageView(c *ui.Context, p *platform) {
 	case p.page < nf:
 		p.vod.feed = p.page
 		if l := a.refreshable(p); l != nil {
-			refreshCorner(c, l, func() { a.vodView(c, p.vod) })
+			f := p.vod.p.Feeds()[p.page]
+			refreshCorner(c, func() { p.vod.refreshFeed(f) }, func() { a.vodView(c, p.vod) })
 			return
 		}
 		a.vodView(c, p.vod)
@@ -332,6 +397,7 @@ func (a *App) followView(c *ui.Context, p *platform) {
 		f := p.follows()
 		st.followed, st.followAs = newRoomList(f.Followed), acct.ID
 		st.followed.empty = "还没有关注的主播"
+		st.followed.sections, st.followed.followed = true, true
 	}
 	a.rooms(c, p.live, st.followed)
 }
@@ -358,6 +424,7 @@ func (a *App) historyView(c *ui.Context, p *platform) {
 	if st.watched == nil || st.watchedAs != acct.ID {
 		st.watched, st.watchedAs = newRoomList(p.histories().History), acct.ID
 		st.watched.empty = "还没有看过的直播间"
+		st.watched.sections = true
 	}
 	a.rooms(c, p.live, st.watched)
 }
@@ -406,6 +473,10 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		}
 		return
 	}
+	if l.sections {
+		a.roomSections(c, s, l)
+		return
+	}
 	n := len(l.items)
 	tail := l.more || l.err != nil
 	if tail {
@@ -420,39 +491,152 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 	cardGrid(c, func() ui.Element {
 		return ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
 			if i >= len(l.items) {
-				ui.Column(c).Grow(1).Center().Children(func() {
-					if l.err != nil {
-						if iconPill(c.Key("more-retry"), iconReload, "加载失败，重试", false).Clicked() {
-							l.more, l.err = true, nil
-							a.more(l)
-						}
-						return
-					}
-					a.more(l) // the tail shows: read the next page
-					ui.Spinner(c)
-				})
+				a.roomsTail(c, l)
 				return
 			}
-			a.roomCard(c, s, l.items[i])
+			a.roomCard(c, s, l, l.items[i])
 		})
 	})
 }
 
-func (a *App) roomCard(c *ui.Context, s site.Site, r site.Room) {
+// roomsTail is the end of a list of rooms with more to read: it reads the
+// next page as it shows, or offers to try again.
+func (a *App) roomsTail(c *ui.Context, l *roomList) {
+	ui.Column(c).Grow(1).Center().Padding(12, 0).Children(func() {
+		if l.err != nil {
+			if iconPill(c.Key("more-retry"), iconReload, "加载失败，重试", false).Clicked() {
+				l.more, l.err = true, nil
+				a.more(l)
+			}
+			return
+		}
+		a.more(l) // the tail shows: read the next page
+		ui.Spinner(c)
+	})
+}
+
+// roomRow is a row of a list of rooms in sections: a section's heading
+// and how many rooms are under it, or the rooms of a row of cards, by
+// their index in the list.
+type roomRow struct {
+	head  string
+	n     int
+	rooms []int
+}
+
+// roomSections are the sections a list of rooms shows in: 特别关注, then
+// those on air, then those off air, each in the list's order.
+var roomSections = []string{"特别关注", "直播中", "未开播"}
+
+// roomSectionRows lays rs out as the headings of roomSections and rows of
+// cols cards under each; special tells the rooms marked 特别关注. A
+// section with no room has no heading.
+func roomSectionRows(rs []site.Room, cols int, special func(site.Room) bool) []roomRow {
+	in := make([][]int, len(roomSections))
+	for i, r := range rs {
+		k := 1
+		switch {
+		case special(r):
+			k = 0
+		case r.Offline:
+			k = 2
+		}
+		in[k] = append(in[k], i)
+	}
+	var rows []roomRow
+	for k, is := range in {
+		if len(is) == 0 {
+			continue
+		}
+		rows = append(rows, roomRow{head: roomSections[k], n: len(is)})
+		for j := 0; j < len(is); j += cols {
+			rows = append(rows, roomRow{rooms: is[j:min(j+cols, len(is))]})
+		}
+	}
+	return rows
+}
+
+// roomSections shows l under the headings of roomSections, loading pages
+// as it scrolls.
+func (a *App) roomSections(c *ui.Context, s site.Site, l *roomList) {
+	t := c.Theme()
+	cols := gridCols(c, cardMin)
+	rows := roomSectionRows(l.items, cols, func(r site.Room) bool { return a.followMark(s.ID(), r.ID) == markSpecial })
+	n := len(rows)
+	if l.more || l.err != nil {
+		n++
+	}
+	l.rows.Key = func(i int) any {
+		if i >= len(rows) {
+			return "tail"
+		}
+		r := rows[i]
+		if r.head != "" {
+			return "h:" + r.head
+		}
+		return fmt.Sprintf("r:%d:%s", cols, l.items[r.rooms[0]].ID)
+	}
+	cardGrid(c, func() ui.Element {
+		return ui.List(c.Key(fmt.Sprintf("sections-%p", l)), &l.rows, n, func(i int) {
+			if i >= len(rows) {
+				a.roomsTail(c, l)
+				return
+			}
+			r := rows[i]
+			if r.head != "" {
+				ui.Row(c).Padding(i0(i, 4, 18), 8, 4).Gap(8).AlignItems(ui.Baseline).Children(func() {
+					ui.Text(c, r.head).FontSize(16).FontWeight(700).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d 位主播", r.n)).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted).SingleLine()
+				})
+				return
+			}
+			ui.Row(c).Gap(cardGap).Children(func() {
+				for k := 0; k < cols; k++ {
+					ui.Column(c.Key(fmt.Sprint("cell-", k))).Grow(1).Basis(0).MinWidth(0).Children(func() {
+						if k < len(r.rooms) {
+							a.roomCard(c, s, l, l.items[r.rooms[k]])
+						}
+					})
+				}
+			})
+		})
+	})
+}
+
+// roomCard is a room of l (nil when of no list) as a card: its area in
+// the cover's top left, whether the account follows the streamer in the
+// top right, and its heat, or a darkened cover and 未开播 when off air.
+func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) {
 	t := c.Theme()
 	card, hovered := coverCard(c, r.Title)
 	a.playOnClick(card, func() { a.openRoom(s, r) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, r.Cover, hovered)
 			if r.Offline {
+				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(colOfflineDim).IgnoreInput(true)
 				offlineBadge(c).Absolute().Left(6).Bottom(6)
 			} else {
 				liveBadge(c, count(r.Online)).Absolute().Left(6).Bottom(6)
 			}
+			if r.Area != "" && (l == nil || !l.oneArea) {
+				badge(c, r.Area).SingleLine().Ellipsis("…").MaxWidth(150).Absolute().Left(6).Top(6)
+			}
+			switch a.followMark(s.ID(), r.ID) {
+			case markSpecial:
+				followBadge(c, true).Absolute().Right(6).Top(6)
+			case markFollowed:
+				if l == nil || !l.followed {
+					followBadge(c, false).Absolute().Right(6).Top(6)
+				}
+			}
 			coverPlay(c, hovered)
 		})
+		title := t.Text
+		if r.Offline {
+			title = t.TextMuted
+		}
 		info := func() {
-			ui.Text(c, r.Title).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")
+			ui.Text(c, r.Title).FontSize(14).FontWeight(700).TextColor(title).SingleLine().Ellipsis("…")
 			ui.Text(c, r.User).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 		}
 		if r.Avatar == "" {
@@ -535,6 +719,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 				st.area = newRoomList(func(ctx context.Context, page int) (site.RoomPage, error) {
 					return s.CategoryRooms(ctx, sub, page)
 				})
+				st.area.oneArea = true
 			}).Children(func() {
 				pic := areaIcon(c, sub, 44)
 				z := float32(1)
@@ -555,7 +740,7 @@ func areaIcon(c *ui.Context, sub site.SubCategory, size float32) ui.Element {
 	t := c.Theme()
 	r := size * 0.24
 	if sub.Pic != "" {
-		return netimage.Image(c, sub.Pic, netimage.Options{MaxSide: 2 * int(size)}).Size(size, size).Radius(r).Shrink(0)
+		return netPic(c, sub.Pic, netimage.Options{MaxSide: 2 * int(size)}).Size(size, size).Radius(r).Shrink(0)
 	}
 	return ui.Box(c).Size(size, size).Radius(r).Shrink(0).Background(t.SurfacePressed).Center().Children(func() {
 		ui.Text(c, firstRune(sub.Name)).FontSize(size * 0.4).FontWeight(700).TextColor(t.TextMuted)

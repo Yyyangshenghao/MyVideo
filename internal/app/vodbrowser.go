@@ -16,12 +16,14 @@ import (
 // videoList is a list of videos read a page at a time by cursor.
 type videoList struct {
 	pager[vod.Video]
-	fetch   func(ctx context.Context, cursor string) (vod.Page, error)
-	next    string
-	started bool
-	empty   int  // pages in a row that brought nothing new
-	ranked  bool // its covers carry their place, as a ranking's
-	poster  bool // shown as upright posters, as a list of seasons
+	fetch    func(ctx context.Context, cursor string) (vod.Page, error)
+	next     string
+	started  bool
+	empty    int          // pages in a row that brought nothing new
+	ranked   bool         // its covers carry their place, as a ranking's
+	poster   bool         // shown as upright posters, as a list of seasons
+	portrait bool         // shown as upright 9:16 covers, as Douyin's lists
+	rows     ui.ListState // where a list of rows (历史, 稍后再看) is scrolled
 }
 
 // maxEmptyPages is how many pages in a row may bring nothing new before a
@@ -92,6 +94,8 @@ type vodState struct {
 	swipe      *swipePane // the Swipe feed's page, once shown
 	swipeWin   *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open
 	coinsSpent float64    // coins given since the account was read, off its balance
+	mine       *mineState // 我的's account page and shelves of folders
+	aids       searchAids // 搜索's 热搜 and 联想
 }
 
 type authorPage struct {
@@ -106,7 +110,7 @@ func (st *vodState) list(f vod.Feed) *videoList {
 	if l == nil {
 		p, id := st.p, f.ID
 		l = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return p.Feed(ctx, id, cursor) })
-		l.ranked, l.poster = f.Ranked, f.Poster
+		l.ranked, l.poster, l.portrait = f.Ranked, f.Poster, f.Portrait
 		st.feeds[f.ID] = l
 	}
 	return l
@@ -116,6 +120,7 @@ func (st *vodState) resetFeeds() {
 	for _, l := range st.feeds {
 		l.reset()
 	}
+	st.mine = nil
 }
 
 // showAuthor opens an uploader's page in the browser and brings it forward.
@@ -178,6 +183,9 @@ func (a *App) vodView(c *ui.Context, st *vodState) {
 		a.swipeView(c, st, st.list(f))
 		return
 	}
+	if a.mineFeedView(c, st, f) {
+		return
+	}
 	a.videoGrid(c, st, st.list(f))
 }
 
@@ -198,12 +206,17 @@ func (a *App) submitSearch(st *vodState) {
 func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 	t := c.Theme()
 	min, rowH := float32(cardMin), cardRowHeight(c, videoText)
-	if l.poster {
+	switch {
+	case l.poster:
 		min, rowH = posterMin, gridRowHeight(c, posterMin, 4.0/3, posterText)
+	case l.portrait:
+		min, rowH = portraitMin, gridRowHeight(c, portraitMin, 16.0/9, portraitText)
 	}
 	if len(l.items) == 0 && l.err == nil && (l.loading || l.more()) {
 		a.loadVideos(l)
-		if l.poster {
+		if l.portrait {
+			portraitSkeleton(c, fmt.Sprintf("vskel-%p", l), rowH)
+		} else if l.poster {
 			posterSkeleton(c, fmt.Sprintf("vskel-%p", l), rowH)
 		} else {
 			skeletonGrid(c, fmt.Sprintf("vskel-%p", l), videoText)
@@ -257,6 +270,8 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 				return
 			}
 			switch {
+			case l.portrait:
+				a.portraitCard(c, st, l, l.items[i])
 			case l.poster:
 				a.posterCard(c, st, l, l.items[i])
 			case l.ranked:
@@ -393,9 +408,9 @@ func authorBanner(c *ui.Context, ap *authorPage) {
 	ui.Box(c).Height(164).Radius(12).Clip().Background(t.Surface).Children(func() {
 		switch {
 		case pr.Banner != "":
-			netimage.Image(c, pr.Banner, netimage.Options{MaxSide: 1600}).Fill().IgnoreInput(true)
+			netPic(c, pr.Banner, netimage.Options{MaxSide: 1600}).Fill().IgnoreInput(true)
 		case pr.Avatar != "":
-			netimage.Image(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-80).Left(-80).Right(-80).Bottom(-80).
+			netPic(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-80).Left(-80).Right(-80).Bottom(-80).
 				Blur(56).Opacity(0.55).IgnoreInput(true)
 		}
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).

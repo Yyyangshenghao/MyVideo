@@ -115,6 +115,35 @@ func (f followItem) id() string {
 	return followKey(f.p.id, f.room.ID)
 }
 
+// How the account holds a streamer, as followMark tells.
+const (
+	markNone = iota
+	markFollowed
+	markSpecial // marked 特别关注 in MyVideo
+)
+
+// followMark is how the account holds the streamer of room id on
+// platform pid, as far as read: marked 特别关注, followed, or neither.
+func (a *App) followMark(pid, id string) int {
+	if a.follow.special[followKey(pid, id)] != nil {
+		return markSpecial
+	}
+	if st := a.follow.byPlatform[pid]; st != nil {
+		if st.offSeen[id] {
+			return markFollowed
+		}
+		for _, r := range st.live {
+			if r.ID == id {
+				return markFollowed
+			}
+		}
+	}
+	if ss := a.sites[pid]; ss != nil && ss.followed != nil && ss.followed.seen[id] {
+		return markFollowed
+	}
+	return markNone
+}
+
 // liveCount is how many followed rooms are on air, on every platform shown.
 func (a *App) liveCount() int {
 	n := 0
