@@ -193,8 +193,15 @@ func (p *streamPlayer) update(now time.Time) {
 		w, h := p.engine.Size()
 		hasPicture = w > 0 && h > 0
 	}
-	if p.paused || p.live.Seeking() || now.Sub(p.lastUpdate) > time.Second && hasPicture {
+	switch gap := now.Sub(p.lastUpdate); {
+	case p.paused || p.live.Seeking() || gap > time.Second && hasPicture:
 		p.waitFrom = now // not shown, paused or seeking: nothing was due
+	case gap > time.Second && !p.lastUpdate.IsZero():
+		// Not shown before its first picture: the time out of sight does
+		// not count, what it waited in sight before does.
+		if p.waitFrom = p.waitFrom.Add(gap); p.waitFrom.After(now) {
+			p.waitFrom = now
+		}
 	}
 	p.lastUpdate = now
 	if p.engine != nil {
@@ -206,13 +213,16 @@ func (p *streamPlayer) update(now time.Time) {
 		pos := p.engine.Position()
 		w, h := p.engine.Size()
 		hasPicture = w > 0 && h > 0
-		if hasPicture {
+		// A video on demand plays once its picture moves: its position may
+		// run on with the sound alone. A live stream may have no picture
+		// (a radio room): its position running on is enough.
+		if hasPicture || !p.vod {
 			if !p.hasPos || pos != p.lastPos {
 				p.waitFrom = now
 			}
 			p.lastPos, p.hasPos = pos, true
 		} else {
-			p.hasPos = false // no picture yet: position may advance on audio alone
+			p.hasPos = false
 		}
 		if p.vod && !p.engine.Playing() && p.engine.Ready() && !p.paused && p.Duration() > 0 && p.Duration()-pos < time.Second {
 			p.ended = true
