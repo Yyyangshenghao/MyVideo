@@ -103,6 +103,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		if a.players[key] == pw {
 			delete(a.players, key)
 		}
+		a.playerClosed()
 	})
 	takePlace(old, pw.win)
 	pw.load(-1)

@@ -139,6 +139,7 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 		if a.videos[key] == vw {
 			delete(a.videos, key)
 		}
+		a.playerClosed()
 	})
 	takePlace(old, vw.win)
 	vw.load(0, 0, -1)

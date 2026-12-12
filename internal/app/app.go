@@ -56,6 +56,7 @@ type App struct {
 	saver           bool              // live rooms behind the one in front play at their least quality
 	autoplay        string            // 播完后: one of autoplayChoices
 	inPlace         managed           // what opens now takes the place of this window (autoplay)
+	returnMain      bool              // 关闭播放窗口后打开主窗口: the last player closing brings the browser back
 	trayOn          bool              // 菜单栏图标: the icon shows, and closing the browser keeps the app
 	tray            *mygo.Tray
 	quitting        bool               // a quit is under way: the browser closes for good

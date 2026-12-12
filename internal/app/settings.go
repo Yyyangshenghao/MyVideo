@@ -137,6 +137,13 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	settingRow(c, "setting-return", "关闭播放窗口后打开主窗口", "最后一个播放窗口关闭时，把主窗口带回前面", func() {
+		on := a.returnMain
+		if ui.Switch(c.Key("setting-return-switch"), &on).Label("关闭播放窗口后打开主窗口").Changed() {
+			a.returnMain = on
+			a.savePrefs()
+		}
+	})
 	settingRow(c, "setting-autoplay", "视频播完后", "最后一P播完时：连播合集的下一个；或没有合集时再播相关推荐的第一个。5 秒倒计时内可取消", func() {
 		chosen := 0
 		for i, m := range autoplayChoices {

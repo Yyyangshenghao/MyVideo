@@ -269,22 +269,23 @@ func newPlatforms(live []site.Site, vods []*vodState) []*platform {
 
 // prefs is what MyVideo keeps of the window between runs, in settings.json.
 type prefs struct {
-	Platform string            `json:"platform,omitempty"`        // the one showing
-	Disabled []string          `json:"disabled,omitempty"`        // left out of the switcher
-	Solo     bool              `json:"soloAudio,omitempty"`       // 播放窗口's 声音独占
-	Multi    bool              `json:"multiWindow,omitempty"`     // a click opens a window of its own
-	Quality  map[string]string `json:"qualities,omitempty"`       // 默认清晰度 by platform; none the first of defaultQualities
-	Live     map[string]string `json:"liveQualities,omitempty"`   // 直播默认清晰度 by platform; none 最高
-	Sound    soundPrefs        `json:"sound,omitzero"`            // the volume, muted and speed the last player was left at
-	Saver    bool              `json:"backgroundSaver,omitempty"` // 后台直播省流
-	Autoplay string            `json:"autoplay,omitempty"`        // 播完后
-	Tray     bool              `json:"tray,omitempty"`            // 菜单栏图标
-	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`          // 弹幕, for every platform
-	Detailed bool              `json:"windowsDetailed,omitempty"` // 播放窗口's rows with covers
-	Hotkeys  map[string]string `json:"hotkeys,omitempty"`         // 全局快捷键, by action; "" is none
-	Special  []*specialFollow  `json:"special,omitempty"`         // 特别关注
-	SideW    float32           `json:"sideWidth,omitempty"`       // the player's side panel, as its edge was dragged; 0 its default
-	NoUpdate bool              `json:"noAutoUpdate,omitempty"`    // 自动检查更新 off
+	Platform string            `json:"platform,omitempty"`          // the one showing
+	Disabled []string          `json:"disabled,omitempty"`          // left out of the switcher
+	Solo     bool              `json:"soloAudio,omitempty"`         // 播放窗口's 声音独占
+	Multi    bool              `json:"multiWindow,omitempty"`       // a click opens a window of its own
+	Quality  map[string]string `json:"qualities,omitempty"`         // 默认清晰度 by platform; none the first of defaultQualities
+	Live     map[string]string `json:"liveQualities,omitempty"`     // 直播默认清晰度 by platform; none 最高
+	Sound    soundPrefs        `json:"sound,omitzero"`              // the volume, muted and speed the last player was left at
+	Saver    bool              `json:"backgroundSaver,omitempty"`   // 后台直播省流
+	Autoplay string            `json:"autoplay,omitempty"`          // 播完后
+	Tray     bool              `json:"tray,omitempty"`              // 菜单栏图标
+	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`            // 弹幕, for every platform
+	Detailed bool              `json:"windowsDetailed,omitempty"`   // 播放窗口's rows with covers
+	Hotkeys  map[string]string `json:"hotkeys,omitempty"`           // 全局快捷键, by action; "" is none
+	Special  []*specialFollow  `json:"special,omitempty"`           // 特别关注
+	SideW    float32           `json:"sideWidth,omitempty"`         // the player's side panel, as its edge was dragged; 0 its default
+	NoUpdate bool              `json:"noAutoUpdate,omitempty"`      // 自动检查更新 off
+	NoReturn bool              `json:"noShowMainOnClose,omitempty"` // 关闭播放窗口后打开主窗口 off
 }
 
 func prefsPath() string {
@@ -321,6 +322,7 @@ func (a *App) applyPrefs(pr prefs) {
 	a.sound, a.saver, a.autoplay, a.trayOn = pr.Sound, pr.Saver, pr.Autoplay, pr.Tray
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
+	a.returnMain = !pr.NoReturn
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -359,7 +361,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, SideW: a.sideW, NoUpdate: !a.upd.auto}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

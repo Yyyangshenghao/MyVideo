@@ -795,6 +795,7 @@ func (a *App) popOutAs(sw *swipePane, wide bool) {
 			b.start = at // the page goes on where the window was
 		}
 		a.win.Update(func() {})
+		a.playerClosed()
 	})
 	a.win.Update(func() {}) // the page says where it went
 }

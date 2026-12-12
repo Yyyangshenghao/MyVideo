@@ -87,6 +87,21 @@ func (a *App) untrack(m managed) {
 	a.windowsChanged()
 }
 
+// playerClosed brings the browser back as the last player window (刷视频窗口
+// included) closes, with 关闭播放窗口后打开主窗口 on. One replaced by a
+// click is not the last: its successor is open already.
+func (a *App) playerClosed() {
+	if !a.returnMain || a.quitting || len(a.managedWindows()) > 0 {
+		return
+	}
+	for _, st := range a.vods {
+		if w := st.swipeWin; w != nil && w.own != nil && !w.own.IsDestroyed() {
+			return
+		}
+	}
+	a.showMain()
+}
+
 // windowsChanged redraws the browser for the count on its button and the panel.
 func (a *App) windowsChanged() {
 	if a.win != nil && !a.win.IsDestroyed() {
