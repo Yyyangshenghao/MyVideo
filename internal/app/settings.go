@@ -71,6 +71,11 @@ func (a *App) danmakuSection(c *ui.Context) {
 			a.redrawAll()
 		}
 	})
+	settingRow(c, "setting-dm-"+edgeKnob.key, edgeKnob.name, edgeKnob.note, func() {
+		if edgeKnob.control(c, "setting-dm", d, 220) {
+			a.savePrefs()
+		}
+	})
 	a.blockWords(c)
 }
 

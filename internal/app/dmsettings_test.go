@@ -103,3 +103,58 @@ func TestDanmakuMenu(t *testing.T) {
 		t.Fatalf("page %d, open %v after 返回", b.dmPage, b.dmSetOpen)
 	}
 }
+
+// 描边类型: each of 重墨, 描边 and 45°投影 draws, over light and dark, and
+// the menu's segments choose it.
+func TestDanmakuEdges(t *testing.T) {
+	styles := []danmakuPrefs{{Edge: edgeHeavy}, {Edge: edgeStroke}, {Edge: edgeShadow}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: 0, Y: 0, W: r.W / 2, H: r.H}, ui.RGB(235, 225, 200), 0)
+			p.Fill(ui.Rect{X: r.W / 2, Y: 0, W: r.W / 2, H: r.H}, ui.RGB(40, 60, 90), 0)
+			for i := range styles {
+				y := 20 + float32(i)*50
+				drawDanmaku(p, 20, y, "白色弹幕 Hello 666", &styles[i], 25, 0xFFFFFF, 0.9, false, false)
+				drawDanmaku(p, 300, y, "黄色弹幕 太秀了", &styles[i], 25, 0xFFE040, 0.9, false, false)
+			}
+		})
+	}, 560, 170)
+	tt.Frame()
+	shotTo(t, tt, "dm-edges.png")
+
+	a := &App{}
+	b := &barState{dmSetOpen: true}
+	tm := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Column(c).Fill().Justify(ui.End).Padding(10).Children(func() {
+			ui.Row(c).Height(44).Children(func() {
+				ui.Spacer(c)
+				barDanmakuSettings(c, a, b)
+				ui.Box(c).Width(120)
+			})
+		})
+	}, 420, 600)
+	tm.Frame()
+	tm.Advance(400 * time.Millisecond)
+	tm.Frame()
+	if tm.HasText("描边类型") {
+		t.Fatal("描边类型 on the menu's first page, want it with 弹幕字体")
+	}
+	if err := tm.Click("更多弹幕设置"); err != nil {
+		t.Fatal(err)
+	}
+	tm.Frame()
+	tm.Advance(400 * time.Millisecond)
+	tm.Frame()
+	if err := tm.Click("45°投影"); err != nil {
+		t.Fatal(err)
+	}
+	tm.Frame()
+	if a.danmaku.Edge != edgeShadow {
+		t.Fatalf("edge %v after 45°投影, want %v", a.danmaku.Edge, edgeShadow)
+	}
+	tm.Advance(300 * time.Millisecond)
+	tm.Frame()
+	shotTo(t, tm, "dm-menu-edge.png")
+}

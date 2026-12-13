@@ -37,6 +37,23 @@ var danmakuKnobs = []danmakuKnob{
 		labels: []string{"稀疏", "适中", "密集", "不限"}, values: []float64{1, 2, 3, densityAll}},
 }
 
+// edgeKnob is 描边类型: part of how danmaku text looks, so beside 弹幕字体
+// rather than among danmakuKnobs.
+var edgeKnob = danmakuKnob{key: "edge", name: "描边类型", note: "弹幕文字怎样从画面里衬出来", value: func(d *danmakuPrefs) *float64 { return &d.Edge }, def: edgeStroke,
+	labels: []string{"重墨", "描边", "45°投影"}, values: []float64{edgeHeavy, edgeStroke, edgeShadow}}
+
+// segments is k, one of chips, as the danmaku menu shows it: a row of
+// segments. It reports a change, made to d.
+func (k danmakuKnob) segments(c *ui.Context, d *danmakuPrefs) bool {
+	v := k.value(d)
+	chosen := k.nearest(*v)
+	if i := segments(c, "dm-seg-"+k.key, k.labels, func(i int) bool { return i == chosen }, nil); i >= 0 && i != chosen {
+		*v = k.values[i]
+		return true
+	}
+	return false
+}
+
 // nearest is the index of the value closest to v, or to def when v is 0.
 func (k danmakuKnob) nearest(v float64) int {
 	cur, chosen := orDefault(v, k.def), 0
@@ -122,6 +139,9 @@ func kindChips(c *ui.Context, key string, d *danmakuPrefs) bool {
 	return changed
 }
 
+// dmMenuW is the danmaku menu's width; barMenu pads it by 6.
+const dmMenuW = 300
+
 // dmMenuLabel is the width of the names in the left column of the danmaku
 // menu, so every control starts at the same place.
 const dmMenuLabel = 64
@@ -190,9 +210,10 @@ func barDanmakuSettings(c *ui.Context, a *App, b *barState) {
 		b.dmSetOpen = !b.dmSetOpen
 		b.dmPage = 0 // opening on the knobs; reset here, not on closing, which fades the page out
 	}
-	barMenu(c, "dm-settings-menu", btn, &b.dmSetOpen, 300, func() {
-		// Clipped, for the page sliding in, and easing to its height.
-		ui.Column(c.Key("dm-pages")).Clip().Transition(ui.ElementTransition{Size: true, Animation: &ui.Snappy}).Children(func() {
+	barMenu(c, "dm-settings-menu", btn, &b.dmSetOpen, dmMenuW, func() {
+		// Clipped, for the page sliding in, and easing to its height; as wide
+		// as the menu inside its padding, so a long note wraps, not widens it.
+		ui.Column(c.Key("dm-pages")).Width(dmMenuW - 2*6).Clip().Transition(ui.ElementTransition{Size: true, Animation: &ui.Snappy}).Children(func() {
 			if b.dmPage == 1 {
 				ui.Column(c.Key("dm-page-more")).Shrink(0).Transition(dmPageEnter(1)).Children(func() { dmMorePage(c, a, b) })
 				return
@@ -223,10 +244,7 @@ func dmMainPage(c *ui.Context, a *App, b *barState) {
 				continue
 			}
 			dmMenuRow(c, "dm-knob-"+k.key, k.name, func() {
-				v := k.value(d)
-				chosen := k.nearest(*v)
-				if i := segments(c, "dm-seg-"+k.key, k.labels, func(i int) bool { return i == chosen }, nil); i >= 0 && i != chosen {
-					*v = k.values[i]
+				if k.segments(c, d) {
 					a.savePrefs()
 				}
 			})
@@ -271,7 +289,7 @@ func dmMainPage(c *ui.Context, a *App, b *barState) {
 	}
 	more.Children(func() {
 		ui.Text(c, "更多弹幕设置").FontSize(13).TextColor(t.Text).SingleLine().Grow(1)
-		ui.Text(c, "屏蔽词、字体").FontSize(12).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, "字体、描边、屏蔽词").FontSize(12).TextColor(t.TextMuted).SingleLine()
 		ui.Icon(c, iconChevronRight).Size(14, 14).TextColor(t.TextMuted)
 	})
 	if more.Clicked() {
@@ -306,6 +324,12 @@ func dmMorePage(c *ui.Context, a *App, b *barState) {
 				a.redrawAll()
 			}
 		})
+		dmMenuRow(c, "dm-knob-edge", edgeKnob.name, func() {
+			if edgeKnob.segments(c, d) {
+				a.savePrefs()
+			}
+		})
+		dmMenuRule(c)
 		ui.Column(c.Key("dm-block")).Gap(8).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "屏蔽词").FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1)

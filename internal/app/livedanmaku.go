@@ -145,7 +145,7 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 				x = r.X + r.W - f*(r.W+w)
 			}
 			y := r.Y + 4 + float32(dm.lane%lanes)*laneH
-			tw, th := drawDanmaku(p, x, y, dm.Text, st.Font, size, dm.Color, alpha, dm.mine, held(dm.id))
+			tw, th := drawDanmaku(p, x, y, dm.Text, st, size, dm.Color, alpha, dm.mine, held(dm.id))
 			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, stillKey{-1, dm.id}, dm.Text, dm.User)
 		}
 	})

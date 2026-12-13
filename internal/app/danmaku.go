@@ -31,6 +31,7 @@ type danmakuPrefs struct {
 	Merge   bool     `json:"merge,omitempty"`   // the same words within dmMergeWithin shown once
 	Density float64  `json:"density,omitempty"` // scrolling ones on screen per lane at most; 0 is no limit
 	Font    string   `json:"font,omitempty"`    // family; "" the app's
+	Edge    float64  `json:"edge,omitempty"`    // 描边类型: edgeStroke, edgeHeavy or edgeShadow
 
 	// 按类型屏蔽: the kinds not shown, as B 站's.
 	HideScroll bool `json:"hideScroll,omitempty"`
@@ -40,6 +41,13 @@ type danmakuPrefs struct {
 
 	NoSelect bool `json:"noSelect,omitempty"` // danmaku cannot be picked by the pointer (dmHover): it goes through to the picture
 }
+
+// 描边类型, as B 站's: what sets danmaku off the picture.
+const (
+	edgeStroke = 0 // 描边: an outline
+	edgeHeavy  = 1 // 重墨: a thick outline in a heavy blurred shadow
+	edgeShadow = 2 // 45°投影: a hard shadow down and to the right
+)
 
 // densityAll is 弹幕密度's 不限.
 const densityAll = 9
@@ -267,7 +275,7 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 				}
 				y = r.Y + 4 + float32(sl.lane%lanes)*laneH
 			}
-			tw, th := drawDanmaku(p, x, y, dm.Text, st.Font, size, dm.Color, alpha, d.mine[dm], held(key))
+			tw, th := drawDanmaku(p, x, y, dm.Text, st, size, dm.Color, alpha, d.mine[dm], held(key))
 			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, key, dm.Text, "")
 		}
 	})
@@ -276,17 +284,28 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 
 func isStill(dm vod.Danmaku) bool { return dm.Mode == 4 || dm.Mode == 5 }
 
-// drawDanmaku draws s at (x, y) in family ("" the app's) and color 0xRRGGBB, outlined so that it
-// reads over any picture: dark around light text, light around dark. One
-// sent from here is framed, as B 站 frames one's own; the one held is lit
-// (dmHover). It reports the size drawn.
-func drawDanmaku(p *ui.Painter, x, y float32, s, family string, size float32, color uint32, alpha float32, mine, held bool) (w, h float32) {
+// drawDanmaku draws s at (x, y) in st's font and color 0xRRGGBB, set off
+// the picture as st's 描边类型 has it, so that it reads over any picture:
+// dark around light text, light around dark. One sent from here is
+// framed, as B 站 frames one's own; the one held is lit (dmHover). It
+// reports the size drawn.
+func drawDanmaku(p *ui.Painter, x, y float32, s string, st *danmakuPrefs, size float32, color uint32, alpha float32, mine, held bool) (w, h float32) {
 	r, g, b := uint8(color>>16), uint8(color>>8), uint8(color)
 	edge := ui.RGBA(0, 0, 0, alpha*0.85)
 	if 299*int(r)+587*int(g)+114*int(b) < 60000 { // under about a quarter bright
 		edge = ui.RGBA(255, 255, 255, alpha*0.85)
 	}
-	span := ui.Span{Text: s, Font: family, Size: size, Color: ui.RGBA(r, g, b, alpha), Stroke: ui.NewTextStroke(max(1, size*0.07), edge)}
+	span := ui.Span{Text: s, Font: st.Font, Size: size, Color: ui.RGBA(r, g, b, alpha)}
+	switch int(st.Edge) {
+	case edgeHeavy:
+		span.Stroke = ui.NewTextStroke(max(1.5, size*0.11), edge.Alpha(alpha))
+		span.Shadow = ui.NewTextShadow(0, 0, max(2, size*0.12), edge.Alpha(alpha))
+	case edgeShadow:
+		off := max(1, size*0.06)
+		span.Shadow = ui.NewTextShadow(off, off, size*0.02, edge)
+	default:
+		span.Stroke = ui.NewTextStroke(max(1, size*0.07), edge)
+	}
 	if held {
 		w, h = p.MeasureText(0, span)
 		drawHeld(p, x, y, w, h)
