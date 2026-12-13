@@ -12,31 +12,27 @@ import (
 	"myvideo/internal/vod"
 )
 
-const (
-	liveDanmakuLanes = 16  // lanes a comment is given, folded onto what fits
-	liveDanmakuMax   = 120 // comments on screen at once; a busier chat drops the oldest
-)
+const liveDanmakuMax = 120 // comments on screen at once; a busier chat drops the oldest
 
 // liveDanmaku flies a room's chat over the picture as it comes in.
 type liveDanmaku struct {
-	on       bool
-	style    *danmakuPrefs // the App's, read each frame so 设置 shows at once
-	flying   []flyingDanmaku
-	laneFree [liveDanmakuLanes]time.Time // when each lane last took a comment
-	said     map[string]time.Time        // when each text was last flown, for 合并重复弹幕
+	on     bool
+	style  *danmakuPrefs // the App's, read each frame so 设置 shows at once
+	flying []flyingDanmaku
+	said   map[string]time.Time // when each text was last flown, for 合并重复弹幕
 }
 
 type flyingDanmaku struct {
 	site.Danmaku
 	at   time.Time
-	lane int
+	lane int // laneUnset until it is drawn, then its lane or laneDropped
 }
 
 func newLiveDanmaku(style *danmakuPrefs) *liveDanmaku {
 	return &liveDanmaku{on: !style.Hide, style: style}
 }
 
-// add flies dm from now, in the lane that has been quiet longest; a
+// add flies dm from now, in a lane found as it is first drawn; a
 // blocked one, or with 合并重复弹幕 one said just now, is left out.
 func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 	if d.style.blocked(dm.Text, dm.User) {
@@ -51,18 +47,7 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 		}
 		d.said[dm.Text] = now
 	}
-	lane := 0
-	for i, t := range d.laneFree {
-		if t.Before(d.laneFree[lane]) {
-			lane = i
-		}
-		if now.Sub(t) > d.style.scroll()/6 { // its last comment is well clear of the edge
-			lane = i
-			break
-		}
-	}
-	d.laneFree[lane] = now
-	d.flying = append(d.flying, flyingDanmaku{Danmaku: dm, at: now, lane: lane})
+	d.flying = append(d.flying, flyingDanmaku{Danmaku: dm, at: now, lane: laneUnset})
 	if n := len(d.flying) - liveDanmakuMax; n > 0 {
 		d.flying = append(d.flying[:0], d.flying[n:]...)
 	}
@@ -86,15 +71,33 @@ func (d *liveDanmaku) view(c *ui.Context) {
 	flying := d.flying
 	ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
 		lanes := st.lanes(r.H)
+		d.place(flying, lanes, r.W, size, scroll)
 		for _, dm := range flying {
+			if dm.lane < 0 {
+				continue // every lane was busy as it came
+			}
 			w := textWidth(dm.Text, size)
 			f := float32(now.Sub(dm.at)) / float32(scroll)
 			x := r.X + r.W - f*(r.W+w)
 			y := r.Y + 4 + float32(dm.lane%lanes)*laneH
-			p.Text(x+1, y+1, dm.Text, size, ui.RGBA(0, 0, 0, alpha/2))
-			p.Text(x, y, dm.Text, size, ui.RGBA(uint8(dm.Color>>16), uint8(dm.Color>>8), uint8(dm.Color), alpha))
+			drawDanmaku(p, x, y, dm.Text, size, dm.Color, alpha)
 		}
 	})
+}
+
+// place gives those of flying without a lane one (placeScrolling).
+func (d *liveDanmaku) place(flying []flyingDanmaku, lanes int, width, size float32, scroll time.Duration) {
+	if len(flying) == 0 {
+		return
+	}
+	slots := make([]scrollSlot, len(flying))
+	for i, dm := range flying {
+		slots[i] = scrollSlot{at: dm.at.Sub(flying[0].at), w: textWidth(dm.Text, size), lane: dm.lane}
+	}
+	placeScrolling(slots, lanes, width, scroll)
+	for i := range flying {
+		flying[i].lane = slots[i].lane
+	}
 }
 
 // chatReader is what reads the room's chat: the site, or the platform's
@@ -177,8 +180,7 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 		}
 		return false
 	}
-	field := ui.TextInput(c.Key("dm-draft"), &pw.dmDraft).Placeholder("发个弹幕，回车发送").Width(180).
-		Radius(pillRadius).PaddingX(14).Background(ui.RGBA(255, 255, 255, 0.12)).BorderColor(ui.Transparent)
+	field := barDanmakuField(c, &pw.dmDraft)
 	typing = field.Focused() || pw.dmDraft != ""
 	if !field.Submitted() || pw.sending {
 		return typing
