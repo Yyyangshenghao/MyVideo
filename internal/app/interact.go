@@ -525,5 +525,5 @@ func (d *danmakuLayer) add(dm vod.Danmaku) {
 	i := int(dm.At / d.p.DanmakuSegmentLength())
 	seg := append(d.segs[i], dm)
 	sort.Slice(seg, func(a, b int) bool { return seg[a].At < seg[b].At })
-	d.segs[i] = seg
+	d.segs[i], d.dups[i] = seg, repeats(seg) // the marks follow the danmaku they are of
 }

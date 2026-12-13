@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -108,13 +108,29 @@ type danmakuLayer struct {
 	late    time.Duration           // the most any flying set off after it came, held a while maybe
 	mine    map[vod.Danmaku]bool    // those sent from here, framed and never left out
 	hov     dmHover
+
+	texts dmTexts         // the text of those showing, shaped
+	filt  dmFilter        // what shown was worked out for
+	shown map[int][]uint8 // whether each of segs shows, dmHidden…, by segment
+
+	// Kept from frame to frame rather than made again in each.
+	due             []vod.Danmaku
+	dueKeys         []stillKey
+	dueMine         []bool
+	stillLane       []int
+	stillNext       map[stillKey]int
+	stillUsed       map[[2]int]bool
+	slots, scrollAt []scrollSlot
+	slotOf          []int
+	scrollsNext     map[stillKey]scrollSlot
 }
 
 // stillKey is a comment: its segment and index in it.
 type stillKey struct{ seg, i int }
 
 func newDanmakuLayer(ctx context.Context, p vod.Provider, partID string, style *danmakuPrefs, update func(func())) *danmakuLayer {
-	return &danmakuLayer{ctx: ctx, p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, still: map[stillKey]int{}, scrolls: map[stillKey]scrollSlot{}, mine: map[vod.Danmaku]bool{}, update: update, on: true, style: style}
+	return &danmakuLayer{ctx: ctx, p: p, partID: partID, segs: map[int][]vod.Danmaku{}, dups: map[int][]bool{}, loading: map[int]bool{}, still: map[stillKey]int{}, scrolls: map[stillKey]scrollSlot{}, mine: map[vod.Danmaku]bool{}, update: update, on: true, style: style,
+		shown: map[int][]uint8{}, stillNext: map[stillKey]int{}, stillUsed: map[[2]int]bool{}, scrollsNext: map[stillKey]scrollSlot{}}
 }
 
 // want reads segment i if it is not read or reading.
@@ -139,27 +155,116 @@ func (d *danmakuLayer) want(i int) {
 	}()
 }
 
-// view draws the comments due at pos over the whole of its parent; the
-// one under the pointer stops, with its bar (dmHover).
-func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host dmHost) {
+// dmFrameRate is how often flying danmaku are drawn: as smooth to the eye
+// as the display's 120 a second, at half the work.
+const dmFrameRate = 60
+
+// view draws the comments due at the playing position over the whole of
+// its parent; the one under the pointer stops, with its bar (dmHover).
+// Only the layer is painted again as they fly, at dmFrameRate, reading
+// pos and playing as it paints: the window's view is not built again for
+// them, so what it was built with may be out of date.
+func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing func() bool, host dmHost) {
 	if !d.on {
 		d.hov.release()
 		return
 	}
+	st := d.style
+	layer := ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
+		Cursor(ui.CursorPointer)
+	d.hov.selectable(layer, !st.NoSelect)
+	if released, key, at := d.hov.track(layer); released {
+		// Let go of, it sets off again from where it stopped.
+		if sl, ok := d.scrolls[key]; ok && sl.lane >= 0 {
+			f := resume(at.X, sl.w, d.hov.size.W)
+			sl.start = pos() - time.Duration(float64(f)*float64(st.scroll()))
+			d.scrolls[key] = sl
+		}
+	}
+	layer.Draw(func(p *ui.Painter, r ui.Rect) {
+		wait := d.paint(p, r, pos())
+		switch {
+		case !playing():
+		case wait < 100*time.Millisecond:
+			p.AnimationFrameRate(dmFrameRate)
+		default:
+			// None flying: painted again as the next comes, a quarter of
+			// the wait on (it is the video's time, which may run at 3×), or
+			// to read the segment after, as nothing else may wake a quiet
+			// window (nativeSurface.picture).
+			p.After(min(wait/4, time.Second))
+		}
+	})
+	d.hov.barView(c, host) // over the layer, which paints over what it holds
+}
+
+// dmFilter is what decides which danmaku show, as shown last worked it
+// out: a change works it out again.
+type dmFilter struct {
+	block                                  []string
+	merge, hideScroll, hideTop, hideBottom bool
+	hideColor                              bool
+	mine                                   int // how many were sent from here
+}
+
+func (f *dmFilter) same(st *danmakuPrefs, mine int) bool {
+	return f.merge == st.Merge && f.hideScroll == st.HideScroll && f.hideTop == st.HideTop && f.hideBottom == st.HideBottom &&
+		f.hideColor == st.HideColor && f.mine == mine && slices.Equal(f.block, st.Block)
+}
+
+// Whether a danmaku of a segment shows (dmFilter).
+const (
+	dmHidden = iota
+	dmShown
+	dmMine // sent from here: framed, and never left out
+)
+
+// shownIn is whether each of segment j's danmaku shows, worked out once
+// for its danmaku and the filter.
+func (d *danmakuLayer) shownIn(j int, st *danmakuPrefs) []uint8 {
+	seg, dups := d.segs[j], d.dups[j]
+	v := d.shown[j]
+	if len(v) == len(seg) {
+		return v
+	}
+	v = make([]uint8, len(seg))
+	for k, dm := range seg {
+		switch {
+		case d.mine[dm]:
+			v[k] = dmMine
+		case st.Merge && k < len(dups) && dups[k], st.blocked(dm.Text, ""), st.hidden(dm.Mode, dm.Color):
+			v[k] = dmHidden
+		default:
+			v[k] = dmShown
+		}
+	}
+	d.shown[j] = v
+	return v
+}
+
+// paint draws the comments due at pos in r, reporting how long until one
+// shows: 0 while any is on screen or waiting for a lane.
+func (d *danmakuLayer) paint(p *ui.Painter, r ui.Rect, pos time.Duration) time.Duration {
+	st := d.style
 	seg := d.p.DanmakuSegmentLength()
 	i := int(pos / seg)
 	d.want(i)
 	if pos%seg > seg-30*time.Second {
 		d.want(i + 1)
 	}
-	st := d.style
-	scroll, size, laneH := st.scroll(), st.size(), st.lane()
+	if !d.filt.same(st, len(d.mine)) {
+		d.filt = dmFilter{block: slices.Clone(st.Block), merge: st.Merge, hideScroll: st.HideScroll, hideTop: st.HideTop,
+			hideBottom: st.HideBottom, hideColor: st.HideColor, mine: len(d.mine)}
+		clear(d.shown)
+	}
+	scroll, size, laneH, alpha := st.scroll(), st.size(), st.lane(), st.opacity()
+	d.texts.begin(st, size, alpha)
 	held := func(k stillKey) bool { return d.hov.on && d.hov.held == k }
-	var due []vod.Danmaku
-	var dueKeys []stillKey // beside due
+	due, dueKeys, dueMine := d.due[:0], d.dueKeys[:0], d.dueMine[:0]
 	back := max(scroll+max(danmakuWait(scroll), d.late), danmakuStill)
 	for _, j := range []int{i - 1, i} {
-		seg, dups := d.segs[j], d.dups[j]
+		seg := d.segs[j]
+		shown := d.shownIn(j, st)
 		// Sorted by time: skip those long gone rather than walk them each frame.
 		from := sort.Search(len(seg), func(k int) bool { return pos-seg[k].At < back })
 		for k, dm := range seg[from:] {
@@ -167,10 +272,11 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 			if age < 0 {
 				break
 			}
-			key := stillKey{j, from + k}
-			if !d.mine[dm] && (st.Merge && from+k < len(dups) && dups[from+k] || st.blocked(dm.Text, "") || st.hidden(dm.Mode, dm.Color)) {
+			show := shown[from+k]
+			if show == dmHidden {
 				continue
 			}
+			key := stillKey{j, from + k}
 			keep := age < danmakuStill
 			if !isStill(dm) {
 				keep = age < scroll+danmakuWait(scroll) // it may wait for a lane
@@ -181,15 +287,20 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 			if keep || held(key) {
 				due = append(due, dm)
 				dueKeys = append(dueKeys, key)
+				dueMine = append(dueMine, show == dmMine)
 			}
 		}
 	}
+	d.due, d.dueKeys, d.dueMine = due, dueKeys, dueMine
 	// A top or bottom one keeps the lane it came in on until it goes, so
 	// those below do not move up as one above ends; a new one takes the
 	// first lane free.
-	stillLane := make([]int, len(due))
-	kept := map[stillKey]int{}
-	used := map[[2]int]bool{} // mode, lane
+	stillLane := slices.Grow(d.stillLane[:0], len(due))[:len(due)]
+	d.stillLane = stillLane
+	kept := d.stillNext
+	clear(kept)
+	used := d.stillUsed
+	clear(used)
 	for n, k := range dueKeys {
 		if l, ok := d.still[k]; ok && isStill(due[n]) {
 			kept[k], stillLane[n] = l, l
@@ -207,115 +318,85 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 		kept[k], stillLane[n] = l, l
 		used[[2]int{due[n].Mode, l}] = true
 	}
-	d.still = kept
-	if playing {
-		c.AnimationFrame()
+	d.still, d.stillNext = kept, d.still
+
+	d.hov.hits = d.hov.hits[:0]
+	lanes := st.lanes(r.H)
+	// A scrolling one takes its lane, and when it sets off, as it comes
+	// and keeps them.
+	slots, slotOf := d.slots[:0], d.slotOf[:0] // slotOf: the index in due of each of slots
+	for n, dm := range due {
+		if isStill(dm) {
+			continue
+		}
+		sl, ok := d.scrolls[dueKeys[n]]
+		if !ok {
+			sl = scrollSlot{at: dm.At, w: d.texts.get(dm.Text, dm.Color).w, lane: laneUnset, mine: dueMine[n]}
+		}
+		slots = append(slots, sl)
+		slotOf = append(slotOf, n)
 	}
-	alpha := st.opacity()
-	layer := ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
-		Cursor(ui.CursorPointer)
-	d.hov.selectable(layer, !st.NoSelect)
-	if released, key, at := d.hov.track(layer); released {
-		// Let go of, it sets off again from where it stopped.
-		if sl, ok := d.scrolls[key]; ok && sl.lane >= 0 {
-			f := resume(at.X, sl.w, d.hov.size.W)
-			sl.start = pos - time.Duration(float64(f)*float64(scroll))
-			d.scrolls[key] = sl
-		}
+	d.slots, d.slotOf = slots, slotOf
+	placeScrolling(slots, lanes, r.W, scroll, st.limit(lanes))
+	scrollAt := slices.Grow(d.scrollAt[:0], len(due))[:len(due)]
+	d.scrollAt = scrollAt
+	flying := d.scrollsNext
+	clear(flying)
+	d.late = 0
+	for m, sl := range slots {
+		scrollAt[slotOf[m]] = sl
+		flying[dueKeys[slotOf[m]]] = sl
+		d.late = max(d.late, sl.start-sl.at)
 	}
-	layer.Draw(func(p *ui.Painter, r ui.Rect) {
-		d.hov.hits = d.hov.hits[:0]
-		lanes := st.lanes(r.H)
-		// A scrolling one takes its lane, and when it sets off, as it comes
-		// and keeps them.
-		var slots []scrollSlot
-		var slotOf []int // the index in due of each of slots
-		for n, dm := range due {
-			if isStill(dm) {
-				continue
-			}
-			sl, ok := d.scrolls[dueKeys[n]]
-			if !ok {
-				sl = scrollSlot{at: dm.At, w: textWidth(dm.Text, size), lane: laneUnset, mine: d.mine[dm]}
-			}
-			slots = append(slots, sl)
-			slotOf = append(slotOf, n)
-		}
-		placeScrolling(slots, lanes, r.W, scroll, st.limit(lanes))
-		scrollAt := make([]scrollSlot, len(due))
-		flying := make(map[stillKey]scrollSlot, len(slots))
-		d.late = 0
-		for m, sl := range slots {
-			scrollAt[slotOf[m]] = sl
-			flying[dueKeys[slotOf[m]]] = sl
-			d.late = max(d.late, sl.start-sl.at)
-		}
-		d.scrolls = flying
-		for n, dm := range due {
-			key := dueKeys[n]
-			w := textWidth(dm.Text, size)
-			var x, y float32
-			switch dm.Mode {
-			case 5: // top
-				x, y = r.X+(r.W-w)/2, r.Y+4+float32(stillLane[n]%lanes)*laneH
-			case 4: // bottom
-				x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(stillLane[n]%lanes)*laneH
+	d.scrolls, d.scrollsNext = flying, d.scrolls
+	for n, dm := range due {
+		key := dueKeys[n]
+		t := d.texts.get(dm.Text, dm.Color)
+		w := t.w
+		var x, y float32
+		switch dm.Mode {
+		case 5: // top
+			x, y = r.X+(r.W-w)/2, r.Y+4+float32(stillLane[n]%lanes)*laneH
+		case 4: // bottom
+			x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(stillLane[n]%lanes)*laneH
+		default:
+			sl := scrollAt[n]
+			f := float32(pos-sl.start) / float32(scroll)
+			switch {
+			case sl.lane < 0:
+				continue // dropped
+			case held(key):
+				x = r.X + d.hov.r.X // stopped where the pointer caught it
+			case f < 0 || f >= 1:
+				continue // waiting for its lane, or gone
 			default:
-				sl := scrollAt[n]
-				f := float32(pos-sl.start) / float32(scroll)
-				switch {
-				case sl.lane < 0:
-					continue // dropped
-				case held(key):
-					x = r.X + d.hov.r.X // stopped where the pointer caught it
-				case f < 0 || f >= 1:
-					continue // waiting for its lane, or gone
-				default:
-					x = r.X + r.W - f*(r.W+w)
-				}
-				y = r.Y + 4 + float32(sl.lane%lanes)*laneH
+				x = r.X + r.W - f*(r.W+w)
 			}
-			tw, th := drawDanmaku(p, x, y, dm.Text, st, size, dm.Color, alpha, d.mine[dm], held(key))
-			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, key, dm.Text, "")
+			y = r.Y + 4 + float32(sl.lane%lanes)*laneH
 		}
-	})
-	d.hov.barView(c, host) // over the layer, which paints over what it holds
+		drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key))
+		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, key, dm.Text, "")
+	}
+	if len(due) > 0 {
+		return 0
+	}
+	return d.next(pos)
+}
+
+// next is how long after pos the next comment comes, in its segment or
+// the one after as read, or a long while for none.
+func (d *danmakuLayer) next(pos time.Duration) time.Duration {
+	i := int(pos / d.p.DanmakuSegmentLength())
+	for _, seg := range [][]vod.Danmaku{d.segs[i], d.segs[i+1]} {
+		k := sort.Search(len(seg), func(k int) bool { return seg[k].At >= pos })
+		if k < len(seg) {
+			return seg[k].At - pos
+		}
+	}
+	return time.Hour
 }
 
 func isStill(dm vod.Danmaku) bool { return dm.Mode == 4 || dm.Mode == 5 }
-
-// drawDanmaku draws s at (x, y) in st's font and color 0xRRGGBB, set off
-// the picture as st's 描边类型 has it, so that it reads over any picture:
-// dark around light text, light around dark. One sent from here is
-// framed, as B 站 frames one's own; the one held is lit (dmHover). It
-// reports the size drawn.
-func drawDanmaku(p *ui.Painter, x, y float32, s string, st *danmakuPrefs, size float32, color uint32, alpha float32, mine, held bool) (w, h float32) {
-	r, g, b := uint8(color>>16), uint8(color>>8), uint8(color)
-	edge := ui.RGBA(0, 0, 0, alpha*0.85)
-	if 299*int(r)+587*int(g)+114*int(b) < 60000 { // under about a quarter bright
-		edge = ui.RGBA(255, 255, 255, alpha*0.85)
-	}
-	span := ui.Span{Text: s, Font: st.Font, Size: size, Color: ui.RGBA(r, g, b, alpha)}
-	switch int(st.Edge) {
-	case edgeHeavy:
-		span.Stroke = ui.NewTextStroke(max(1.5, size*0.11), edge.Alpha(alpha))
-		span.Shadow = ui.NewTextShadow(0, 0, max(2, size*0.12), edge.Alpha(alpha))
-	case edgeShadow:
-		off := max(1, size*0.06)
-		span.Shadow = ui.NewTextShadow(off, off, size*0.02, edge)
-	default:
-		span.Stroke = ui.NewTextStroke(max(1, size*0.07), edge)
-	}
-	if held {
-		w, h = p.MeasureText(0, span)
-		drawHeld(p, x, y, w, h)
-	}
-	w, h = p.RichText(x, y, 0, span)
-	if mine {
-		p.Stroke(ui.Rect{X: x - 5, Y: y - 2, W: w + 10, H: h + 4}, ui.RGBA(255, 255, 255, max(alpha, 0.6)), 4, 1.5)
-	}
-	return w, h
-}
 
 const (
 	laneUnset   = -1 // not yet given a lane
@@ -399,20 +480,4 @@ func onScreen(slots []scrollSlot, at, scroll time.Duration) int {
 func clearAt(t *scrollSlot, w, width float32, scroll time.Duration) time.Duration {
 	f := max((t.w+danmakuGap)/(width+t.w), w/(width+w))
 	return t.start + time.Duration(float64(f)*float64(scroll))
-}
-
-// textWidth estimates s's width at size: wide for CJK, narrow for Latin.
-func textWidth(s string, size float32) float32 {
-	var w float32
-	for _, r := range s {
-		if r < 0x2E80 {
-			w += size * 0.55
-		} else {
-			w += size
-		}
-	}
-	if w == 0 {
-		w = float32(utf8.RuneCountInString(s)) * size
-	}
-	return w
 }

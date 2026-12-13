@@ -593,7 +593,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		return
 	}
 	if vw.danmaku != nil {
-		vw.danmaku.view(c, pl.Position(), !pl.Paused(), dmHost{vw.app, vw.say})
+		vw.danmaku.view(c, pl.Position, func() bool { return !pl.Paused() }, dmHost{vw.app, vw.say})
 	}
 	if pl.Seeking() {
 		ui.Spinner(c).Absolute()

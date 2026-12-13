@@ -1,0 +1,114 @@
+package app
+
+// Danmaku drawn each frame cost what their text costs to draw: shaped
+// once, as it first shows, in the style it shows in, and from then on its
+// glyphs only placed (Painter.TextLayout), rather than looked up and
+// matched as Painter.RichText does each time, whose cache a busy room
+// overflows.
+
+import (
+	"cmp"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// dmText is a danmaku's text shaped, and its size.
+type dmText struct {
+	layout *ui.TextLayout
+	w, h   float32
+	used   uint32 // the frame it was last asked for in
+}
+
+type dmTextKey struct {
+	text  string
+	color uint32 // 0xRRGGBB
+}
+
+// dmTextStyle is what danmaku shapes depend on: a change shapes them all
+// again.
+type dmTextStyle struct {
+	font        string // the family, the app's where 弹幕字体 has none
+	size, alpha float32
+	edge        float64
+}
+
+// dmTexts is a danmaku layer's shapes, by text and color.
+type dmTexts struct {
+	style dmTextStyle
+	m     map[dmTextKey]*dmText
+	frame uint32
+}
+
+// dmTextKeep is how many frames a shape no frame asked for is kept: some
+// seconds, for one held or seeked back to.
+const dmTextKeep = 600
+
+// begin starts a frame drawn in st at size and alpha.
+func (t *dmTexts) begin(st *danmakuPrefs, size, alpha float32) {
+	s := dmTextStyle{font: cmp.Or(st.Font, appTheme.Font), size: size, alpha: alpha, edge: st.Edge}
+	t.frame++
+	if t.m == nil || s != t.style {
+		t.style, t.m = s, map[dmTextKey]*dmText{}
+		return
+	}
+	if t.frame%dmTextKeep == 0 {
+		for k, e := range t.m {
+			if t.frame-e.used > dmTextKeep {
+				delete(t.m, k)
+			}
+		}
+	}
+}
+
+// get returns s in color 0xRRGGBB, shaped the first time it is asked for.
+func (t *dmTexts) get(s string, color uint32) *dmText {
+	if t.m == nil { // asked before any frame began
+		t.m = map[dmTextKey]*dmText{}
+	}
+	k := dmTextKey{s, color}
+	e := t.m[k]
+	if e == nil {
+		l := ui.ShapeRichText([]ui.Span{danmakuSpan(s, &t.style, color)}, ui.Font{Family: t.style.font, Size: t.style.size}, 0)
+		w, h := l.Size()
+		e = &dmText{layout: l, w: w, h: h}
+		t.m[k] = e
+	}
+	e.used = t.frame
+	return e
+}
+
+// danmakuSpan is s in color 0xRRGGBB set off the picture as st's 描边类型
+// has it, so that it reads over any picture: dark around light text, light
+// around dark.
+func danmakuSpan(s string, st *dmTextStyle, color uint32) ui.Span {
+	r, g, b := uint8(color>>16), uint8(color>>8), uint8(color)
+	alpha, size := st.alpha, st.size
+	edge := ui.RGBA(0, 0, 0, alpha*0.85)
+	if 299*int(r)+587*int(g)+114*int(b) < 60000 { // under about a quarter bright
+		edge = ui.RGBA(255, 255, 255, alpha*0.85)
+	}
+	span := ui.Span{Text: s, Size: size, Color: ui.RGBA(r, g, b, alpha)}
+	switch int(st.edge) {
+	case edgeHeavy:
+		span.Stroke = ui.NewTextStroke(max(1.5, size*0.11), edge.Alpha(alpha))
+		span.Shadow = ui.NewTextShadow(0, 0, max(2, size*0.12), edge.Alpha(alpha))
+	case edgeShadow:
+		off := max(1, size*0.06)
+		span.Shadow = ui.NewTextShadow(off, off, size*0.02, edge)
+	default:
+		span.Stroke = ui.NewTextStroke(max(1, size*0.07), edge)
+	}
+	return span
+}
+
+// drawDanmaku draws t at (x, y), at alpha. One sent from here is framed,
+// as B 站 frames one's own; the one held is lit (dmHover).
+func drawDanmaku(p *ui.Painter, x, y float32, t *dmText, alpha float32, mine, held bool) {
+	if held {
+		drawHeld(p, x, y, t.w, t.h)
+	}
+	p.TextLayout(t.layout, x, y, ui.Color{})
+	if mine {
+		p.Stroke(ui.Rect{X: x - 5, Y: y - 2, W: t.w + 10, H: t.h + 4}, ui.RGBA(255, 255, 255, max(alpha, 0.6)), 4, 1.5)
+	}
+}

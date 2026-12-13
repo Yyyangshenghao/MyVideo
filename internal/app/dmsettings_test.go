@@ -108,6 +108,7 @@ func TestDanmakuMenu(t *testing.T) {
 // the menu's segments choose it.
 func TestDanmakuEdges(t *testing.T) {
 	styles := []danmakuPrefs{{Edge: edgeHeavy}, {Edge: edgeStroke}, {Edge: edgeShadow}}
+	texts := make([]dmTexts, len(styles))
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(appTheme)
 		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
@@ -115,8 +116,9 @@ func TestDanmakuEdges(t *testing.T) {
 			p.Fill(ui.Rect{X: r.W / 2, Y: 0, W: r.W / 2, H: r.H}, ui.RGB(40, 60, 90), 0)
 			for i := range styles {
 				y := 20 + float32(i)*50
-				drawDanmaku(p, 20, y, "白色弹幕 Hello 666", &styles[i], 25, 0xFFFFFF, 0.9, false, false)
-				drawDanmaku(p, 300, y, "黄色弹幕 太秀了", &styles[i], 25, 0xFFE040, 0.9, false, false)
+				texts[i].begin(&styles[i], 25, 0.9)
+				drawDanmaku(p, 20, y, texts[i].get("白色弹幕 Hello 666", 0xFFFFFF), 0.9, false, false)
+				drawDanmaku(p, 300, y, texts[i].get("黄色弹幕 太秀了", 0xFFE040), 0.9, false, false)
 			}
 		})
 	}, 560, 170)

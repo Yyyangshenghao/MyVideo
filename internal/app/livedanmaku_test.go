@@ -14,7 +14,8 @@ func TestLiveDanmakuLanes(t *testing.T) {
 		d.add(site.Danmaku{Text: "x"}, now)
 	}
 	d.add(site.Danmaku{Text: "x"}, now.Add(danmakuScroll))
-	d.place(d.flying, 3, 800, danmakuSize, danmakuScroll)
+	d.texts.begin(d.style, danmakuSize, 1)
+	d.place(d.flying, 3, 800, danmakuScroll)
 	for i, want := range []int{0, 1, 2, 0, 0} {
 		if got := d.flying[i].lane; got != want {
 			t.Fatalf("comment %d: lane %d, want %d", i, got, want)
