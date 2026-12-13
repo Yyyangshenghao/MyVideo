@@ -422,8 +422,8 @@ type scrollSlot struct {
 // last comment there, or catching it up before it leaves a picture width
 // wide; when every lane is busy, the lane that clears soonest, setting off
 // as it does, so long as that is within danmakuWait. Past that it is
-// dropped rather than piled on another, as it is when limit (0 for none)
-// are on screen already (弹幕密度). One's own is never dropped: it sets
+// dropped rather than piled on another, as it is past 弹幕密度's limit (0
+// for none; see crowded). One's own is never dropped: it sets
 // off at once in the lane that clears soonest, over another if it must.
 func placeScrolling(slots []scrollSlot, lanes int, width float32, scroll time.Duration, limit int) {
 	tails := make([]*scrollSlot, lanes) // the last to set off along each lane
@@ -431,7 +431,7 @@ func placeScrolling(slots []scrollSlot, lanes int, width float32, scroll time.Du
 		s := &slots[i]
 		if s.lane == laneUnset {
 			s.lane, s.start = laneDropped, s.at
-			if limit > 0 && !s.mine && onScreen(slots[:i], s.at, scroll) >= limit {
+			if limit > 0 && !s.mine && crowded(slots[:i], s.at, scroll, limit) {
 				continue
 			}
 			best, bestAt := -1, time.Duration(0)
@@ -462,16 +462,24 @@ func placeScrolling(slots []scrollSlot, lanes int, width float32, scroll time.Du
 	}
 }
 
-// onScreen is how many of slots, placed, are on screen or about to set
-// off at at.
-func onScreen(slots []scrollSlot, at, scroll time.Duration) int {
-	n := 0
+// crowded reports whether one coming at at is past limit, given slots
+// placed before it: limit on screen at once, and, so that a busy room does
+// not fill the screen in a burst, leave nothing for a whole crossing and
+// then fill it again as that burst leaves together, a quarter of limit
+// setting off in any quarter of a crossing, spreading those kept evenly.
+func crowded(slots []scrollSlot, at, scroll time.Duration, limit int) bool {
+	window, burst := scroll/4, (limit+3)/4
+	on, recent := 0, 0
 	for _, s := range slots {
-		if s.lane >= 0 && s.start+scroll > at {
-			n++
+		if s.lane < 0 || s.start+scroll <= at {
+			continue
+		}
+		on++
+		if s.start > at-window {
+			recent++
 		}
 	}
-	return n
+	return on >= limit || recent >= burst
 }
 
 // clearAt is the soonest one w wide may set off along the lane t set off

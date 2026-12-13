@@ -91,13 +91,40 @@ func TestPlaceScrollingLimit(t *testing.T) {
 		slots[i] = scrollSlot{at: time.Duration(i) * time.Millisecond, w: 40, lane: laneUnset}
 	}
 	slots[4].mine = true
-	placeScrolling(slots, 4, 800, danmakuScroll, 2)
+	placeScrolling(slots, 4, 800, danmakuScroll, 8)
 	got := []int{}
 	for _, s := range slots {
 		got = append(got, s.lane)
 	}
 	if !slices.Equal(got, []int{0, 1, laneDropped, laneDropped, 2}) {
 		t.Fatalf("lanes %v", got)
+	}
+}
+
+// 弹幕密度 spreads those it keeps from a busy room evenly, rather than
+// filling the screen at once and then leaving it empty for a crossing.
+func TestPlaceScrollingLimitEven(t *testing.T) {
+	const lanes, limit = 10, 10
+	slots := make([]scrollSlot, 300) // ten a second for 30 s
+	for i := range slots {
+		slots[i] = scrollSlot{at: time.Duration(i) * 100 * time.Millisecond, w: 40, lane: laneUnset}
+	}
+	placeScrolling(slots, lanes, 800, danmakuScroll, limit)
+	second := make([]int, 30)
+	for _, s := range slots {
+		if s.lane >= 0 {
+			second[s.start/time.Second]++
+		}
+	}
+	window := int(danmakuScroll / 4 / time.Second)
+	for i := 0; i+window <= len(second); i++ {
+		n := 0
+		for _, c := range second[i : i+window] {
+			n += c
+		}
+		if n == 0 || n > (limit+3)/4 {
+			t.Fatalf("%d set off in seconds %d-%d (per second %v)", n, i, i+window, second)
+		}
 	}
 }
 
