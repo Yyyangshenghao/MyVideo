@@ -66,6 +66,10 @@ func captionBody(c *ui.Context, author, when, words string, open bool, hovered *
 		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.55), Angle: 180})
 	if toggle == nil && onAuthor == nil {
 		col.PassThrough()
+	} else {
+		// Its shade runs down over the controls, which it is stacked over
+		// (swipeCaption): it leaves them the strip they sit in.
+		col.HitTest(func(x, y float32, r ui.Rect) bool { return y < r.Y+r.H-captionLow })
 	}
 	return col.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
