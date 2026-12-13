@@ -1,8 +1,6 @@
 package app
 
 import (
-	"math"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,23 +27,6 @@ var settingsSections = []settingsSection{
 	settingsAbout:    {name: "关于", note: "版本、更新、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
 }
 
-// danmakuChoice is a row of 弹幕 in 设置: chips over labels for values,
-// def the one a zero *v stands for.
-func (a *App) danmakuChoice(c *ui.Context, key, name, note string, v *float64, def float64, labels []string, values []float64) {
-	settingRow(c, "setting-dm-"+key, name, note, func() {
-		chosen, cur := 0, orDefault(*v, def)
-		for i, x := range values {
-			if math.Abs(x-cur) < math.Abs(values[chosen]-cur) {
-				chosen = i
-			}
-		}
-		if chips(c, "setting-dm-chips-"+key, &chosen, -1, labels...) {
-			*v = values[chosen]
-			a.savePrefs()
-		}
-	})
-}
-
 // danmakuSection is 弹幕 in 设置: how danmaku looks in every window.
 func (a *App) danmakuSection(c *ui.Context) {
 	d := &a.danmaku
@@ -57,8 +38,17 @@ func (a *App) danmakuSection(c *ui.Context) {
 		}
 	})
 	for _, k := range danmakuKnobs {
-		a.danmakuChoice(c, k.key, k.name, k.note, k.value(d), k.def, k.labels, k.values)
+		settingRow(c, "setting-dm-"+k.key, k.name, k.note, func() {
+			if k.control(c, "setting-dm", d, 220) {
+				a.savePrefsSoon()
+			}
+		})
 	}
+	settingRow(c, "setting-dm-kinds", "按类型屏蔽", "点亮的类型不显示；自己发的弹幕照常显示", func() {
+		if kindChips(c, "setting-dm-kind", d) {
+			a.savePrefs()
+		}
+	})
 	settingRow(c, "setting-dm-merge", "合并重复弹幕", "5 秒内内容相同的弹幕只显示一条", func() {
 		on := d.Merge
 		if ui.Switch(c.Key("setting-dm-merge-switch"), &on).Label("合并重复弹幕").Changed() {

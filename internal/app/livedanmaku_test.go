@@ -10,33 +10,51 @@ import (
 func TestLiveDanmakuLanes(t *testing.T) {
 	d := newLiveDanmaku(&danmakuPrefs{})
 	now := time.Now()
-	for range 4 { // the fourth finds every lane busy and is not piled on one
+	for range 4 { // the fourth waits for the first lane to clear
 		d.add(site.Danmaku{Text: "x"}, now)
 	}
 	d.add(site.Danmaku{Text: "x"}, now.Add(danmakuScroll))
 	d.place(d.flying, 3, 800, danmakuSize, danmakuScroll)
-	for i, want := range []int{0, 1, 2, laneDropped, 0} {
+	for i, want := range []int{0, 1, 2, 0, 0} {
 		if got := d.flying[i].lane; got != want {
 			t.Fatalf("comment %d: lane %d, want %d", i, got, want)
 		}
 	}
+	if w := d.flying[3].wait; w <= 0 || w > danmakuWait(danmakuScroll) {
+		t.Fatalf("the fourth waits %v, want a moment", w)
+	}
+	if w := d.flying[4].wait; w != 0 {
+		t.Fatalf("one after the lane cleared waits %v", w)
+	}
 }
 
-func TestDanmakuFollows(t *testing.T) {
+// With every lane busy longer than danmakuWait, a comment is dropped rather
+// than piled on another.
+func TestPlaceScrollingDrops(t *testing.T) {
+	slots := make([]scrollSlot, 3)
+	for i := range slots {
+		slots[i] = scrollSlot{w: 400, lane: laneUnset} // long: its lane clears after a third of its crossing
+	}
+	placeScrolling(slots, 2, 800, danmakuScroll, 0)
+	if slots[0].lane != 0 || slots[1].lane != 1 || slots[2].lane != laneDropped {
+		t.Fatalf("lanes %d %d %d, want 0 1 dropped", slots[0].lane, slots[1].lane, slots[2].lane)
+	}
+}
+
+func TestDanmakuClearAt(t *testing.T) {
 	const w, s = 800, danmakuScroll
 	for _, c := range []struct {
 		name   string
-		dt     time.Duration
 		w0, w1 float32
-		want   bool
+		want   time.Duration // after the first set off
 	}{
-		{"at once", 0, 100, 100, false},
-		{"long one not yet clear of the edge", s / 10, 400, 100, false},
-		{"short one clear, same width", s / 5, 100, 100, true},
-		{"much longer one would catch up", s / 5, 100, 600, false},
-		{"after it is gone", s, 100, 600, true},
+		// The first must move its width and the gap clear of the edge.
+		{"same width", 100, 100, s * (100 + danmakuGap) / 900},
+		// The second, longer and so faster, must not catch the first up.
+		{"much longer second", 100, 600, s * 600 / 1400},
 	} {
-		if got := follows(0, c.w0, c.dt, c.w1, w, s); got != c.want {
+		got := clearAt(&scrollSlot{start: time.Second, w: c.w0}, c.w1, w, s) - time.Second
+		if d := got - c.want; d < -time.Millisecond || d > time.Millisecond {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -44,7 +62,7 @@ func TestDanmakuFollows(t *testing.T) {
 
 func TestPlaceScrollingKeepsLanes(t *testing.T) {
 	slots := []scrollSlot{{at: 0, w: 100, lane: 2}, {at: 0, w: 100, lane: laneUnset}}
-	placeScrolling(slots, 3, 800, danmakuScroll)
+	placeScrolling(slots, 3, 800, danmakuScroll, 0)
 	if slots[0].lane != 2 || slots[1].lane != 0 {
 		t.Fatalf("lanes %d, %d; want 2 kept and 0", slots[0].lane, slots[1].lane)
 	}

@@ -342,7 +342,7 @@ func (pw *playerWindow) stage(c *ui.Context) {
 	stage.Children(func() {
 		pw.picture(c)
 		if pw.player != nil {
-			pw.chat.view(c)
+			pw.chat.view(c, dmHost{pw.app, pw.say})
 		}
 		hudTop(c, shown, pw.win, true, func() {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {

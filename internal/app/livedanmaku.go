@@ -12,7 +12,10 @@ import (
 	"myvideo/internal/vod"
 )
 
-const liveDanmakuMax = 120 // comments on screen at once; a busier chat drops the oldest
+const (
+	liveDanmakuMax = 120              // comments on screen at once; a busier chat drops the oldest
+	liveEchoWithin = 20 * time.Second // how long the room may take to echo one sent from here
+)
 
 // liveDanmaku flies a room's chat over the picture as it comes in.
 type liveDanmaku struct {
@@ -20,12 +23,18 @@ type liveDanmaku struct {
 	style  *danmakuPrefs // the App's, read each frame so 设置 shows at once
 	flying []flyingDanmaku
 	said   map[string]time.Time // when each text was last flown, for 合并重复弹幕
+	echo   map[string]time.Time // texts sent from here, flown at once, whose echo is left out
+	nextID int
+	hov    dmHover
 }
 
 type flyingDanmaku struct {
 	site.Danmaku
 	at   time.Time
-	lane int // laneUnset until it is drawn, then its lane or laneDropped
+	lane int           // laneUnset until it is drawn, then its lane or laneDropped
+	wait time.Duration // how long after at it set off, its lane busy
+	id   int           // for dmHover, as stillKey{-1, id}
+	mine bool          // sent from here: framed, never left out
 }
 
 func newLiveDanmaku(style *danmakuPrefs) *liveDanmaku {
@@ -33,9 +42,16 @@ func newLiveDanmaku(style *danmakuPrefs) *liveDanmaku {
 }
 
 // add flies dm from now, in a lane found as it is first drawn; a
-// blocked one, or with 合并重复弹幕 one said just now, is left out.
+// blocked one, of a kind hidden, the echo of one sent from here, or with
+// 合并重复弹幕 one said just now, is left out.
 func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
-	if d.style.blocked(dm.Text, dm.User) {
+	if at, ok := d.echo[dm.Text]; ok {
+		delete(d.echo, dm.Text)
+		if now.Sub(at) <= liveEchoWithin {
+			return
+		}
+	}
+	if d.style.blocked(dm.Text, dm.User) || d.style.hidden(1, dm.Color) {
 		return
 	}
 	if d.style.Merge {
@@ -47,42 +63,92 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 		}
 		d.said[dm.Text] = now
 	}
-	d.flying = append(d.flying, flyingDanmaku{Danmaku: dm, at: now, lane: laneUnset})
+	d.push(flyingDanmaku{Danmaku: dm, at: now})
+}
+
+// addMine flies text, just sent from here, at once and framed, as B 站
+// does, rather than waiting for the room to echo it.
+func (d *liveDanmaku) addMine(text string, now time.Time) {
+	if d.echo == nil || len(d.echo) > 50 {
+		d.echo = map[string]time.Time{}
+	}
+	d.echo[text] = now
+	d.push(flyingDanmaku{Danmaku: site.Danmaku{Text: text, Color: 0xFFFFFF}, at: now, mine: true})
+}
+
+func (d *liveDanmaku) push(f flyingDanmaku) {
+	d.nextID++
+	f.id, f.lane = d.nextID, laneUnset
+	d.flying = append(d.flying, f)
 	if n := len(d.flying) - liveDanmakuMax; n > 0 {
 		d.flying = append(d.flying[:0], d.flying[n:]...)
 	}
 }
 
-// view draws the comments in flight over the whole of its parent.
-func (d *liveDanmaku) view(c *ui.Context) {
+// view draws the comments in flight over the whole of its parent; the one
+// under the pointer stops, with its bar (dmHover).
+func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	now := time.Now()
 	st := d.style
 	scroll, size, laneH := st.scroll(), st.size(), st.lane()
-	i := 0
-	for i < len(d.flying) && now.Sub(d.flying[i].at) >= scroll {
-		i++
+	held := func(id int) bool { return d.hov.on && d.hov.held == stillKey{-1, id} }
+	left := d.flying[:0]
+	for _, dm := range d.flying {
+		gone := now.Sub(dm.at) >= scroll+danmakuWait(scroll)
+		if dm.lane >= 0 {
+			gone = now.Sub(dm.at)-dm.wait >= scroll
+		}
+		if !gone || held(dm.id) {
+			left = append(left, dm)
+		}
 	}
-	d.flying = d.flying[i:]
+	clear(d.flying[len(left):])
+	d.flying = left
 	if !d.on || len(d.flying) == 0 {
+		d.hov.release()
 		return
 	}
 	c.AnimationFrame()
 	alpha := st.opacity()
+	layer := ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
+		HitTest(d.hov.takes).Cursor(ui.CursorPointer)
+	if released, key, at := d.hov.track(layer); released {
+		// Let go of, it sets off again from where it stopped.
+		for i := range d.flying {
+			if dm := &d.flying[i]; dm.id == key.i && dm.lane >= 0 {
+				f := resume(at.X, textWidth(dm.Text, size), d.hov.size.W)
+				dm.wait = now.Sub(dm.at) - time.Duration(float64(f)*float64(scroll))
+			}
+		}
+	}
 	flying := d.flying
-	ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Clip().Draw(func(p *ui.Painter, r ui.Rect) {
+	layer.Draw(func(p *ui.Painter, r ui.Rect) {
+		d.hov.hits = d.hov.hits[:0]
 		lanes := st.lanes(r.H)
 		d.place(flying, lanes, r.W, size, scroll)
 		for _, dm := range flying {
-			if dm.lane < 0 {
-				continue // every lane was busy as it came
+			if !dm.mine && st.blocked(dm.Text, dm.User) {
+				continue // blocked since it came
 			}
 			w := textWidth(dm.Text, size)
-			f := float32(now.Sub(dm.at)) / float32(scroll)
-			x := r.X + r.W - f*(r.W+w)
+			f := float32(now.Sub(dm.at)-dm.wait) / float32(scroll)
+			var x float32
+			switch {
+			case dm.lane < 0:
+				continue // dropped
+			case held(dm.id):
+				x = r.X + d.hov.r.X // stopped where the pointer caught it
+			case f < 0 || f >= 1:
+				continue // waiting for its lane, or gone
+			default:
+				x = r.X + r.W - f*(r.W+w)
+			}
 			y := r.Y + 4 + float32(dm.lane%lanes)*laneH
-			drawDanmaku(p, x, y, dm.Text, size, dm.Color, alpha)
+			tw, th := drawDanmaku(p, x, y, dm.Text, size, dm.Color, alpha, dm.mine, held(dm.id))
+			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, stillKey{-1, dm.id}, dm.Text, dm.User)
 		}
 	})
+	d.hov.barView(c, host) // over the layer, which paints over what it holds
 }
 
 // place gives those of flying without a lane one (placeScrolling).
@@ -92,11 +158,12 @@ func (d *liveDanmaku) place(flying []flyingDanmaku, lanes int, width, size float
 	}
 	slots := make([]scrollSlot, len(flying))
 	for i, dm := range flying {
-		slots[i] = scrollSlot{at: dm.at.Sub(flying[0].at), w: textWidth(dm.Text, size), lane: dm.lane}
+		at := dm.at.Sub(flying[0].at)
+		slots[i] = scrollSlot{at: at, w: textWidth(dm.Text, size), lane: dm.lane, start: at + dm.wait, mine: dm.mine}
 	}
-	placeScrolling(slots, lanes, width, scroll)
-	for i := range flying {
-		flying[i].lane = slots[i].lane
+	placeScrolling(slots, lanes, width, scroll, d.style.limit(lanes))
+	for i, sl := range slots {
+		flying[i].lane, flying[i].wait = sl.lane, sl.start-sl.at
 	}
 }
 
@@ -202,6 +269,7 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 				return
 			}
 			pw.dmDraft = ""
+			pw.chat.addMine(text, time.Now())
 		})
 	}()
 	return typing

@@ -1,0 +1,126 @@
+package app
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"myvideo/internal/site"
+)
+
+// A live danmaku under the pointer stops there with its bar, whose
+// 屏蔽发送者 blocks who sent it, and it then shows no more.
+func TestDanmakuHover(t *testing.T) {
+	a := &App{}
+	d := newLiveDanmaku(&a.danmaku)
+	said := ""
+	host := dmHost{a, func(s string) { said = s }}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Box(c).Fill().Background(ui.RGB(40, 60, 80)).Children(func() {
+			d.view(c, host)
+		})
+	}, 640, 360)
+	d.add(site.Danmaku{User: "路人甲", Text: "这波操作太秀了", Color: 0xFFFFFF}, time.Now().Add(-3*time.Second))
+	d.addMine("我发的弹幕", time.Now().Add(-2*time.Second))
+	tt.Frame()
+	tt.Frame()
+	if len(d.hov.hits) != 2 {
+		t.Fatalf("hits %d, want 2", len(d.hov.hits))
+	}
+	h := d.hov.hits[0]
+	tt.Move(h.r.X+h.r.W/2, h.r.Y+h.r.H/2)
+	tt.Frame()
+	tt.Frame()
+	if !d.hov.on || d.hov.user != "路人甲" {
+		t.Fatalf("not held: %+v", d.hov)
+	}
+	before := d.hov.hits[0].r.X
+	time.Sleep(150 * time.Millisecond)
+	tt.Frame()
+	if x := d.hov.hits[0].r.X; x != before {
+		t.Fatalf("held one moved from %v to %v", before, x)
+	}
+	shotTo(t, tt, "danmaku-hover.png")
+	if err := tt.Click("屏蔽发送者"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(a.danmaku.Block, "路人甲") || said == "" {
+		t.Fatalf("block %v, said %q", a.danmaku.Block, said)
+	}
+	tt.Frame()
+	for _, h := range d.hov.hits {
+		if h.user == "路人甲" {
+			t.Fatal("a blocked sender's danmaku still shows")
+		}
+	}
+}
+
+// One's own danmaku shows at once and framed, and the room's echo of it
+// is left out.
+func TestLiveDanmakuMine(t *testing.T) {
+	d := newLiveDanmaku(&danmakuPrefs{HideScroll: true})
+	now := time.Now()
+	d.addMine("hi", now)
+	d.add(site.Danmaku{Text: "hi"}, now.Add(time.Second))
+	if len(d.flying) != 1 || !d.flying[0].mine {
+		t.Fatalf("flying %+v, want only one's own", d.flying)
+	}
+}
+
+func TestDanmakuHidden(t *testing.T) {
+	st := &danmakuPrefs{HideTop: true, HideColor: true}
+	for _, c := range []struct {
+		mode  int
+		color uint32
+		want  bool
+	}{{1, 0xFFFFFF, false}, {5, 0xFFFFFF, true}, {4, 0xFFFFFF, false}, {1, 0xFF0000, true}, {1, 0, false}} {
+		if got := st.hidden(c.mode, c.color); got != c.want {
+			t.Errorf("hidden(%d, %06x) = %v, want %v", c.mode, c.color, got, c.want)
+		}
+	}
+}
+
+// 弹幕密度 leaves out those past its limit, but never one's own.
+func TestPlaceScrollingLimit(t *testing.T) {
+	slots := make([]scrollSlot, 5)
+	for i := range slots {
+		slots[i] = scrollSlot{at: time.Duration(i) * time.Millisecond, w: 40, lane: laneUnset}
+	}
+	slots[4].mine = true
+	placeScrolling(slots, 4, 800, danmakuScroll, 2)
+	got := []int{}
+	for _, s := range slots {
+		got = append(got, s.lane)
+	}
+	if !slices.Equal(got, []int{0, 1, laneDropped, laneDropped, 2}) {
+		t.Fatalf("lanes %v", got)
+	}
+}
+
+func TestDanmakuSettingsMenu(t *testing.T) {
+	a := &App{}
+	var b barState
+	b.dmSetOpen = true
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Column(c).Fill().Background(ui.RGB(30, 30, 30)).Justify(ui.End).Padding(10).Children(func() {
+			ui.Row(c).Height(44).Children(func() { barDanmakuSettings(c, a, &b) })
+		})
+	}, 380, 620)
+	for range 5 {
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+	}
+	shotTo(t, tt, "danmaku-settings.png")
+	if err := tt.Click("顶部"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.danmaku.HideTop {
+		t.Fatal("顶部 not hidden after its chip")
+	}
+}

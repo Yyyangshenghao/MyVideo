@@ -521,6 +521,7 @@ func (vw *videoWindow) noticeView(c *ui.Context) {
 
 // add shows a danmaku just sent, at once.
 func (d *danmakuLayer) add(dm vod.Danmaku) {
+	d.mine[dm] = true
 	i := int(dm.At / d.p.DanmakuSegmentLength())
 	seg := append(d.segs[i], dm)
 	sort.Slice(seg, func(a, b int) bool { return seg[a].At < seg[b].At })
