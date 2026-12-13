@@ -111,7 +111,8 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	c.AnimationFrame()
 	alpha := st.opacity()
 	layer := ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
-		HitTest(d.hov.takes).Cursor(ui.CursorPointer)
+		Cursor(ui.CursorPointer)
+	d.hov.selectable(layer, !st.NoSelect)
 	if released, key, at := d.hov.track(layer); released {
 		// Let go of, it sets off again from where it stopped.
 		for i := range d.flying {
@@ -144,7 +145,7 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 				x = r.X + r.W - f*(r.W+w)
 			}
 			y := r.Y + 4 + float32(dm.lane%lanes)*laneH
-			tw, th := drawDanmaku(p, x, y, dm.Text, size, dm.Color, alpha, dm.mine, held(dm.id))
+			tw, th := drawDanmaku(p, x, y, dm.Text, st.Font, size, dm.Color, alpha, dm.mine, held(dm.id))
 			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, stillKey{-1, dm.id}, dm.Text, dm.User)
 		}
 	})

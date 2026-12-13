@@ -12,19 +12,21 @@ type settingsSection struct {
 }
 
 const (
-	settingsAccounts = iota // 平台与账号
-	settingsHotkeys         // 全局快捷键
-	settingsPlayback        // 播放
-	settingsDanmaku         // 弹幕
-	settingsAbout           // 关于
+	settingsAccounts   = iota // 平台与账号
+	settingsHotkeys           // 全局快捷键
+	settingsPlayback          // 播放
+	settingsDanmaku           // 弹幕
+	settingsAppearance        // 外观
+	settingsAbout             // 关于
 )
 
 var settingsSections = []settingsSection{
-	settingsAccounts: {name: "平台与账号", note: "关掉的平台不出现在切换菜单里，至少留一个", icon: iconSettings, view: (*App).manageSection},
-	settingsHotkeys:  {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
-	settingsPlayback: {name: "播放", note: "播放窗口怎么开，直播和视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
-	settingsDanmaku:  {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
-	settingsAbout:    {name: "关于", note: "版本、更新、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
+	settingsAccounts:   {name: "平台与账号", note: "关掉的平台不出现在切换菜单里，至少留一个", icon: iconSettings, view: (*App).manageSection},
+	settingsHotkeys:    {name: "全局快捷键", note: "MyVideo 在后台时也有效。点按键录制新组合，Esc 取消", icon: iconKeyboard, view: (*App).hotkeySection},
+	settingsPlayback:   {name: "播放", note: "播放窗口怎么开，直播和视频用什么清晰度", icon: iconWindows, view: (*App).playbackSection},
+	settingsDanmaku:    {name: "弹幕", note: "直播和视频、所有平台通用，改了正在播的窗口也立刻生效", icon: iconDanmakuOn, view: (*App).danmakuSection},
+	settingsAppearance: {name: "外观", note: "界面和文字的样子，改了所有窗口立刻生效", icon: iconFont, view: (*App).appearanceSection},
+	settingsAbout:      {name: "关于", note: "版本、更新、诊断信息、缓存与设置备份", icon: iconInfo, view: (*App).aboutSection},
 }
 
 // danmakuSection is 弹幕 in 设置: how danmaku looks in every window.
@@ -49,11 +51,24 @@ func (a *App) danmakuSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	settingRow(c, "setting-dm-select", "弹幕可选中", "鼠标移到弹幕上会停住，可复制或屏蔽；关闭后点弹幕等于点画面", func() {
+		on := !d.NoSelect
+		if ui.Switch(c.Key("setting-dm-select-switch"), &on).Label("弹幕可选中").Changed() {
+			d.NoSelect = !on
+			a.savePrefs()
+		}
+	})
 	settingRow(c, "setting-dm-merge", "合并重复弹幕", "5 秒内内容相同的弹幕只显示一条", func() {
 		on := d.Merge
 		if ui.Switch(c.Key("setting-dm-merge-switch"), &on).Label("合并重复弹幕").Changed() {
 			d.Merge = on
 			a.savePrefs()
+		}
+	})
+	settingRow(c, "setting-dm-font", "弹幕字体", "默认和界面用同一种字体", func() {
+		if fontPicker(c, &a.dmFontPick, "setting-dm-font-picker", "弹幕字体", fontFollowApp, &d.Font, 220) {
+			a.savePrefs()
+			a.redrawAll()
 		}
 	})
 	a.blockWords(c)

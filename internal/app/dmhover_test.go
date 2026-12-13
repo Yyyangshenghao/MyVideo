@@ -124,3 +124,24 @@ func TestDanmakuSettingsMenu(t *testing.T) {
 		t.Fatal("顶部 not hidden after its chip")
 	}
 }
+
+// With 弹幕可选中 off, the pointer goes through a danmaku: none is held.
+func TestDanmakuNoSelect(t *testing.T) {
+	a := &App{}
+	a.danmaku.NoSelect = true
+	d := newLiveDanmaku(&a.danmaku)
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Box(c).Fill().Children(func() { d.view(c, dmHost{a, func(string) {}}) })
+	}, 640, 360)
+	d.add(site.Danmaku{User: "路人甲", Text: "这波操作太秀了"}, time.Now().Add(-3*time.Second))
+	tt.Frame()
+	tt.Frame()
+	h := d.hov.hits[0]
+	tt.Move(h.r.X+h.r.W/2, h.r.Y+h.r.H/2)
+	tt.Frame()
+	tt.Frame()
+	if d.hov.on {
+		t.Fatal("a danmaku was held with 弹幕可选中 off")
+	}
+}

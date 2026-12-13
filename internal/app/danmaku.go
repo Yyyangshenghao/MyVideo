@@ -30,12 +30,15 @@ type danmakuPrefs struct {
 	Block   []string `json:"block,omitempty"`   // words whose danmaku are not shown (dmfilter.go)
 	Merge   bool     `json:"merge,omitempty"`   // the same words within dmMergeWithin shown once
 	Density float64  `json:"density,omitempty"` // scrolling ones on screen per lane at most; 0 is no limit
+	Font    string   `json:"font,omitempty"`    // family; "" the app's
 
 	// 按类型屏蔽: the kinds not shown, as B 站's.
 	HideScroll bool `json:"hideScroll,omitempty"`
 	HideTop    bool `json:"hideTop,omitempty"`
 	HideBottom bool `json:"hideBottom,omitempty"`
 	HideColor  bool `json:"hideColor,omitempty"`
+
+	NoSelect bool `json:"noSelect,omitempty"` // danmaku cannot be picked by the pointer (dmHover): it goes through to the picture
 }
 
 // densityAll is 弹幕密度's 不限.
@@ -202,7 +205,8 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 	}
 	alpha := st.opacity()
 	layer := ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
-		HitTest(d.hov.takes).Cursor(ui.CursorPointer)
+		Cursor(ui.CursorPointer)
+	d.hov.selectable(layer, !st.NoSelect)
 	if released, key, at := d.hov.track(layer); released {
 		// Let go of, it sets off again from where it stopped.
 		if sl, ok := d.scrolls[key]; ok && sl.lane >= 0 {
@@ -263,7 +267,7 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 				}
 				y = r.Y + 4 + float32(sl.lane%lanes)*laneH
 			}
-			tw, th := drawDanmaku(p, x, y, dm.Text, size, dm.Color, alpha, d.mine[dm], held(key))
+			tw, th := drawDanmaku(p, x, y, dm.Text, st.Font, size, dm.Color, alpha, d.mine[dm], held(key))
 			d.hov.draw(r, ui.Rect{X: x, Y: y, W: tw, H: th}, key, dm.Text, "")
 		}
 	})
@@ -272,17 +276,17 @@ func (d *danmakuLayer) view(c *ui.Context, pos time.Duration, playing bool, host
 
 func isStill(dm vod.Danmaku) bool { return dm.Mode == 4 || dm.Mode == 5 }
 
-// drawDanmaku draws s at (x, y) in color 0xRRGGBB, outlined so that it
+// drawDanmaku draws s at (x, y) in family ("" the app's) and color 0xRRGGBB, outlined so that it
 // reads over any picture: dark around light text, light around dark. One
 // sent from here is framed, as B 站 frames one's own; the one held is lit
 // (dmHover). It reports the size drawn.
-func drawDanmaku(p *ui.Painter, x, y float32, s string, size float32, color uint32, alpha float32, mine, held bool) (w, h float32) {
+func drawDanmaku(p *ui.Painter, x, y float32, s, family string, size float32, color uint32, alpha float32, mine, held bool) (w, h float32) {
 	r, g, b := uint8(color>>16), uint8(color>>8), uint8(color)
 	edge := ui.RGBA(0, 0, 0, alpha*0.85)
 	if 299*int(r)+587*int(g)+114*int(b) < 60000 { // under about a quarter bright
 		edge = ui.RGBA(255, 255, 255, alpha*0.85)
 	}
-	span := ui.Span{Text: s, Size: size, Color: ui.RGBA(r, g, b, alpha), Stroke: ui.NewTextStroke(max(1, size*0.07), edge)}
+	span := ui.Span{Text: s, Font: family, Size: size, Color: ui.RGBA(r, g, b, alpha), Stroke: ui.NewTextStroke(max(1, size*0.07), edge)}
 	if held {
 		w, h = p.MeasureText(0, span)
 		drawHeld(p, x, y, w, h)

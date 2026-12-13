@@ -64,6 +64,9 @@ type App struct {
 	quitting        bool               // a quit is under way: the browser closes for good
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
+	font            string             // 设置 › 外观's 界面字体; "" the system's
+	fontPick        fontPick           // 设置 › 外观's 界面字体 picker
+	dmFontPick      fontPick           // 设置 › 弹幕's 弹幕字体 picker
 	blockDraft      string             // the block word being typed in 设置 › 弹幕
 	forceNew        bool               // what opens now takes a window of its own (⌘-click, middle click)
 	lastPlayer      managed            // the player window last in front

@@ -22,7 +22,9 @@ type barState struct {
 	dragAt   float32 // where, 0 to 1
 
 	qualityOpen, speedOpen, lineOpen bool
-	dmSetOpen                        bool // 弹幕设置
+	dmSetOpen                        bool     // 弹幕设置
+	dmPage                           int      // its page: 0 the knobs, 1 更多弹幕设置
+	dmFont                           fontPick // 更多弹幕设置's 弹幕字体 picker, this window's own
 
 	volumeOpen bool
 	volumeHeld bool    // the volume's slider is being dragged

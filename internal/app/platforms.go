@@ -280,6 +280,7 @@ type prefs struct {
 	Autoplay string            `json:"autoplay,omitempty"`          // 播完后
 	Tray     bool              `json:"tray,omitempty"`              // 菜单栏图标
 	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`            // 弹幕, for every platform
+	Font     string            `json:"font,omitempty"`              // 界面字体; none the system's
 	Detailed bool              `json:"windowsDetailed,omitempty"`   // 播放窗口's rows with covers
 	Hotkeys  map[string]string `json:"hotkeys,omitempty"`           // 全局快捷键, by action; "" is none
 	Special  []*specialFollow  `json:"special,omitempty"`           // 特别关注
@@ -312,6 +313,8 @@ func (a *App) applyPrefs(pr prefs) {
 	a.soloAudio, a.multiWindow, a.windowsDetailed = pr.Solo, pr.Multi, pr.Detailed
 	a.hotkeys = defaultHotkeys(pr.Hotkeys)
 	a.danmaku = pr.Danmaku
+	a.font = pr.Font
+	setAppFont(a.font)
 	a.quality, a.liveQuality = maps.Clone(pr.Quality), maps.Clone(pr.Live)
 	if a.quality == nil {
 		a.quality = map[string]string{}
@@ -361,7 +364,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

@@ -32,6 +32,7 @@ type dmHover struct {
 	text, user string
 	bar        ui.Rect // its bar, as last laid out, in the layer's coordinates
 	onBar      bool    // the pointer was on the bar last frame
+	off        bool    // 弹幕可选中 is off
 	size       ui.Rect // the layer, in the window's coordinates
 	px, py     float32 // where the pointer was last frame
 }
@@ -82,11 +83,26 @@ func (h *dmHover) takes(x, y float32, r ui.Rect) bool {
 	return h.keeps(x, y) || h.at(x, y) != nil
 }
 
+// selectable lets the pointer pick layer's danmaku, or, off (设置 ›
+// 弹幕 › 弹幕可选中), lets it through to the picture everywhere.
+func (h *dmHover) selectable(layer ui.Element, on bool) {
+	h.off = !on
+	if on {
+		layer.HitTest(h.takes)
+		return
+	}
+	layer.PassThrough()
+	h.release()
+}
+
 // track follows the pointer over layer: it catches the danmaku the
 // pointer moves onto and lets go of one it leaves, reporting that and
 // where it was, for its layer to set it off again from there.
 func (h *dmHover) track(layer ui.Element) (released bool, key stillKey, at ui.Rect) {
 	h.size = layer.Bounds()
+	if h.off {
+		return false, stillKey{}, ui.Rect{}
+	}
 	px, py, inside := layer.PointerPosition()
 	over := layer.Hovered() || h.onBar
 	moved := px != h.px || py != h.py
