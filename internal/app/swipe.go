@@ -120,13 +120,14 @@ func (vw *videoWindow) preloadNext() {
 	// Paused (by the user, or as another video or room plays), it opens
 	// none: each holds a hardware decoder, which on Windows the other
 	// player may need (Douyin's swipe page left open, Bilibili's would not play).
-	if q == nil || vw.player == nil || vw.player.Paused() {
+	playing := vw.player != nil && !vw.player.Paused() || vw.album != nil && !vw.album.paused
+	if q == nil || !playing {
 		return
 	}
 	want := map[string]bool{}
 	var order []string
 	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
-		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].LiveRoom == "" {
+		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].LiveRoom == "" && q.list.items[i].Pictures == 0 {
 			id := q.list.items[i].ID
 			want[id] = true
 			order = append(order, id)
@@ -424,6 +425,13 @@ func (sw *swipePane) toggleFull() {
 // video plays: resume says whether to play on when it shows again.
 func (sw *swipePane) hide(resume bool) {
 	vw := sw.vw
+	if vw != nil && vw.album != nil {
+		if !vw.album.paused {
+			vw.album.pause(vw.album.now())
+			sw.resume = sw.resume || resume
+		}
+		return
+	}
 	if vw == nil || vw.player == nil {
 		return
 	}
@@ -559,6 +567,9 @@ func (sw *swipePane) body(c *ui.Context) {
 		sw.resume = false
 		if vw.player != nil {
 			vw.player.Play()
+		}
+		if vw.album != nil {
+			vw.album.play(vw.album.now())
 		}
 	}
 	q := vw.swipe

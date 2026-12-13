@@ -105,18 +105,35 @@ func clip(id string) dy.Video {
 		Qualities: []dy.Quality{{Name: "1080P", URL: "https://v/" + id + "/1080"}, {Name: "720P", URL: "https://v/" + id + "/720"}}}
 }
 
+// Lists leave out live rooms (unless 推荐 is told to keep them) and ads,
+// and keep 图文 posts, which have no play address.
 func TestListsLeaveOutWhatDoesNotPlay(t *testing.T) {
 	live, album, ad := clip("live"), clip("album"), clip("ad")
 	live.Live = &dy.Live{}
-	album.Album = &dy.PhotoAlbum{Photos: []dy.Photo{{}}}
+	album.Album = &dy.PhotoAlbum{Photos: []dy.Photo{{URL: "a.webp"}, {FallbackURL: "b.jpg"}}, MusicURL: "m.mp3", MusicVolume: 50}
+	album.PlayURL, album.Duration = "", 0
 	ad.Ad = true
 	p := newProvider(&fake{feed: []dy.Video{clip("1"), live, album, ad, clip("2")}})
-	pg, err := p.Feed(context.Background(), feedRecommend, "")
+	ctx := context.Background()
+	pg, err := p.Feed(ctx, feedRecommend, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pg.Videos) != 2 || pg.Next == "" {
+	if len(pg.Videos) != 3 || pg.Next == "" || pg.Videos[1].ID != "album" || pg.Videos[1].Pictures != 2 || pg.Videos[0].Pictures != 0 {
 		t.Fatalf("page %+v", pg)
+	}
+	d, err := p.Detail(ctx, "album")
+	if err != nil || d.Album == nil {
+		t.Fatalf("album detail %+v %v", d, err)
+	}
+	if al := d.Album; len(al.Pictures) != 2 || al.Pictures[0].Large() != "a.webp" || al.Pictures[1].Large() != "b.jpg" || al.Music != "m.mp3" || al.MusicGain != 0.5 {
+		t.Errorf("album %+v", al)
+	}
+	if _, err := p.Stream(ctx, "album", "album", 0); err == nil {
+		t.Error("a 图文 post has a stream")
+	}
+	if d, _ := p.Detail(ctx, "1"); d.Album != nil {
+		t.Error("a video has an album")
 	}
 	v := pg.Videos[0]
 	if v.Title != "标题 1" || v.Author.ID != "sec-1" || v.Reason != "2.3万赞" || v.Duration != 70*time.Second {

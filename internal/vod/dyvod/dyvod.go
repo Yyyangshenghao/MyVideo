@@ -340,8 +340,8 @@ func (p *Provider) SetLiveInFeeds(on bool) {
 	p.mu.Unlock()
 }
 
-// keep remembers the videos that play and lists them as vod sees them;
-// live rooms, 图文 posts and ads are left out.
+// keep remembers the videos that play, and the 图文 posts, and lists them
+// as vod sees them; live rooms and ads are left out.
 func (p *Provider) keep(vs []dy.Video) []vod.Video { return p.keepRooms(vs, false) }
 
 // keepRooms is keep, and with rooms the rooms on air too, as videos with
@@ -357,7 +357,7 @@ func (p *Provider) keepRooms(vs []dy.Video, rooms bool) []vod.Video {
 			}
 			continue
 		}
-		if v.ID == "" || v.IsAlbum() || v.Ad || v.PlayURL == "" {
+		if v.ID == "" || v.Ad || v.PlayURL == "" && !v.IsAlbum() {
 			continue
 		}
 		if _, ok := p.videos[v.ID]; !ok {
@@ -400,7 +400,33 @@ func video(v dy.Video) vod.Video {
 		Reason:    likes(v.Likes),
 		Likes:     int64(v.Likes),
 		Pinned:    v.Pinned,
+		Pictures:  albumSize(v),
 	}
+}
+
+func albumSize(v dy.Video) int {
+	if !v.IsAlbum() {
+		return 0
+	}
+	return len(v.Album.Photos)
+}
+
+// album is v's pictures and music, if it is a 图文 post.
+func album(v dy.Video) *vod.Album {
+	if !v.IsAlbum() {
+		return nil
+	}
+	al := v.Album
+	out := &vod.Album{Music: al.MusicURL, MusicStart: al.MusicStart, MusicEnd: al.MusicEnd, MusicGain: al.MusicGain(),
+		MusicOptions: media.StreamOptions{Headers: headers, LoudnessNorm: true}}
+	for _, ph := range al.Photos {
+		full := ph.URL // WebP, as Douyin's page shows it
+		if full == "" {
+			full = ph.FallbackURL
+		}
+		out.Pictures = append(out.Pictures, vod.Picture{Thumb: full, Full: full})
+	}
+	return out
 }
 
 // liveVideo is a room on air as a feed lists it.
@@ -455,6 +481,7 @@ func (p *Provider) Detail(ctx context.Context, videoID string) (*vod.Detail, err
 		Desc:  strings.TrimSpace(v.Desc),
 		Stats: vod.Stats{Comments: int64(v.Comments), Likes: int64(v.Likes), Favorites: int64(v.Collects), Shares: int64(v.Shares)},
 		Parts: []vod.Part{{ID: v.ID, Title: title(v.Desc), Duration: v.Duration}},
+		Album: album(v),
 	}
 	for _, m := range v.Mentions {
 		if m.Start >= 0 && m.Start < m.End && m.End <= len(v.Desc) {
@@ -488,6 +515,9 @@ func (p *Provider) Stream(ctx context.Context, videoID, partID string, quality i
 	v, err := p.get(videoID)
 	if err != nil {
 		return vod.Stream{}, err
+	}
+	if v.IsAlbum() {
+		return vod.Stream{}, errors.New("这是图文，没有视频")
 	}
 	// As MyDouyin's vodOptions: on Windows a progressive AAC MP4 plays its sound apart (#33).
 	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: true, SplitMP4Audio: !v.IsAlbum()}

@@ -121,6 +121,23 @@ func liveCardScenario(t *testing.T) hudScenario {
 	}}
 }
 
+// albumScenario is a 图文 post in the swipe page, at its second picture.
+func albumScenario(t *testing.T) hudScenario {
+	a := &App{}
+	p := hudVOD{id: "douyin"}
+	v := vod.Video{ID: "a1", Title: "图文", Author: vod.Author{Name: "作者"}, Pictures: 3}
+	l := &videoList{}
+	l.items = []vod.Video{{ID: "v0"}, v, {ID: "v2"}}
+	vw := &videoWindow{app: a, st: &vodState{p: p}, key: "k", video: v, volume: 1, speed: 1, ctx: context.Background(),
+		detail: &vod.Detail{Video: v, Desc: "今天去海边看日落，风很大，浪也很大 #海边", Album: &vod.Album{Pictures: make([]vod.Picture, 3)}},
+		swipe:  &swipeQueue{list: l, idx: 1, ready: map[string]*readyVideo{}}}
+	vw.album = &albumShow{al: vw.detail.Album, idx: 1, paused: true}
+	return hudScenario{name: "抖音刷视频·图文", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
+	}}
+}
+
 func liveScenario(t *testing.T) hudScenario {
 	a := &App{}
 	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
@@ -180,6 +197,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
 		liveScenario(t),
 		liveCardScenario(t),
+		albumScenario(t),
 	}
 	// Each must show at least these, or the check proves nothing.
 	want := map[string][]string{
@@ -189,6 +207,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
 		"直播窗口":        {"回到主窗口"},
 		"抖音刷视频·直播间":   {"进入直播间", "上一条（↑）", "下一条（↓）"},
+		"抖音刷视频·图文":    {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {

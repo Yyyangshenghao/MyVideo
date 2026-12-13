@@ -56,6 +56,7 @@ type videoWindow struct {
 	embed       *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
 	capOpen     string      // the swiped video whose caption is unfolded
 	viewer      picViewer   // a comment's pictures, opened over the window
+	album       *albumShow  // a 图文 post showing in place of a stream (album.go); nil for a video
 	seq         int         // the order it opened in, for 播放窗口
 	hud         hud
 	refocus     bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
@@ -151,6 +152,10 @@ func (vw *videoWindow) stop() {
 		vw.cancel()
 		vw.cancel = nil
 	}
+	if vw.album != nil {
+		vw.album.close()
+		vw.album = nil
+	}
 	if vw.player != nil {
 		vw.player.Close()
 		vw.player = nil
@@ -232,6 +237,14 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 				vw.detail, vw.video = detail, detail.Video
 				vw.setTitle(detail.Title)
 			})
+		}
+		if detail.Album != nil { // a 图文 post: its pictures, no stream
+			vw.win.Update(func() {
+				if ctx.Err() == nil {
+					vw.startAlbum(detail.Album)
+				}
+			})
+			return
 		}
 		var left time.Duration // where 观看记录 has it left, when the platform says not
 		if fresh {
@@ -488,7 +501,13 @@ func (vw *videoWindow) stage(c *ui.Context) {
 		vw.refocus = false
 		stage.Focus()
 	}
-	hold := pl == nil || pl.Paused() || pl.Ended() || vw.hudHeld
+	hold := vw.hudHeld
+	switch {
+	case vw.album != nil:
+		hold = hold || vw.album.paused
+	case pl == nil || pl.Paused() || pl.Ended():
+		hold = true
+	}
 	shown := vw.hud.show(c, stage, hold)
 	if vw.frameWin() != nil {
 		trafficLights(vw.win, shown)
@@ -535,7 +554,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			}
 		})
 		overlay := false // the pointer on the caption or the rail keeps them, as on the controls
-		if vw.swipe != nil && vw.player != nil {
+		if vw.swipe != nil && (vw.player != nil || vw.album != nil) {
 			overlay = vw.swipeCaption(c, shown)
 			overlay = vw.actionRail(c, shown, stage.Bounds().H) || overlay
 		}
@@ -556,6 +575,10 @@ func (vw *videoWindow) stage(c *ui.Context) {
 // picture is the video with the danmaku over it, or what keeps it.
 func (vw *videoWindow) picture(c *ui.Context) {
 	pl := vw.player
+	if vw.album != nil {
+		vw.albumView(c)
+		return
+	}
 	if pl == nil && vw.video.LiveRoom != "" {
 		vw.liveCard(c)
 		return
@@ -625,6 +648,16 @@ func (vw *videoWindow) toggleFull() {
 }
 
 func (vw *videoWindow) togglePlay() {
+	if s := vw.album; s != nil {
+		if s.paused {
+			s.play(s.now())
+			vw.bar.say(iconPlay, "")
+		} else {
+			s.pause(s.now())
+			vw.bar.say(iconPause, "")
+		}
+		return
+	}
 	pl := vw.player
 	if pl == nil {
 		return
@@ -650,6 +683,10 @@ func (vw *videoWindow) togglePlay() {
 func (vw *videoWindow) controls(c *ui.Context) {
 	pl := vw.player
 	b := &vw.bar
+	if vw.album != nil {
+		vw.albumControls(c)
+		return
+	}
 	if vw.video.LiveRoom != "" { // a room's card: nothing plays here
 		vw.typing = false
 		barRow(c, b, func() {
@@ -766,6 +803,10 @@ func (vw *videoWindow) barTail(c *ui.Context) {
 // setSound plays the video muted or not, at volume.
 func (vw *videoWindow) setSound(muted bool, volume float64) {
 	vw.app.rememberSound(muted, volume)
+	if s := vw.album; s != nil && s.music != nil {
+		s.music.SetMuted(muted)
+		s.music.SetVolume(volume)
+	}
 	if pl := vw.player; pl != nil {
 		pl.SetMuted(muted)
 		pl.SetVolume(volume)
@@ -781,6 +822,14 @@ func (vw *videoWindow) toggleDanmaku() {
 }
 
 func (vw *videoWindow) nudge(d time.Duration) {
+	if vw.album != nil { // ← →: the picture before or after
+		if d < 0 {
+			vw.stepAlbum(-1)
+		} else {
+			vw.stepAlbum(1)
+		}
+		return
+	}
 	vw.hud.poke(time.Now())
 	if pl := vw.player; pl != nil {
 		pl.Seek(max(0, pl.Position()+d))

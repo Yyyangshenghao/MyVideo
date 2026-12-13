@@ -516,8 +516,11 @@ func (pw *playerWindow) setMute(m bool) {
 func (vw *videoWindow) window() *mygo.Window { return vw.win }
 func (vw *videoWindow) platformID() string   { return vw.st.p.ID() }
 func (vw *videoWindow) opened() int          { return vw.seq }
-func (vw *videoWindow) pausable() bool       { return vw.player != nil }
+func (vw *videoWindow) pausable() bool       { return vw.player != nil || vw.album != nil }
 func (vw *videoWindow) playing() bool {
+	if vw.album != nil {
+		return !vw.album.paused
+	}
 	return vw.player != nil && !vw.player.Paused() && !vw.player.Ended()
 }
 func (vw *videoWindow) isMuted() bool { return vw.muted }
@@ -542,6 +545,10 @@ func (vw *videoWindow) state() string {
 	switch pl := vw.player; {
 	case vw.err != nil:
 		s = humanErr(vw.err)
+	case vw.album != nil && vw.album.paused:
+		s = "已暂停"
+	case vw.album != nil:
+		s = "播放中"
 	case pl != nil && pl.Ended():
 		s = "播放结束"
 	case pl != nil && pl.Paused():
@@ -558,6 +565,15 @@ func (vw *videoWindow) state() string {
 }
 
 func (vw *videoWindow) setPlaying(on bool) {
+	if s := vw.album; s != nil {
+		if on {
+			s.play(s.now())
+		} else {
+			s.pause(s.now())
+		}
+		vw.win.Invalidate()
+		return
+	}
 	pl := vw.player
 	if pl == nil {
 		return
@@ -582,6 +598,9 @@ func (vw *videoWindow) setMute(m bool) {
 	vw.muted = m
 	if vw.player != nil {
 		vw.player.SetMuted(m)
+	}
+	if s := vw.album; s != nil && s.music != nil {
+		s.music.SetMuted(m)
 	}
 	vw.win.Invalidate()
 }

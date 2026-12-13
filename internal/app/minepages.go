@@ -259,6 +259,8 @@ func (a *App) portraitCard(c *ui.Context, st *vodState, l *videoList, v vod.Vide
 				ui.Box(c).Grow(1)
 				if v.Duration > 0 {
 					coverText(c, clock(v.Duration))
+				} else if v.Pictures > 0 {
+					coverText(c, albumLabel(v.Pictures))
 				}
 			})
 			if v.Pinned {

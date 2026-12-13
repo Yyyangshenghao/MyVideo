@@ -128,7 +128,7 @@ func (vw *videoWindow) authorSideCard(c *ui.Context, l *videoList, v vod.Video, 
 	vw.app.playOnClick(card.Padding(0).Gap(6), func() { vw.app.openVideo(vw.st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(ratio).Radius(8).Clip().Background(t.Surface).Children(func() {
 			cover(c, v.Cover, hovered)
-			if v.Views > 0 || v.Duration > 0 {
+			if v.Views > 0 || v.Duration > 0 || v.Pictures > 0 {
 				coverShade(c)
 				ui.Row(c).Absolute().Left(6).Right(6).Bottom(4).Gap(6).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
 					if v.Views > 0 {
@@ -137,6 +137,8 @@ func (vw *videoWindow) authorSideCard(c *ui.Context, l *videoList, v vod.Video, 
 					ui.Spacer(c)
 					if v.Duration > 0 {
 						coverText(c, clock(v.Duration))
+					} else if v.Pictures > 0 {
+						coverText(c, albumLabel(v.Pictures))
 					}
 				})
 			}

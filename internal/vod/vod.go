@@ -34,6 +34,9 @@ type Video struct {
 	// LiveRoom is, for a room on air a feed brought (LiveFeeder), the
 	// room's ID on the platform's live site, where it plays; "" for a video.
 	LiveRoom string
+	// Pictures is, for a 图文 post (Detail.Album), how many pictures it
+	// has; 0 for a video.
+	Pictures int
 
 	// What a list of the account's own knows of it: when the account
 	// watched it last and how far (< 0: to the end), as 历史 does.
@@ -69,9 +72,24 @@ type Detail struct {
 	Tags  []string
 	// Links are words of Desc that go somewhere, as its @mentions.
 	Links []Link
+	// Album is, for a 图文 post, its pictures, which show in place of a
+	// stream; nil for a video.
+	Album *Album
 	// Series is the other videos of the collection it belongs to, if any.
 	Series      string
 	SeriesItems []Video
+}
+
+// Album is a 图文 post's pictures, shown one after another, and the music
+// under them, if it has any, looped over [MusicStart, MusicEnd) (MusicEnd
+// 0: to its end) at MusicGain of the player's volume.
+type Album struct {
+	Pictures     []Picture
+	Music        string
+	MusicOptions media.StreamOptions
+	MusicStart   time.Duration
+	MusicEnd     time.Duration
+	MusicGain    float64
 }
 
 // Feed is one of a platform's lists, as 推荐 or 热门.
