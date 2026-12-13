@@ -527,9 +527,11 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			overlay = vw.swipeCaption(c, shown)
 			overlay = vw.actionRail(c, shown, stage.Bounds().H) || overlay
 		}
-		bottom := fade(hudBottom(c), shown)
+		bottom, visible := fadeShows(hudBottom(c), shown)
 		vw.hudHeld = overlay || bottom.Hovered() || vw.typing || vw.bar.held()
-		bottom.Children(func() { vw.controls(c) })
+		if visible { // faded out, its clock would redraw the window for nothing
+			bottom.Children(func() { vw.controls(c) })
+		}
 		vw.bar.flashView(c)
 		vw.speedView(c)
 		vw.noticeView(c)

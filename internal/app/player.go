@@ -358,9 +358,11 @@ func (pw *playerWindow) stage(c *ui.Context) {
 				ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() { pw.heading(c) })
 			})
 		}, func() { windowActions(c, pw.app, pw.win, pw) })
-		bottom := fade(hudBottom(c), shown)
+		bottom, visible := fadeShows(hudBottom(c), shown)
 		pw.hudHeld = bottom.Hovered() || pw.typing || pw.bar.held()
-		bottom.Children(func() { pw.controls(c) })
+		if visible { // faded out, its clock would redraw the window for nothing
+			bottom.Children(func() { pw.controls(c) })
+		}
 		pw.bar.flashView(c)
 		pw.noticeView(c)
 	})

@@ -45,12 +45,22 @@ func (h *hud) poke(now time.Time) { h.moved = now }
 // fade makes e show while shown and fade out after; hidden, it lets the
 // pointer through to the picture.
 func fade(e ui.Element, shown bool) ui.Element {
+	e, _ = fadeShows(e, shown)
+	return e
+}
+
+// fadeShows is fade, and whether e shows at all yet: once it faded out,
+// what it holds need not be built. A clock or a seek bar ticking at
+// opacity 0 still redraws the window, which then never idles, and MyGo
+// gives back its drawables and textures (some 40 MB a window, more for a
+// large one) only once a window draws nothing for 2 s.
+func fadeShows(e ui.Element, shown bool) (ui.Element, bool) {
 	target := float32(0)
 	if shown {
 		target = 1
 	}
 	op := e.AnimateTo("hud-fade", target, hudFade)
-	return e.Opacity(op).IgnoreInput(!shown)
+	return e.Opacity(op).IgnoreInput(!shown), shown || op > 0
 }
 
 // fadeRise is fade, e rising a little into place as it shows, as
@@ -83,7 +93,11 @@ func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn, actions 
 	if drag {
 		bar.DragWindow()
 	}
-	fade(bar, shown).Children(func() {
+	bar, visible := fadeShows(bar, shown)
+	if !visible { // its title's shadow, blurred, would hold textures as large as the window
+		return
+	}
+	bar.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).PaddingTop(14 - top).Children(fn)
 		if actions != nil {
 			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).MarginTop(14 - top).Children(actions)
