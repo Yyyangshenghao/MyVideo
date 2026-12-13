@@ -222,6 +222,24 @@ func settingRow(c *ui.Context, key, name, note string, control func()) {
 	})
 }
 
+// settingsClose is the close button in the card's top right corner, out
+// of the header: small and faint until hovered.
+func settingsClose(c *ui.Context) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c.Key("settings-close")).Absolute().Top(12).Right(12).Size(28, 28).Radius(14).Center().
+		Cursor(ui.CursorPointer).Label("关闭").Tooltip("关闭（Esc）").Transition(hoverFade)
+	bg, fg := t.SurfaceHover.Alpha(0), t.TextMuted
+	switch {
+	case b.Pressed():
+		bg, fg = t.SurfacePressed, t.Text
+	case b.Hovered():
+		bg, fg = t.SurfaceHover, t.Text
+	}
+	return b.Background(bg).TextColor(fg).Children(func() {
+		ui.Icon(c, iconClose).Size(16, 16)
+	})
+}
+
 // settingsName is the keys opening 设置, as the menus show them.
 func settingsName() string {
 	if ui.Cmd == ui.Super {
@@ -296,19 +314,20 @@ func (a *App) settingsSheet(c *ui.Context) {
 			}
 		})
 		s := settingsSections[a.settingsTab]
-		ui.Column(c).Grow(1).Shrink(1).Padding(20, 20, 16).Gap(4).Children(func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).MarginBottom(8).Shrink(0).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
-					ui.Text(c, s.name).FontSize(17).FontWeight(700)
-					ui.Text(c, s.note).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				})
-				if frameButton(c.Key("settings-close"), iconClose, "关闭", false).Clicked() {
-					a.closeSettings()
-				}
+		// No padding at the right: the body's scroll bar runs in the
+		// gutter by the card's edge rather than over its rows.
+		ui.Column(c).Grow(1).Shrink(1).Padding(20, 0, 16, 20).Gap(4).Children(func() {
+			// Right padding keeps a long note clear of the close button.
+			ui.Column(c).Gap(2).MarginBottom(8).Shrink(0).PaddingRight(44).Children(func() {
+				ui.Text(c, s.name).FontSize(17).FontWeight(700)
+				ui.Text(c, s.note).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 			})
-			ui.Scroll(c.Key("settings-body-" + s.name)).Grow(1).Shrink(1).Children(func() {
+			ui.Scroll(c.Key("settings-body-"+s.name)).Grow(1).Shrink(1).Padding(0, 20, 0, 0).Children(func() {
 				ui.Column(c).Gap(4).Children(func() { s.view(a, c) })
 			})
 		})
+		if settingsClose(c).Clicked() {
+			a.closeSettings()
+		}
 	})
 }
