@@ -173,6 +173,34 @@ func (a *App) openLink(text string) bool {
 	return true
 }
 
+// openWebLink opens a link clicked in some words: in the app when it plays
+// what the link is to, else in the system's browser.
+func (a *App) openWebLink(u string) {
+	if t, ok := a.resolveLink(u); ok {
+		a.open(t)
+		return
+	}
+	if !shortLink.MatchString(u) {
+		openExternal(u)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		t, ok, err := a.followLink(ctx, u)
+		a.win.Update(func() {
+			if err == nil && ok {
+				a.open(t)
+			} else {
+				openExternal(u)
+			}
+		})
+	}()
+}
+
+// openExternal opens u in the system's browser; a test's own.
+var openExternal = func(u string) { _ = mygo.Shell.OpenExternal(u) }
+
 // openClipboardLink opens the link on the clipboard (⌘L).
 func (a *App) openClipboardLink() {
 	text := strings.TrimSpace(mygo.Clipboard.ReadText())

@@ -737,7 +737,7 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 		} else if v.Cover != "" {
 			netPic(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
-		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil)
+		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil, nil)
 	})
 }
 

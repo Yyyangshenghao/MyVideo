@@ -419,6 +419,11 @@ func (p *Provider) Detail(ctx context.Context, videoID string) (*vod.Detail, err
 		Stats: vod.Stats{Comments: int64(v.Comments), Likes: int64(v.Likes), Favorites: int64(v.Collects), Shares: int64(v.Shares)},
 		Parts: []vod.Part{{ID: v.ID, Title: title(v.Desc), Duration: v.Duration}},
 	}
+	for _, m := range v.Mentions {
+		if m.Start >= 0 && m.Start < m.End && m.End <= len(v.Desc) {
+			d.Links = append(d.Links, vod.Link{Text: v.Desc[m.Start:m.End], AuthorID: m.SecUID})
+		}
+	}
 	d.Series = v.Mix.Name // its videos are a request more: SeriesItems reads them when wanted
 	return d, nil
 }
@@ -633,8 +638,17 @@ func comments(cs []dy.Comment) []vod.Comment {
 			vc.Pictures = append(vc.Pictures, vod.Picture{Thumb: pic.Thumb, Full: pic.Full()})
 		}
 		for _, l := range c.Links {
-			if l.Kind == dy.CommentSearch && l.Start >= 0 && l.End <= len(c.Text) && l.Start < l.End {
-				vc.Searches = append(vc.Searches, vod.SearchWord{Text: c.Text[l.Start:l.End], Query: l.Target})
+			if l.Start < 0 || l.End > len(c.Text) || l.Start >= l.End {
+				continue
+			}
+			text := c.Text[l.Start:l.End]
+			switch l.Kind {
+			case dy.CommentSearch:
+				vc.Searches = append(vc.Searches, vod.SearchWord{Text: text, Query: l.Target})
+			case dy.CommentMention:
+				vc.Links = append(vc.Links, vod.Link{Text: text, AuthorID: l.Target})
+			case dy.CommentURL:
+				vc.Links = append(vc.Links, vod.Link{Text: text, URL: l.Target})
 			}
 		}
 		out = append(out, vc)

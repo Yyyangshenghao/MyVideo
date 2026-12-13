@@ -2,12 +2,8 @@ package app
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
-	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
@@ -440,74 +436,6 @@ func threadLink(c *ui.Context, key, note string, icon *ui.SVG, label string) ui.
 	})
 }
 
-// commentWords are a comment's words, after MyDouyin's: @mentions in
-// bold; the emoji it names drawn in them as pictures, Douyin's [赞] and
-// Bilibili's [doge] alike, a click opening one in the viewer; and the
-// words the platform links to its search in the link ink with a small 🔍,
-// a click searching them in the browser.
-func (vw *videoWindow) commentWords(c *ui.Context, cm vod.Comment, size float32) {
-	t := c.Theme()
-	toks := commentTokens(cm)
-	if !slices.ContainsFunc(toks, func(tk token) bool { return tk.kind == tokEmote || tk.kind == tokSearch }) {
-		commentText(c, cm.Content, size).LineHeight(cmLineHeight).TextColor(t.Text)
-		return
-	}
-	link := vw.linkInk(c)
-	pics := map[int]ui.ImageSource{} // the emoji, by their place in runes
-	icons := map[int]ui.Color{}      // the 🔍 after a search word, and its ink
-	offset := 0
-	root := ui.RichText(c, ui.Span{Text: ""}).FontSize(size).LineHeight(cmLineHeight).TextColor(t.Text).Label(cm.Content).Selectable()
-	root.DrawObjects(func(p *ui.Painter, at int, r ui.Rect) {
-		if ink, ok := icons[at]; ok {
-			p.Icon(iconSearch, r, ink)
-			return
-		}
-		if src := pics[at]; src != nil {
-			p.Image(src, r, ui.Contain)
-		}
-	})
-	root.Children(func() {
-		for i, tk := range toks {
-			key := fmt.Sprint("w", i)
-			switch tk.kind {
-			case tokText, tokMention:
-				w := 400
-				if tk.kind == tokMention {
-					w = 700
-				}
-				ui.RichText(c, ui.Span{Text: tk.text, Weight: w})
-				offset += utf8.RuneCountInString(tk.text)
-			case tokEmote:
-				pics[offset], _ = netPicLoad(c, tk.target, netimage.Options{MaxSide: 96})
-				offset++
-				el := ui.Link(c.Key(key), "", "").Label(tk.text).Cursor(ui.CursorZoomIn)
-				el.Children(func() {
-					ui.RichText(c, ui.Span{Text: "\uFFFC", ObjectWidth: size * 1.3, ObjectHeight: size * 1.1, ObjectDescent: size * 0.2})
-				})
-				if el.Clicked() {
-					vw.openPictures([]vod.Picture{{Thumb: tk.target}}, 0)
-				}
-			case tokSearch:
-				el := ui.Link(c.Key(key), "", "").DecorationColor(ui.Color{}).Label("搜索 " + tk.target).Tooltip("搜索“" + tk.target + "”")
-				ink := link
-				if el.Hovered() {
-					ink = t.Text
-				}
-				el.TextColor(ink)
-				offset += utf8.RuneCountInString(tk.text)
-				icons[offset] = ink
-				offset++
-				el.Children(func() {
-					ui.RichText(c, ui.Span{Text: tk.text}, ui.Span{Text: "\uFFFC", ObjectWidth: size * 0.95, ObjectHeight: size * 0.85, ObjectDescent: size * 0.1})
-				})
-				if el.Clicked() {
-					vw.searchWord(tk.target)
-				}
-			}
-		}
-	})
-}
-
 // linkInk is the ink of what a comment links to: Douyin's yellow in a
 // Douyin window, Bilibili's pink in a Bilibili one; elsewhere, as
 // DESIGN.md has no color, the muted ink.
@@ -545,122 +473,6 @@ func (vw *videoWindow) searchWord(q string) {
 	}
 	a.win.Update(show) // the browser's to build, whichever window this is
 }
-
-type tokKind uint8
-
-const (
-	tokText tokKind = iota
-	tokMention
-	tokEmote  // target is its picture
-	tokSearch // target is what it searches
-)
-
-// token is a run of a comment's words.
-type token struct {
-	kind   tokKind
-	text   string
-	target string
-}
-
-// commentTokens are cm's words as runs: its search words (the first place
-// each is found), the emoji it has pictures for, its @mentions, and the
-// text between.
-func commentTokens(cm vod.Comment) []token {
-	s := cm.Content
-	type span struct {
-		from, to int
-		tk       token
-	}
-	var marks []span
-	taken := func(from, to int) bool {
-		for _, m := range marks {
-			if from < m.to && m.from < to {
-				return true
-			}
-		}
-		return false
-	}
-	for _, w := range cm.Searches {
-		if w.Text == "" {
-			continue
-		}
-		at, off := -1, 0
-		for at < 0 {
-			i := strings.Index(s[off:], w.Text)
-			if i < 0 {
-				break
-			}
-			if !taken(off+i, off+i+len(w.Text)) {
-				at = off + i
-			} else {
-				off += i + len(w.Text)
-			}
-		}
-		if at >= 0 {
-			q := w.Query
-			if q == "" {
-				q = w.Text
-			}
-			marks = append(marks, span{at, at + len(w.Text), token{tokSearch, w.Text, q}})
-		}
-	}
-	if len(cm.Emotes) > 0 {
-		for _, m := range emojiName.FindAllStringIndex(s, -1) {
-			if u := cm.Emotes[s[m[0]:m[1]]]; u != "" && !taken(m[0], m[1]) {
-				marks = append(marks, span{m[0], m[1], token{tokEmote, s[m[0]:m[1]], u}})
-			}
-		}
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] != '@' {
-			continue
-		}
-		j := i + 1
-		for j < len(s) {
-			r, n := utf8.DecodeRuneInString(s[j:])
-			if strings.ContainsRune(" \t\n:：，,@[", r) {
-				break
-			}
-			j += n
-		}
-		if j > i+1 && !taken(i, j) {
-			marks = append(marks, span{i, j, token{tokMention, s[i:j], ""}})
-		}
-		i = j - 1
-	}
-	sort.Slice(marks, func(i, j int) bool { return marks[i].from < marks[j].from })
-	var out []token
-	last := 0
-	for _, m := range marks {
-		if m.from > last {
-			out = append(out, token{kind: tokText, text: s[last:m.from]})
-		}
-		out = append(out, m.tk)
-		last = m.to
-	}
-	if last < len(s) || len(out) == 0 {
-		out = append(out, token{kind: tokText, text: s[last:]})
-	}
-	return out
-}
-
-// commentText is words with no links nor emoji, the people they mention
-// (@name) in bold.
-func commentText(c *ui.Context, s string, size float32) ui.Element {
-	t := c.Theme()
-	var spans []ui.Span
-	for _, tk := range commentTokens(vod.Comment{Content: s}) {
-		w := 400
-		if tk.kind == tokMention {
-			w = 700
-		}
-		spans = append(spans, ui.Span{Text: tk.text, Size: size, Weight: w, Color: t.Text})
-	}
-	return ui.RichText(c, spans...).FontSize(size).Selectable()
-}
-
-// emojiName finds what may name an emoji in a comment, as [捂脸] or [doge].
-var emojiName = regexp.MustCompile(`\[[^\[\]]{1,12}\]`)
 
 // loadReplies reads the next page of the replies to comment id.
 func (vw *videoWindow) loadReplies(id string) {

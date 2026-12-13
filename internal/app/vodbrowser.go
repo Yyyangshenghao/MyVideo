@@ -128,13 +128,23 @@ func (a *App) showAuthor(st *vodState, author vod.Author) {
 	if author.ID == "" {
 		return
 	}
-	st.author = newAuthorPage(st.p, author, a.win.Update)
+	st.author = newAuthorPage(st.p, author, a.update)
 	for i, x := range a.vods {
 		if x == st {
 			a.selectVOD(i)
 		}
 	}
-	a.win.Focus()
+	if a.win != nil {
+		a.win.Focus()
+	}
+}
+
+// update runs f on the browser's thread and redraws it; with no browser
+// (a test's), it is dropped.
+func (a *App) update(f func()) {
+	if a.win != nil {
+		a.win.Update(f)
+	}
 }
 
 // newAuthorPage starts reading an uploader's profile; update redraws the

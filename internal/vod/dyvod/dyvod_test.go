@@ -434,3 +434,30 @@ func TestHotSearch(t *testing.T) {
 		t.Fatalf("Suggest = %v", ss)
 	}
 }
+
+// A comment's @mentions and web links, and a description's @mentions, go
+// to vod as Links; its search words stay Searches.
+func TestLinks(t *testing.T) {
+	text := "@乙 看 https://x.cn 搜 青岩"
+	c := dy.Comment{ID: "c1", Text: text, Links: []dy.CommentLink{
+		{Start: 0, End: len("@乙"), Kind: dy.CommentMention, Target: "sec-b"},
+		{Start: strings.Index(text, "https"), End: strings.Index(text, " 搜"), Kind: dy.CommentURL, Target: "https://x.cn"},
+		{Start: strings.Index(text, "青岩"), End: len(text), Kind: dy.CommentSearch, Target: "青岩古镇"},
+		{Start: 5, End: 999, Kind: dy.CommentMention, Target: "bad"},
+	}}
+	got := comments([]dy.Comment{c})[0]
+	want := []vod.Link{{Text: "@乙", AuthorID: "sec-b"}, {Text: "https://x.cn", URL: "https://x.cn"}}
+	if !reflect.DeepEqual(got.Links, want) || len(got.Searches) != 1 || got.Searches[0].Query != "青岩古镇" {
+		t.Fatalf("links %+v searches %+v", got.Links, got.Searches)
+	}
+	v := clip("1")
+	v.Desc = "和 @丙 去爬山"
+	at := strings.Index(v.Desc, "@")
+	v.Mentions = []dy.Mention{{Start: at, End: at + len("@丙"), SecUID: "sec-c"}}
+	p := newProvider(&fake{feed: []dy.Video{v}})
+	p.Feed(context.Background(), feedRecommend, "")
+	d, err := p.Detail(context.Background(), "1")
+	if err != nil || !reflect.DeepEqual(d.Links, []vod.Link{{Text: "@丙", AuthorID: "sec-c"}}) {
+		t.Fatalf("detail links %+v %v", d.Links, err)
+	}
+}

@@ -6,6 +6,7 @@ package app
 import (
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -329,7 +330,7 @@ func (vw *videoWindow) descCard(c *ui.Context, d *vod.Detail) {
 	long := strings.Count(desc, "\n") >= descLines || len([]rune(desc)) > 110
 	ui.Column(c.Key("desc")).Padding(14).Gap(12).Radius(12).Background(t.Surface).Children(func() {
 		if desc != "" {
-			txt := ui.Text(c, desc).FontSize(13).LineHeight(1.65).TextColor(t.Text.Alpha(0.86)).Selectable()
+			txt := vw.descWords(c, d, desc)
 			if long && !open {
 				txt.MaxLines(descLines).Ellipsis("…")
 			}
@@ -361,6 +362,19 @@ func (vw *videoWindow) descCard(c *ui.Context, d *vod.Detail) {
 			}
 		}
 	})
+}
+
+// descWords are a description's words: its @mentions open the person's
+// page beside the video, its #topics search and its links open.
+func (vw *videoWindow) descWords(c *ui.Context, d *vod.Detail, desc string) ui.Element {
+	t := c.Theme()
+	ink := t.Text.Alpha(0.86)
+	toks := wordTokens(wordsOf{text: desc, links: d.Links, topics: true})
+	if !slices.ContainsFunc(toks, token.goes) {
+		return ui.Text(c, desc).FontSize(13).LineHeight(1.65).TextColor(ink).Selectable()
+	}
+	return vw.richWords(c, desc, toks, wordStyle{size: 13, lineHeight: 1.65, ink: ink, link: vw.linkInk(c), mention: t.Text,
+		topic: vw.linkInk(c), author: vw.openAuthor}).Selectable()
 }
 
 // tagChip is one of a video's tags; a click searches it in the browser.

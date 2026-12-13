@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"myvideo/internal/vod"
 )
 
 // The caption of a swiped video, after MyDouyin's: over the bottom left of
@@ -42,7 +44,16 @@ func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) bool {
 	open := vw.capOpen == v.ID
 	author := v.Author
 	hovered := false
-	col := captionBody(c, author.Name, published(v), words, open, &hovered, func() {
+	var links []vod.Link
+	if d := vw.detail; d != nil && words == strings.TrimSpace(d.Desc) {
+		links = d.Links
+	}
+	text := func(c *ui.Context, s string, size float32) ui.Element {
+		toks := wordTokens(wordsOf{text: s, links: links, topics: true})
+		return vw.richWords(c, s, toks, wordStyle{size: size, ink: captionInk, link: captionTopic, mention: colOnMedia,
+			topic: captionTopic, author: vw.openAuthor})
+	}
+	col := captionBody(c, author.Name, published(v), words, open, &hovered, text, func() {
 		if open {
 			vw.capOpen = ""
 		} else {
@@ -71,11 +82,15 @@ func captionShade(c *ui.Context) ui.Element {
 }
 
 // captionBody is the caption's column along the bottom of the picture, on
-// its shade: @author · when over the words; toggle unfolds or folds the
+// its shade: @author · when over the words, drawn by text (nil:
+// captionText, which takes no clicks); toggle unfolds or folds the
 // words on a click, onAuthor opens the author's page; both nil, as on a
 // cover, it takes no clicks. hovered, if not nil, notes the pointer on
 // the author or the words.
-func captionBody(c *ui.Context, author, when, words string, open bool, hovered *bool, toggle, onAuthor func()) ui.Element {
+func captionBody(c *ui.Context, author, when, words string, open bool, hovered *bool, text func(*ui.Context, string, float32) ui.Element, toggle, onAuthor func()) ui.Element {
+	if text == nil {
+		text = captionText
+	}
 	hover := func(b ui.Element) {
 		if hovered != nil && b.Hovered() {
 			*hovered = true
@@ -128,7 +143,7 @@ func captionBody(c *ui.Context, author, when, words string, open bool, hovered *
 			}
 		}
 		w.Children(func() {
-			t := captionText(c, words, 14).TextShadow(0, 1, 2, captionShadow)
+			t := text(c, words, 14).TextShadow(0, 1, 2, captionShadow)
 			if open {
 				t.MaxLines(8).Ellipsis("…") // within the shade
 			} else {

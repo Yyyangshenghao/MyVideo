@@ -167,7 +167,7 @@ func TestHUDControlsReachable(t *testing.T) {
 	}
 	// Each must show at least these, or the check proves nothing.
 	want := map[string][]string{
-		"抖音刷视频":       {"进度", "播放", "上一条（↑）", "下一条（↓）", "回到主窗口", "作者"},
+		"抖音刷视频":       {"进度", "播放", "上一条（↑）", "下一条（↓）", "回到主窗口", "作者", "搜索 话题"},
 		"抖音刷视频·侧栏":    {"播放", "下一条（↓）", "回到主窗口"},
 		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
 		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
@@ -190,6 +190,13 @@ func TestHUDControlsReachable(t *testing.T) {
 			t.Logf("reached %q", reached)
 			checkBright(t, tt)
 			for _, w := range want[sc.name] {
+				// A link inside a button (the caption's #topic) is not
+				// listed apart: check it takes the pointer by its name.
+				if !slicesContainsPrefix(reached, w) && tt.RightClick(w) == nil {
+					tt.CloseMenu()
+					tt.Frame()
+					reached = append(reached, w)
+				}
 				if !slicesContainsPrefix(reached, w) {
 					t.Errorf("%q not shown among %q", w, reached)
 				}

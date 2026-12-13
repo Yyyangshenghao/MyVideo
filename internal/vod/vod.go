@@ -64,6 +64,8 @@ type Detail struct {
 	Stats Stats
 	Parts []Part
 	Tags  []string
+	// Links are words of Desc that go somewhere, as its @mentions.
+	Links []Link
 	// Series is the other videos of the collection it belongs to, if any.
 	Series      string
 	SeriesItems []Video
@@ -165,7 +167,10 @@ type Comment struct {
 	Emotes map[string]string
 	// Searches are words of Content the platform links to its search, as
 	// Douyin's and Bilibili's 🔍 words.
-	Searches   []SearchWord
+	Searches []SearchWord
+	// Links are words of Content the platform links elsewhere: the
+	// people it @mentions, the web links in it.
+	Links      []Link
 	Likes      int64
 	ReplyCount int64
 	Created    time.Time
@@ -178,6 +183,14 @@ type Comment struct {
 // SearchWord is a word of a comment's Content that searches Query.
 type SearchWord struct {
 	Text, Query string
+}
+
+// Link is words of a comment or a description that go somewhere: an
+// @mention to the page of AuthorID, or a web link to URL.
+type Link struct {
+	Text     string
+	AuthorID string
+	URL      string
 }
 
 // CommentSearcher suggests a word to search atop a video's comments, as

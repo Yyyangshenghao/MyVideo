@@ -18,7 +18,7 @@ func TestCaptionOverControls(t *testing.T) {
 					pressed = true
 				}
 			})
-			captionBody(c, "作者", "", "文案", false, nil, func() { toggled = true }, func() {}).ZIndex(dmCatchZ + 1)
+			captionBody(c, "作者", "", "文案", false, nil, nil, func() { toggled = true }, func() {}).ZIndex(dmCatchZ + 1)
 		})
 	}, 640, 360)
 	tt.Frame()
