@@ -22,6 +22,8 @@ var (
 	captionInk    = ui.RGBA(255, 255, 255, 0.88)
 	captionShadow = ui.RGBA(0, 0, 0, 0.4)
 	captionTopic  = ui.Hex("#F1C941") // a #topic, as Douyin's
+	// captionGradient is the caption's shade, so that it reads on a white picture.
+	captionGradient = ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.55), Angle: 180}
 )
 
 // swipeCaption is the caption of what plays; shown is whether the controls
@@ -47,8 +49,25 @@ func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) bool {
 			vw.capOpen = v.ID
 		}
 	}, func() { vw.openAuthor(author) })
-	fadeRise(col, shown).ZIndex(dmCatchZ + 1) // over the danmaku's catcher
+	// The words go over the danmaku's catcher, which is over the controls;
+	// their shade, which runs down behind the controls, stays under them,
+	// or it would dim them: the same box, as tall as the words laid out
+	// the frame before.
+	col.Background(ui.Transparent)
+	fadeRise(col, shown).ZIndex(dmCatchZ + 1)
+	if h := col.LayoutBounds().H; h > 0 {
+		fade(captionShade(c).Height(h), shown).ZIndex(captionShadeZ)
+	}
 	return shown && hovered
+}
+
+// captionShadeZ is under the controls (hudBottom).
+const captionShadeZ = 5
+
+// captionShade is the caption's shade along the bottom of the picture.
+func captionShade(c *ui.Context) ui.Element {
+	return ui.Box(c.Key("cap-shade")).Absolute().Left(0).Right(0).Bottom(0).PassThrough().
+		LinearGradient(captionGradient)
 }
 
 // captionBody is the caption's column along the bottom of the picture, on
@@ -63,7 +82,7 @@ func captionBody(c *ui.Context, author, when, words string, open bool, hovered *
 		}
 	}
 	col := ui.Column(c.Key("cap")).Absolute().Left(0).Right(0).Bottom(0).Padding(64, captionRight, captionLow, captionLeft).Gap(6).
-		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.55), Angle: 180})
+		LinearGradient(captionGradient)
 	if toggle == nil && onAuthor == nil {
 		col.PassThrough()
 	} else {

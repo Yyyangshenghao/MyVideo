@@ -1,0 +1,235 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"image"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"myvideo/internal/media"
+	"myvideo/internal/site"
+	"myvideo/internal/vod"
+)
+
+// The player windows' overlays are stacked by ZIndex, HitTest and
+// PassThrough: the picture, the danmaku and their catcher, the HUD's
+// shades and controls, the caption and the rail of a swiped video. A
+// layer raised or a shade stretched can cover a control without anything
+// else breaking (0.2.6: the caption covered the whole control bar). These
+// tests build each player window whole, the HUD showing, and check that
+// every control in it takes the pointer at its center.
+
+// fakeLive is a paused, silent media.Live.
+type fakeLive struct{ pos, dur time.Duration }
+
+func (l *fakeLive) Sync()                           {}
+func (l *fakeLive) Position() time.Duration         { return l.pos }
+func (l *fakeLive) Duration() time.Duration         { return l.dur }
+func (l *fakeLive) UntilEnd() time.Duration         { return l.dur - l.pos }
+func (l *fakeLive) Seeking() bool                   { return false }
+func (l *fakeLive) Seek(at time.Duration)           { l.pos = at }
+func (l *fakeLive) SetSpeed(float64)                {}
+func (l *fakeLive) MaxSpeed() float64               { return 4 }
+func (l *fakeLive) SetMuted(bool)                   {}
+func (l *fakeLive) SetVolume(float64)               {}
+func (l *fakeLive) Play()                           {}
+func (l *fakeLive) Pause()                          {}
+func (l *fakeLive) Player() *ui.VideoPlayer         { return nil }
+func (l *fakeLive) Frame() (ui.VideoFrame, error)   { return ui.VideoFrame{}, nil }
+func (l *fakeLive) NewLayer() (*media.Layer, error) { return nil, errors.New("no layer in tests") }
+func (l *fakeLive) UsePixels() error                { return nil }
+func (l *fakeLive) Snapshot() (*image.RGBA, error)  { return nil, errors.New("no picture in tests") }
+func (l *fakeLive) Close() error                    { return nil }
+
+// fakePlayer is a player paused at 1:00 of 5:00, its picture black.
+func fakePlayer(vod bool) *streamPlayer {
+	return &streamPlayer{live: &fakeLive{pos: time.Minute, dur: 5 * time.Minute}, vod: vod, paused: true,
+		bitmap: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 9)))}
+}
+
+// hudVOD is a platform of videos whose danmaku are the same in each
+// segment, over the top and bottom lanes; the rest it does not do.
+type hudVOD struct {
+	vod.Provider
+	id string
+}
+
+func (p hudVOD) ID() string   { return p.id }
+func (p hudVOD) Name() string { return p.id }
+func (p hudVOD) DanmakuSegment(ctx context.Context, partID string, i int) ([]vod.Danmaku, error) {
+	var ds []vod.Danmaku
+	for k := range 40 {
+		ds = append(ds, vod.Danmaku{At: time.Duration(i)*6*time.Minute + time.Duration(k)*time.Second, Text: strings.Repeat("弹幕", 6), Color: 0xFFFFFF, Mode: 1 + 3*(k%3/2)})
+	}
+	return ds, nil
+}
+func (p hudVOD) DanmakuSegmentLength() time.Duration { return 6 * time.Minute }
+
+// hudSite is a live platform; the rest it does not do.
+type hudSite struct{ site.Site }
+
+func (hudSite) ID() string   { return "huya" }
+func (hudSite) Name() string { return "虎牙" }
+
+// hudScenario is a player window's stage, built as its window builds it.
+type hudScenario struct {
+	name  string
+	w, h  int
+	view  func(c *ui.Context)
+	after func(tt *ui.Tester) // what shows next, before the check
+}
+
+func videoScenario(t *testing.T, name string, swipe, sidebar, danmaku bool) hudScenario {
+	a := &App{}
+	p := hudVOD{id: "bilibili"}
+	if swipe {
+		p.id = "douyin"
+	}
+	v := vod.Video{ID: "v1", Title: "测试视频", Author: vod.Author{Name: "作者"}}
+	vw := &videoWindow{app: a, st: &vodState{p: p}, key: "k", video: v, volume: 1, speed: 1, sidebar: sidebar,
+		detail: &vod.Detail{Video: v, Desc: "这是一段文案 #话题"}, player: fakePlayer(true), ctx: context.Background()}
+	if swipe {
+		l := &videoList{}
+		l.items = []vod.Video{v, {ID: "v2"}}
+		vw.swipe = &swipeQueue{list: l, ready: map[string]*readyVideo{}}
+	}
+	if danmaku {
+		vw.danmaku = newDanmakuLayer(context.Background(), p, "p1", &a.danmaku, func(f func()) { f() })
+	}
+	return hudScenario{name: name, w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
+	}}
+}
+
+func liveScenario(t *testing.T) hudScenario {
+	a := &App{}
+	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
+		volume: 1, player: fakePlayer(false), chat: newLiveDanmaku(&a.danmaku)}
+	return hudScenario{name: "直播窗口", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		pw.stage(c)
+	}, after: func(tt *ui.Tester) {
+		now := time.Now()
+		for i := range 30 {
+			pw.chat.add(site.Danmaku{User: "路人", Text: strings.Repeat("弹幕", 8), Color: 0xFFFFFF}, now.Add(-time.Duration(i)*150*time.Millisecond))
+		}
+	}}
+}
+
+// controlRoles are the roles of what takes a click.
+var controlRoles = map[ui.Role]bool{
+	ui.RoleButton: true, ui.RoleLink: true, ui.RoleCheckBox: true, ui.RoleSwitch: true,
+	ui.RoleSlider: true, ui.RoleTextField: true, ui.RolePopUpButton: true, ui.RoleComboBox: true,
+}
+
+// alsoControls are named controls whose role is no control's: the seek
+// bar is a box taking presses.
+var alsoControls = map[string]bool{"进度": true}
+
+// checkReach checks each control shown takes the pointer at its center,
+// reporting those that do.
+func checkReach(t *testing.T, tt *ui.Tester) []string {
+	t.Helper()
+	var reached []string
+	seen := map[string]bool{}
+	for _, info := range tt.AccessAll() {
+		if !controlRoles[info.Role] && !alsoControls[info.Name] || info.Name == "" || info.Bounds.W <= 0 || info.Bounds.H <= 0 || seen[info.Name] {
+			continue
+		}
+		seen[info.Name] = true
+		// The secondary button checks the target as a click does, and sets
+		// off nothing the controls do.
+		if err := tt.RightClick(info.Name); err != nil {
+			t.Errorf("%v %q: %v", info.Role, info.Name, err)
+			continue
+		}
+		tt.CloseMenu()
+		tt.Frame()
+		reached = append(reached, info.Name)
+	}
+	return reached
+}
+
+func TestHUDControlsReachable(t *testing.T) {
+	defer func(f func(string)) { copyText = f }(copyText)
+	copyText = func(string) {}
+	scenarios := []hudScenario{
+		videoScenario(t, "抖音刷视频", true, false, false),
+		videoScenario(t, "抖音刷视频·侧栏", true, true, false),
+		videoScenario(t, "B 站视频·弹幕", false, false, true),
+		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
+		liveScenario(t),
+	}
+	// Each must show at least these, or the check proves nothing.
+	want := map[string][]string{
+		"抖音刷视频":       {"进度", "播放", "上一条（↑）", "下一条（↓）", "回到主窗口", "作者"},
+		"抖音刷视频·侧栏":    {"播放", "下一条（↓）", "回到主窗口"},
+		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
+		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
+		"直播窗口":        {"回到主窗口"},
+	}
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			tt := ui.NewTester(sc.view, sc.w, sc.h)
+			tt.Frame()
+			if sc.after != nil {
+				sc.after(tt)
+			}
+			tt.Advance(3 * time.Second) // the danmaku well under way
+			tt.Frame()
+			tt.Move(float32(sc.w)/3, float32(sc.h)/2) // the pointer moves: the HUD shows
+			tt.Frame()
+			tt.Advance(time.Second) // faded in
+			tt.Frame()
+			reached := checkReach(t, tt)
+			t.Logf("reached %q", reached)
+			checkBright(t, tt)
+			for _, w := range want[sc.name] {
+				if !slicesContainsPrefix(reached, w) {
+					t.Errorf("%q not shown among %q", w, reached)
+				}
+			}
+		})
+	}
+}
+
+// checkBright checks the controls along the bottom are drawn at full
+// brightness: no shade or layer over them dims them (0.2.7: the
+// caption's shade, stacked over them, did). Each shows a white icon.
+func checkBright(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	img := tt.Image()
+	for _, name := range []string{"播放（空格）", "静音（M）", "全屏（F）"} {
+		r, ok := tt.Find(name)
+		if !ok {
+			continue
+		}
+		scale := float32(img.Bounds().Dx()) / float32(hudTestW)
+		most := 0
+		for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
+			for x := int(r.X * scale); x < int((r.X+r.W)*scale); x++ {
+				c := img.RGBAAt(x, y)
+				most = max(most, int(min(c.R, c.G, c.B)))
+			}
+		}
+		if most < 235 {
+			t.Errorf("%q is dimmed: its brightest is %d of 255", name, most)
+		}
+	}
+}
+
+const hudTestW = 1240
+
+func slicesContainsPrefix(ss []string, p string) bool {
+	for _, s := range ss {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}

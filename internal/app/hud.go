@@ -207,6 +207,9 @@ func windowActions(c *ui.Context, a *App, win *mygo.Window, m playerActions) {
 	if iconButton(c.Key("pip"), iconPip, "小窗（P）", &pip).Clicked() {
 		m.togglePip()
 	}
+	if win == nil { // a test's window: Window's methods wait for a main loop
+		return
+	}
 	top := win.IsAlwaysOnTop()
 	if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
 		win.SetAlwaysOnTop(!top)

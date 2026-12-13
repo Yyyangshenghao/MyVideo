@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"image"
 	"io"
 	"time"
 
@@ -11,12 +12,37 @@ import (
 	"myvideo/internal/media"
 )
 
+// liveSource is what a streamPlayer plays: a *media.Live, or in tests a
+// stand-in, so that the player windows can be built whole without media.
+type liveSource interface {
+	Sync()
+	Position() time.Duration
+	Duration() time.Duration
+	UntilEnd() time.Duration
+	Seeking() bool
+	Seek(at time.Duration)
+	SetSpeed(speed float64)
+	MaxSpeed() float64
+	SetMuted(muted bool)
+	SetVolume(volume float64)
+	Play()
+	Pause()
+	Player() *ui.VideoPlayer
+	Frame() (ui.VideoFrame, error)
+	NewLayer() (*media.Layer, error)
+	UsePixels() error
+	Snapshot() (*image.RGBA, error)
+	Close() error
+}
+
+var _ liveSource = (*media.Live)(nil)
+
 // streamPlayer shows a media.Live in the view. Adapted from MyDouyin's
 // internal/app/stream.go (Apache-2.0): on macOS the decoder hands pixels
 // to a Bitmap each frame; on Windows media.Live holds a ui.VideoPlayer
 // that Media Foundation draws on the GPU.
 type streamPlayer struct {
-	live   *media.Live
+	live   liveSource
 	engine *ui.VideoPlayer
 	bitmap *ui.Bitmap   // nil until the first picture, and while a layer shows it
 	native bool         // opened without pixels, for a layer (native.go) to show
