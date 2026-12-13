@@ -71,6 +71,8 @@ go run ./cmd/sitecheck huya room 10188
 ```
 
 - 界面测试用 `ui.NewTester` 画出来再按提示文字点击、查文字。设 `MYVIDEO_SHOTS=<目录>` 时，调用 `shotTo` 的测试会把画面存成 PNG，方便看效果。开发监控面板用 `MYVIDEO_SHOT=<文件.png>`。
+- 每个功能改动、每个 bug 修复都要带测试，并确认去掉改动后测试会失败。
+- `hudreach_test.go` 把各播放窗口（抖音刷视频、B 站视频带弹幕、直播）整个画出来，检查 HUD、控制条、文案、按钮列的每个控件都点得到、没被遮罩压暗。改层级（ZIndex、HitTest、PassThrough、遮罩）或加控件时必须保持它通过，新的浮层要在里面加场景。播放器在测试里用 `fakeLive` 代替（`streamPlayer.live` 是 `liveSource` 接口）；MyGo 的 `Window` 方法在测试里没有主循环会卡住，所以场景里窗口传 nil。
 - `layers_test.go` 检查 vendored 包只被各自的适配器 import；`devtools_test.go` 检查 release 构建不带开发监控。
 - vendored 包（`bili`、`dy`、`sign`、`media`、`netproxy`）保持 MyDouyin 的格式，不跑 gofmt。
 
