@@ -264,6 +264,7 @@ func Run() error {
 			a.platformFor(dv.ID()).start = func() {
 				st.page = webpage.New(a.win, dyvod.PageOptions())
 				dv.UsePage(st.page)
+				dv.UseLivePage(webpage.New(a.win, dyvod.LivePageOptions()))
 				dv.Start(func() { a.win.Update(a.signedIn) })
 				// Its recommend feed takes a while a page: read the first
 				// before the page is opened.

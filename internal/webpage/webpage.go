@@ -40,7 +40,18 @@ type Options struct {
 	UserAgentSuffix string
 	// Idle is how long the page stays unused before it is let go.
 	Idle time.Duration
+	// BlockMedia keeps the page from loading audio and video, as a live
+	// room's page whose stream the app plays itself.
+	BlockMedia bool
 }
+
+// mediaRules block a page's audio and video, and live streams' pulls.
+var mediaRules = sync.OnceValues(func() (*mygo.ContentRules, error) {
+	return mygo.CompileContentRules("myvideo-no-media", `[
+		{"trigger":{"url-filter":".*","resource-type":["media"]},"action":{"type":"block"}},
+		{"trigger":{"url-filter":"^https?://pull-"},"action":{"type":"block"}}
+	]`)
+})
 
 // Page is the hidden page. Its methods may be called from any goroutine
 // but the window's main one, except View, Shown and SetShown, which are for
@@ -103,7 +114,15 @@ func (p *Page) Open(url string) error {
 		p.signOnly = false
 		return p.v.Page().LoadURL(url)
 	}
-	v, err := p.win.NewWebView(mygo.WebViewOptions{URL: url, Page: mygo.PageOptions{UserAgentSuffix: p.opts.UserAgentSuffix}})
+	po := mygo.PageOptions{UserAgentSuffix: p.opts.UserAgentSuffix}
+	if p.opts.BlockMedia {
+		rules, err := mediaRules()
+		if err != nil {
+			return err
+		}
+		po.ContentRules = []*mygo.ContentRules{rules}
+	}
+	v, err := p.win.NewWebView(mygo.WebViewOptions{URL: url, Page: po})
 	if err != nil {
 		return err
 	}

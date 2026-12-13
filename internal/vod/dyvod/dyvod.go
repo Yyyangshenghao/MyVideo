@@ -83,6 +83,7 @@ type Provider struct {
 	emojiTried   time.Time
 
 	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
+	livePage   livePage      // 抖音直播's room page, for danmaku sent to rooms
 	signed     bool          // a login Douyin accepted
 	self       *dy.User      // the account signed in, once read
 	loggingIn  bool          // a login is under way on the page
