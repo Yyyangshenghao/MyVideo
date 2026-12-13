@@ -162,8 +162,8 @@ func iconButton(c *ui.Context, icon *ui.SVG, label string, on *bool) ui.Element 
 	if b.Hovered() {
 		bg, fg = ui.RGBA(255, 255, 255, 0.24), colOnMedia
 	}
-	return b.Background(bg).TextColor(fg).Children(func() {
-		ui.Icon(c, icon).Size(20, 20)
+	return b.Background(bg).TextColor(fg).Center().Children(func() {
+		ui.Icon(c, icon).Size(barIconSize, barIconSize)
 	})
 }
 

@@ -42,7 +42,7 @@ func (k danmakuKnob) nearest(v float64) int {
 // it opens: the knobs of 设置 › 弹幕, shared by every window, and the way
 // to the rest of them.
 func barDanmakuSettings(c *ui.Context, a *App, b *barState) {
-	btn := iconButton(c.Key("dm-settings"), iconSettings, "弹幕设置", &b.dmSetOpen)
+	btn := iconButton(c.Key("dm-settings"), iconDanmakuSettings, "弹幕设置", &b.dmSetOpen)
 	if btn.Clicked() {
 		b.dmSetOpen = !b.dmSetOpen
 	}

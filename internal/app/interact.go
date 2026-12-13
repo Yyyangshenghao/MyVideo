@@ -476,8 +476,7 @@ func (vw *videoWindow) danmakuInput(c *ui.Context) (typing bool) {
 		return false
 	}
 	ix := &vw.ix
-	field := ui.TextInput(c.Key("dm-draft"), &ix.dmDraft).Placeholder("发个弹幕，回车发送").Width(180).
-		Radius(pillRadius).PaddingX(14).Background(ui.RGBA(255, 255, 255, 0.12)).BorderColor(ui.Transparent)
+	field := barDanmakuField(c, &ix.dmDraft)
 	typing = field.Focused() || ix.dmDraft != ""
 	if !field.Submitted() {
 		return typing

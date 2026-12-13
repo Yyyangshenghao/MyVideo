@@ -221,8 +221,18 @@ func boostChevrons(c *ui.Context, now time.Time) {
 	})
 }
 
-// speedMenu is the bar's chip of the speed, and the grid of every speed
-// rising from it; those the video cannot play at are dimmed.
+// speedCommon are the speeds the bar's menu lists, fastest first; the
+// others are a step of its − + away, or of [ ].
+var speedCommon = []float64{3, 2, 1.5, 1.25, 1, 0.75, 0.5}
+
+var (
+	iconMinus = svgIcon(`<path d="M6 12h12"/>`)
+	iconPlus  = svgIcon(`<path d="M6 12h12M12 6v12"/>`)
+)
+
+// speedMenu is the bar's chip of the speed, and the menu rising from it:
+// the common speeds the video can play at, the one played ticked, and
+// under them − + stepping finely through every speed.
 func (vw *videoWindow) speedMenu(c *ui.Context) {
 	b := &vw.bar
 	text := speedLabel(vw.curSpeed()) + "x"
@@ -234,42 +244,58 @@ func (vw *videoWindow) speedMenu(c *ui.Context) {
 		b.speedOpen = !b.speedOpen
 	}
 	top := vw.maxSpeed()
-	barMenu(c, "speed-menu", chip, &b.speedOpen, 0, func() {
-		ui.Row(c).Width(3*58 + 2*4).Wrap().Gap(4).Children(func() {
-			for _, s := range speedSteps {
-				if speedChoice(c, s, s == vw.speed, s > top).Clicked() {
-					b.speedOpen = false
-					vw.setSpeed(s, false)
-				}
+	barMenu(c, "speed-menu", chip, &b.speedOpen, 132, func() {
+		for _, s := range speedCommon {
+			if s > top {
+				continue
+			}
+			if barChoice(c, speedLabel(s)+"x", s == vw.speed).Clicked() {
+				b.speedOpen = false
+				vw.setSpeed(s, false)
+			}
+		}
+		ui.Box(c).Height(1).Margin(4, 4).Background(appTheme.Border)
+		l := vw.speedList(false)
+		i := nearest(l, vw.speed)
+		ui.Row(c.Key("speed-fine")).Height(32).Padding(0, 2).AlignItems(ui.Center).Children(func() {
+			// Off a step, as at 1.25, − and + go to the steps either side.
+			down, up := i-1, i+1
+			if len(l) > 0 && l[i] < vw.speed {
+				down = i
+			} else if len(l) > 0 && l[i] > vw.speed {
+				up = i
+			}
+			if speedStep(c, "speed-down", iconMinus, "减慢 0.1 倍（[）", down < 0).Clicked() {
+				vw.setSpeed(l[down], false)
+			}
+			ui.Text(c, speedLabel(vw.speed)+"x").FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(appTheme.Text).
+				Grow(1).TextAlign(ui.Center).SingleLine()
+			if speedStep(c, "speed-up", iconPlus, "加快 0.1 倍（]）", up >= len(l)).Clicked() {
+				vw.setSpeed(l[up], false)
 			}
 		})
 		if top < speedSteps[len(speedSteps)-1] {
-			ui.Text(c, "此视频最高 "+speedLabel(top)+" 倍速").FontSize(11).TextColor(colFaint).Padding(6, 4, 2)
+			ui.Text(c, "此视频最高 "+speedLabel(top)+" 倍速").FontSize(11).TextColor(colFaint).Padding(4, 4, 2)
 		}
 	}, nil)
 }
 
-// speedChoice is a speed of the menu's grid, filled while chosen.
-func speedChoice(c *ui.Context, s float64, on, off bool) ui.Element {
+// speedStep is − or + of the speed menu: a small round button, faint
+// when there is no step that way.
+func speedStep(c *ui.Context, key string, icon *ui.SVG, label string, off bool) ui.Element {
 	t := appTheme
-	label := speedLabel(s) + "x"
-	b := ui.ButtonBase(c.Key(label)).Role(ui.RoleMenuItemRadio).Checked(on).Label(label).Size(58, 32).Radius(8).
-		Center().Cursor(ui.CursorPointer).FocusRing(false).Disabled(off)
+	b := ui.ButtonBase(c.Key(key)).Size(28, 28).Shrink(0).Radius(14).Center().Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label).FocusRing(false).Disabled(off).Transition(hoverFade)
+	fg := t.Text
 	switch {
-	case on:
-		b.Background(ui.RGBA(255, 255, 255, 0.16))
-	case !off && (b.Hovered() || b.FocusVisible()):
+	case off:
+		fg = colFaint
+	case b.Pressed():
+		b.Background(t.SurfacePressed)
+	case b.Hovered():
 		b.Background(t.SurfaceHover)
 	}
-	color := t.Text
-	if off {
-		color = colFaint
-	}
-	w := 400
-	if on {
-		w = 700
-	}
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(13).FontWeight(w).FontFeatures("tnum").TextColor(color).SingleLine()
+	return b.TextColor(fg).Children(func() {
+		ui.Icon(c, icon).Size(16, 16)
 	})
 }

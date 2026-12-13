@@ -95,6 +95,23 @@ func (f *barFit) take(w float32) bool {
 	return true
 }
 
+// barIconSize is every icon's size in the bar, the play button's too, so
+// that they read as one row.
+const barIconSize = 20
+
+// barIconInset is the room an icon button leaves either side of what is
+// drawn: the button's own about its icon, and the icon's about its glyph
+// (2.5 of its 24). What stands by one without such room, as the danmaku
+// field, keeps that much more away, so the gaps between them look alike.
+const barIconInset = (34-barIconSize)/2 + barIconSize*2.5/24
+
+// barDanmakuField is the field danmaku are typed in, after the switch and
+// its settings.
+func barDanmakuField(c *ui.Context, draft *string) ui.Element {
+	return ui.TextInput(c.Key("dm-draft"), draft).Placeholder("发个弹幕，回车发送").Width(180).MarginLeft(barIconInset).
+		Radius(pillRadius).PaddingX(14).Background(ui.RGBA(255, 255, 255, 0.12)).BorderColor(ui.Transparent)
+}
+
 // barGap is the space between the left's groups.
 func barGap(c *ui.Context) { ui.Box(c).Width(8).Shrink(0) }
 
@@ -111,7 +128,7 @@ func barPlay(c *ui.Context, playing bool) ui.Element {
 		b.Background(ui.RGBA(255, 255, 255, 0.18))
 	}
 	return b.TextColor(colOnMedia).Center().Children(func() {
-		ui.Icon(c, icon).Size(22, 22)
+		ui.Icon(c, icon).Size(barIconSize, barIconSize)
 	})
 }
 
@@ -363,6 +380,11 @@ func (b *barState) shown(pos, dur time.Duration) time.Duration {
 var (
 	iconDanmakuOn  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M6.5 4.5h11a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-11a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4zM7 9h5.5v2H7zM14.5 9H17v2h-2.5zM7 13h2.5v2H7zM11.5 13H17v2h-5.5z"/></svg>`))
 	iconDanmakuOff = svgIcon(`<path d="M8 5h9a3.5 3.5 0 0 1 3.5 3.5v7c0 .7-.2 1.3-.5 1.8M16.5 19H7a3.5 3.5 0 0 1-3.5-3.5v-7c0-1 .4-1.9 1.1-2.5"/><path d="M7.5 14h2"/><path d="M3.5 3.5l17 17"/>`)
+	// 弹幕设置 beside the switch: the bubble's outline with a gear in its
+	// opened bottom right corner.
+	// The gear keeps within the bubble's box, so that it sits level with
+	// the switch beside it.
+	iconDanmakuSettings = svgIcon(`<path d="M12 19H7a3.5 3.5 0 0 1-3.5-3.5v-7A3.5 3.5 0 0 1 7 5h10a3.5 3.5 0 0 1 3.5 3.5V11"/><path d="M7.5 10h5M15 10h1.5M7.5 14h2.5"/><circle cx="17.5" cy="16.5" r="2.1" stroke-width="1.6"/><path stroke-width="1.6" d="M20 16.5h1M18.75 18.67l.5.87M16.25 18.67l-.5.87M15 16.5h-1M16.25 14.33l-.5-.87M18.75 14.33l.5-.87"/>`)
 )
 
 // barDanmaku is the danmaku switch: near white and solid while on, grey
@@ -379,7 +401,7 @@ func barDanmaku(c *ui.Context, on bool) ui.Element {
 		fg = colOnMedia
 	}
 	return b.TextColor(fg).Center().Children(func() {
-		ui.Icon(c, icon).Size(22, 22)
+		ui.Icon(c, icon).Size(barIconSize, barIconSize)
 	})
 }
 

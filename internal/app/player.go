@@ -438,7 +438,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		showDmSet := showDm && fit.take(38)
 		showQuality := len(pw.qualities) > 1 && fit.take(84)
 		showLine := len(pw.stream.URLs) > 1 && fit.take(88)
-		showInput := showDm && fit.take(196)
+		showInput := showDm && fit.take(196+barIconInset)
 
 		if barPlay(c, pw.playing()).Disabled(!pw.pausable()).Clicked() {
 			pw.togglePlay()

@@ -669,7 +669,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 		showDmSet := showDm && fit.take(38)
 		showQuality := len(vw.stream.Qualities) > 0 && fit.take(84)
 		showSpeed := fit.take(60)
-		showInput := showDm && fit.take(196)
+		showInput := showDm && fit.take(196+barIconInset)
 
 		if barPlay(c, pl != nil && !pl.Paused() && !pl.Ended()).Disabled(pl == nil).Clicked() {
 			vw.togglePlay()
