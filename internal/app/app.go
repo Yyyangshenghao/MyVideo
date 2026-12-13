@@ -31,6 +31,8 @@ type App struct {
 	videos map[string]*videoWindow
 	login  *login
 	verify *verifySheet
+	// surface is where the browser's swipe page shows its picture's layer.
+	surface nativeSurface
 
 	// The platforms the window switches between, at its top left.
 	platforms []*platform

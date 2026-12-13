@@ -265,7 +265,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 			c := stream.Candidates[i]
 			vw.setStatus(fmt.Sprintf("正在缓冲（%s，线路 %d/%d）…", stream.Quality.Name, i+1, len(stream.Candidates)))
 			cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
-			pl, err := openMedia(cctx, c.URL, c.Options, true, vw.embed == nil)
+			pl, err := openMedia(cctx, c.URL, c.Options, true, true)
 			ccancel()
 			if ctx.Err() != nil {
 				if pl != nil {
@@ -324,6 +324,14 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 	vw.player, vw.cand, vw.status = pl, cand, ""
 	vw.nextAt, vw.nextCanceled = time.Time{}, false
 	vw.reported = time.Now()
+}
+
+// surf is where vw's picture's layer shows: its window's, or its swipe page's.
+func (vw *videoWindow) surf() *nativeSurface {
+	if vw.embed != nil {
+		return vw.embed.surf()
+	}
+	return &vw.surface
 }
 
 // frameWin is the window whose frame vw draws, nil when it plays in the
@@ -556,7 +564,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		})
 		return
 	}
-	if vw.surface.picture(c, pl).OnClick(vw.togglePlay).DoubleClicked() {
+	if vw.surf().picture(c, pl, !vw.hud.shown).OnClick(vw.togglePlay).DoubleClicked() {
 		vw.toggleFull()
 	}
 	if err := pl.Err(); err != nil {

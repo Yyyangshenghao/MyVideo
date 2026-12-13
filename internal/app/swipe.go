@@ -49,12 +49,14 @@ func (r *readyVideo) close() {
 	}
 }
 
-// Which videos about the one playing are kept open: the next one and the
-// one before, to go back to. Each holds a player and its decoder, of tens
-// of MB at 1080p: a second ahead cost that for a swiper going on twice.
+// Which videos about the one playing are kept open: the next one only.
+// Each holds a player, its decoder and AVFoundation's cache of what it
+// read, some 20 to 30 MB at 1080p: a second ahead cost that for a swiper
+// going on twice, and the one before, kept to go back to, cost it for
+// every swipe on to save a reload on the rarer one back.
 const (
 	readyAhead  = 1
-	readyBehind = 1
+	readyBehind = 0
 )
 
 // closeWarm lets go of the videos opened ahead.
@@ -86,12 +88,16 @@ func (q *swipeQueue) opening(id string) *readyVideo {
 	return nil
 }
 
-// keep holds what played, paused where it is, to go back to, as the window
-// goes on to another video of the list.
-func (vw *videoWindow) keep() {
+// keep holds what played, paused where it is, as the window goes on to
+// video to of the list, if readyAhead and readyBehind keep it from there:
+// going back one, it is the next.
+func (vw *videoWindow) keep(to int) {
 	q, pl := vw.swipe, vw.player
 	if q == nil || pl == nil || vw.detail == nil || pl.Err() != nil || vw.part != 0 {
 		return
+	}
+	if d := q.idx - to; d > readyAhead || -d > readyBehind {
+		return // load lets go of it
 	}
 	if q.ready == nil {
 		q.ready = map[string]*readyVideo{}
@@ -188,7 +194,7 @@ func prepare(ctx context.Context, p vod.Provider, id, pref string) (d *vod.Detai
 	}
 	for i, c := range s.Candidates {
 		cctx, ccancel := context.WithTimeout(ctx, candidateTimeout)
-		pl, err = openMedia(cctx, c.URL, c.Options, true, false) // played in the browser too: pixels
+		pl, err = openMedia(cctx, c.URL, c.Options, true, true)
 		ccancel()
 		if ctx.Err() != nil {
 			if pl != nil {
@@ -284,7 +290,7 @@ func (vw *videoWindow) show(i int) {
 		return
 	}
 	vw.report(true)
-	vw.keep()
+	vw.keep(i)
 	q.idx = i
 	v := q.list.items[i]
 	vw.video, vw.detail, vw.part, vw.stream = v, nil, 0, vod.Stream{}
@@ -352,6 +358,16 @@ type swipePane struct {
 	resume   bool   // paused as it went out of sight, to play on its return
 	released bool   // its player let go while out of sight
 	release  *time.Timer
+
+	surface nativeSurface // where the picture's layer shows in own
+}
+
+// surf is where the picture's layer shows: own's, or the browser's.
+func (sw *swipePane) surf() *nativeSurface {
+	if sw.own != nil {
+		return &sw.surface
+	}
+	return &sw.a.surface
 }
 
 func (a *App) swipePane(st *vodState, l *videoList) *swipePane {
@@ -552,14 +568,19 @@ func (sw *swipePane) body(c *ui.Context) {
 	// the window's edges as MyDouyin's stage; in a window of their own or
 	// full screen they fill it.
 	inset := sw.own == nil && !sw.full
-	row := ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).Background(colSidebar)
+	surf := sw.surf()
+	// Its background leaves the hole the playing page's layer shows through.
+	row := ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).
+		Draw(func(painter *ui.Painter, r ui.Rect) { surf.fillAround(painter, r, colSidebar) })
 	if inset {
 		row.Padding(0, 16, 16, 16)
 	}
 	row.Children(func() {
 		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
+		surf.viewport, surf.radius = sc.Bounds(), 0
 		if inset {
 			sc.Radius(12).Clip()
+			surf.radius = 12
 		}
 		if b := sc.Bounds(); b.H > 0 {
 			sw.resize(b.H, q.idx)
@@ -807,7 +828,13 @@ func (a *App) popOutAs(sw *swipePane, wide bool) {
 // view is 刷视频窗口.
 func (sw *swipePane) view(c *ui.Context) {
 	devFrame("刷视频窗口")
-	c.SetTheme(appTheme)
 	sw.a.watch(sw)
-	ui.Column(c).Fill().Background(colSidebar).Children(func() { sw.body(c) })
+	// The root is clear for the picture's layer, as a video window's.
+	c.SetTheme(playerTheme)
+	sw.surface.begin(sw.own)
+	defer sw.surface.end()
+	sw.surface.background(c, colSidebar)
+	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+		ui.Column(c).Fill().Children(func() { sw.body(c) })
+	})
 }

@@ -392,7 +392,7 @@ func (pw *playerWindow) heading(c *ui.Context) {
 // picture is the stream, or what keeps it.
 func (pw *playerWindow) picture(c *ui.Context) {
 	if p := pw.player; p != nil {
-		if pw.surface.picture(c, p).DoubleClicked() {
+		if pw.surface.picture(c, p, !pw.hud.shown).DoubleClicked() {
 			pw.win.ToggleFullScreen()
 		}
 		if err := p.Err(); err != nil {

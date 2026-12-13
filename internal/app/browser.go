@@ -97,18 +97,32 @@ func (l *roomList) reset() {
 
 func (a *App) view(c *ui.Context) {
 	devFrame("主窗口")
-	c.SetTheme(appTheme)
 	a.frame++
 	defer a.swipesOutOfSight()
-	if sw := a.fullSwipe(); sw != nil {
+	// The root is clear for the swipe page's picture layer (native.go), the
+	// window's background painted around it; what it holds takes appTheme.
+	c.SetTheme(playerTheme)
+	a.surface.begin(a.win)
+	defer a.surface.end()
+	a.surface.off = a.login != nil || a.verify != nil // their web pages sit under the layer
+	full, bg := a.fullSwipe(), appTheme.Background
+	if full != nil {
+		bg = colSidebar
+	}
+	a.surface.background(c, bg)
+	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() { a.browserView(c, full) })
+}
+
+// browserView is the browser's content: full, the swipe page filling it.
+func (a *App) browserView(c *ui.Context, full *swipePane) {
+	if sw := full; sw != nil {
 		c.OnWindowShortcut(0, ui.KeyEscape, sw.toggleFull)
-		ui.Column(c).Fill().Background(colSidebar).Children(func() {
+		ui.Column(c).Fill().Children(func() {
 			a.swipeView(c, sw.st, sw.list)
 		})
 		a.verifyView(c)
 		return
 	}
-	t := c.Theme()
 	p := a.cur
 	// The title bar is hidden: this row is where the window drags. On
 	// macOS the switcher starts after the traffic lights.
@@ -118,7 +132,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.platformShortcuts(c)
 	a.browserKeys(c)
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
+	ui.Column(c).Fill().Children(func() {
 		a.topBar(c, p, left, right)
 		if a.globalShows() {
 			a.globalView(c)
