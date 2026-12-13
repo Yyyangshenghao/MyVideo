@@ -172,3 +172,53 @@ func TestDanmakuNoSelect(t *testing.T) {
 		t.Fatal("a danmaku was held with 弹幕可选中 off")
 	}
 }
+
+// A danmaku under the overlays' shade is still held and copied, and the
+// overlays' buttons over it still take their clicks.
+func TestDanmakuUnderHUD(t *testing.T) {
+	a := &App{}
+	d := newLiveDanmaku(&a.danmaku)
+	said, pressed, copied := "", false, ""
+	host := dmHost{a, func(s string) { said = s }}
+	defer func(f func(string)) { copyText = f }(copyText)
+	copyText = func(s string) { copied = s }
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Box(c).Fill().Background(ui.RGB(40, 60, 80)).Children(func() {
+			d.view(c, host)
+			buttons := hudTop(c, true, nil, false, func() { hudTitle(c, "直播间标题") }, func() {
+				if iconButton(c.Key("hud-test"), iconHome, "HUD 按钮", nil).Clicked() {
+					pressed = true
+				}
+			})
+			d.hov.avoid(buttons)
+		})
+	}, 640, 360)
+	d.add(site.Danmaku{User: "路人甲", Text: "这条在 HUD 下面", Color: 0xFFFFFF}, time.Now().Add(-3*time.Second))
+	tt.Frame()
+	tt.Frame()
+	if len(d.hov.hits) != 1 || d.hov.hits[0].r.Y > 40 {
+		t.Fatalf("hits %+v, want one in the top lane", d.hov.hits)
+	}
+	h := d.hov.hits[0]
+	tt.Move(h.r.X+h.r.W/2, h.r.Y+h.r.H/2)
+	tt.Frame()
+	tt.Frame()
+	if !d.hov.on {
+		t.Fatal("a danmaku under the HUD was not held")
+	}
+	if err := tt.Click("复制弹幕"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if said != "弹幕已复制" || copied != "这条在 HUD 下面" {
+		t.Fatalf("said %q, copied %q after 复制弹幕", said, copied)
+	}
+	if err := tt.Click("HUD 按钮"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !pressed {
+		t.Fatal("the HUD's button lost its click to the danmaku")
+	}
+}

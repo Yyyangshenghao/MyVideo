@@ -102,10 +102,8 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 		return
 	}
 	st := d.style
-	layer := ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
-		Cursor(ui.CursorPointer)
-	d.hov.selectable(layer, !st.NoSelect)
-	if released, key, at := d.hov.track(layer); released {
+	layer := ui.Box(c.Key("live-danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip()
+	if released, key, at := d.hov.track(d.hov.catcher(c, layer, !st.NoSelect)); released {
 		// Let go of, it sets off again from where it stopped.
 		scroll := st.scroll()
 		for i := range d.flying {

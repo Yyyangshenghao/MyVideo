@@ -30,11 +30,12 @@ type dmHover struct {
 	held       stillKey
 	r          ui.Rect // where held was drawn as the pointer caught it
 	text, user string
-	bar        ui.Rect // its bar, as last laid out, in the layer's coordinates
-	onBar      bool    // the pointer was on the bar last frame
-	off        bool    // 弹幕可选中 is off
-	size       ui.Rect // the layer, in the window's coordinates
-	px, py     float32 // where the pointer was last frame
+	bar        ui.Rect   // its bar, as last laid out, in the layer's coordinates
+	onBar      bool      // the pointer was on the bar last frame
+	off        bool      // 弹幕可选中 is off
+	size       ui.Rect   // the layer, in the window's coordinates
+	solid      []ui.Rect // the overlays' controls over the layer, in layout coordinates (avoid)
+	px, py     float32   // where the pointer was last frame
 }
 
 // draw notes a danmaku drawn at r, in Draw's coordinates of the layer in
@@ -76,28 +77,57 @@ func (h *dmHover) at(x, y float32) *dmHit {
 	return nil
 }
 
-// takes is the layer's HitTest: it takes the pointer only on a danmaku
-// and what keeps one held, letting it through to the picture elsewhere.
+// takes is the catcher's HitTest: it takes the pointer only on a danmaku
+// and what keeps one held, and not on the overlays' controls (avoid),
+// letting it through to them and to the picture elsewhere.
 func (h *dmHover) takes(x, y float32, r ui.Rect) bool {
+	for _, s := range h.solid {
+		if inRect(s, x, y, 0) {
+			return false
+		}
+	}
 	x, y = x-r.X, y-r.Y
 	return h.keeps(x, y) || h.at(x, y) != nil
 }
 
-// selectable lets the pointer pick layer's danmaku, or, off (设置 ›
-// 弹幕 › 弹幕可选中), lets it through to the picture everywhere.
-func (h *dmHover) selectable(layer ui.Element, on bool) {
-	h.off = !on
-	if on {
-		layer.HitTest(h.takes)
-		return
-	}
+// Over the picture, as the web's players stack them: the danmaku, the
+// overlays' shades (hudTop, hudBottom), the catcher, which takes the
+// pointer only on a danmaku, so one under a shade can still be held, and
+// the bar by the danmaku held, above all.
+const (
+	dmCatchZ = 11
+	dmBarZ   = 14
+)
+
+// catcher is what takes the pointer for the layer, which paints under the
+// overlays but is picked over their shades: over the whole of the layer,
+// it takes the pointer only on a danmaku, or with 弹幕可选中 off (设置 ›
+// 弹幕) nowhere. The layer itself lets the pointer through.
+func (h *dmHover) catcher(c *ui.Context, layer ui.Element, on bool) ui.Element {
 	layer.PassThrough()
-	h.release()
+	h.off = !on
+	e := ui.Box(c.Key("dm-catch")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(dmCatchZ)
+	if !on {
+		h.release()
+		return e.PassThrough()
+	}
+	return e.Cursor(ui.CursorPointer).HitTest(h.takes)
 }
 
-// track follows the pointer over layer: it catches the danmaku the
-// pointer moves onto and lets go of one it leaves, reporting that and
-// where it was, for its layer to set it off again from there.
+// avoid gives the controls of the overlays shown over the layer, as
+// LayoutBounds has them: there the pointer goes to them, danmaku or not.
+func (h *dmHover) avoid(rs ...ui.Rect) {
+	h.solid = h.solid[:0]
+	for _, r := range rs {
+		if r.W > 0 && r.H > 0 {
+			h.solid = append(h.solid, r)
+		}
+	}
+}
+
+// track follows the pointer over layer, its catcher: it catches the
+// danmaku the pointer moves onto and lets go of one it leaves, reporting
+// that and where it was, for its layer to set it off again from there.
 func (h *dmHover) track(layer ui.Element) (released bool, key stillKey, at ui.Rect) {
 	h.size = layer.Bounds()
 	if h.off {
@@ -156,7 +186,7 @@ func (h *dmHover) barView(c *ui.Context, host dmHost) {
 		y = h.r.Y - barH - 2
 	}
 	bar := ui.Row(c.Key("dm-hover-bar")).Absolute().Left(x).Top(y).Height(barH).Padding(2, 4).Gap(2).Radius(barH/2).
-		AlignItems(ui.Center).Background(ui.RGBA(24, 24, 28, 0.96)).Border(1, ui.RGBA(255, 255, 255, 0.08)).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.35)).ZIndex(5)
+		AlignItems(ui.Center).Background(ui.RGBA(24, 24, 28, 0.96)).Border(1, ui.RGBA(255, 255, 255, 0.08)).Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.35)).ZIndex(dmBarZ)
 	h.onBar = bar.Hovered()
 	if b := bar.Bounds(); b.W > 0 {
 		h.bar = ui.Rect{X: b.X - h.size.X, Y: b.Y - h.size.Y, W: b.W, H: b.H}
@@ -167,7 +197,7 @@ func (h *dmHover) barView(c *ui.Context, host dmHost) {
 			ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).SingleLine().Ellipsis("…").MaxWidth(120).Margin(0, 6, 0, 8)
 		}
 		if iconButton(c.Key("dm-copy"), iconCopy, "复制弹幕", nil).Clicked() {
-			mygo.Clipboard.WriteText(text)
+			copyText(text)
 			host.say("弹幕已复制")
 			h.release()
 		}
@@ -187,6 +217,10 @@ func (h *dmHover) barView(c *ui.Context, host dmHost) {
 		}
 	})
 }
+
+// copyText puts s on the clipboard; tests, without a main loop for it,
+// note it instead.
+var copyText = func(s string) { mygo.Clipboard.WriteText(s) }
 
 var (
 	iconBlock     = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>`)

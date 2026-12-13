@@ -80,7 +80,7 @@ func (vw *videoWindow) actionRail(c *ui.Context, shown bool, h float32) bool {
 	if h > 0 && h < 680 {
 		icon, gap = 28, 8
 	}
-	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(captionLow).Gap(gap).AlignItems(ui.Center).ZIndex(6)
+	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(captionLow).Gap(gap).AlignItems(ui.Center).ZIndex(dmCatchZ + 2) // over the danmaku's catcher
 	fadeRise(col, shown).Children(func() {
 		vw.railAvatar(c, author, rel, ready, needLogin, icon+16)
 

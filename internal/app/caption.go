@@ -47,7 +47,7 @@ func (vw *videoWindow) swipeCaption(c *ui.Context, shown bool) bool {
 			vw.capOpen = v.ID
 		}
 	}, func() { vw.openAuthor(author) })
-	fadeRise(col, shown).ZIndex(5)
+	fadeRise(col, shown).ZIndex(dmCatchZ + 1) // over the danmaku's catcher
 	return shown && hovered
 }
 

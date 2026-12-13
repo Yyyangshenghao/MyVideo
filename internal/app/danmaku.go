@@ -170,10 +170,8 @@ func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing fun
 		return
 	}
 	st := d.style
-	layer := ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip().
-		Cursor(ui.CursorPointer)
-	d.hov.selectable(layer, !st.NoSelect)
-	if released, key, at := d.hov.track(layer); released {
+	layer := ui.Box(c.Key("danmaku")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Clip()
+	if released, key, at := d.hov.track(d.hov.catcher(c, layer, !st.NoSelect)); released {
 		// Let go of, it sets off again from where it stopped.
 		if sl, ok := d.scrolls[key]; ok && sl.lane >= 0 {
 			f := resume(at.X, sl.w, d.hov.size.W)

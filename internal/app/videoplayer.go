@@ -499,7 +499,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 		if !vw.sidebar {
 			win = vw.frameWin()
 		}
-		hudTop(c, shown, win, vw.frameWin() != nil, func() {
+		buttons := hudTop(c, shown, win, vw.frameWin() != nil, func() {
 			title := vw.video.Title
 			if vw.detail != nil && vw.detail.Title != "" {
 				title = vw.detail.Title
@@ -539,6 +539,9 @@ func (vw *videoWindow) stage(c *ui.Context) {
 		vw.hudHeld = overlay || bottom.Hovered() || vw.typing || vw.bar.held()
 		if visible { // faded out, its clock would redraw the window for nothing
 			bottom.Children(func() { vw.controls(c) })
+		}
+		if vw.danmaku != nil {
+			vw.danmaku.hov.avoid(buttons, hudControls(bottom, shown))
 		}
 		vw.bar.flashView(c)
 		vw.speedView(c)

@@ -79,7 +79,10 @@ func fadeRise(e ui.Element, shown bool) ui.Element {
 // concerns the window rather than what plays (nil: none), and the window's
 // own buttons at the right where it draws them (win not nil). Over a
 // picture inside the browser (drag false) it leaves the window where it is.
-func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn, actions func()) {
+//
+// It returns where its buttons are, as LayoutBounds has them, or nothing
+// hidden: for the danmaku's catcher to leave to them (dmHover.avoid).
+func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn, actions func()) ui.Rect {
 	left := float32(20)
 	if drag {
 		left = max(left, leadingInset(c)+8) // beside the traffic lights
@@ -95,21 +98,44 @@ func hudTop(c *ui.Context, shown bool, win *mygo.Window, drag bool, fn, actions 
 	}
 	bar, visible := fadeShows(bar, shown)
 	if !visible { // its title's shadow, blurred, would hold textures as large as the window
-		return
+		return ui.Rect{}
 	}
+	var buttons ui.Element
 	bar.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).PaddingTop(14 - top).Children(fn)
-		if actions != nil {
-			ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).MarginTop(14 - top).Children(actions)
-		}
-		windowControls(c, win)
+		buttons = ui.Row(c.Key("hud-buttons")).Gap(12).Shrink(0).Children(func() {
+			if actions != nil {
+				ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).MarginTop(14 - top).Children(actions)
+			}
+			windowControls(c, win)
+		})
 	})
+	if !shown {
+		return ui.Rect{}
+	}
+	return buttons.LayoutBounds()
 }
+
+// hudControls is where the controls in hudBottom b are, under its shade,
+// as LayoutBounds has them, or nothing hidden: for the danmaku's catcher
+// to leave to them (dmHover.avoid).
+func hudControls(b ui.Element, shown bool) ui.Rect {
+	if !shown {
+		return ui.Rect{}
+	}
+	r := b.LayoutBounds()
+	r.Y += hudShade
+	r.H -= hudShade
+	return r
+}
+
+// hudShade is how far hudBottom's shade reaches over its controls.
+const hudShade = 48
 
 // hudBottom is the gradient over the bottom of the picture, under the
 // controls.
 func hudBottom(c *ui.Context) ui.Element {
-	return ui.Column(c.Key("hud-bottom")).Absolute().Left(0).Right(0).Bottom(0).Padding(48, 16, 12).Gap(6).ZIndex(10).
+	return ui.Column(c.Key("hud-bottom")).Absolute().Left(0).Right(0).Bottom(0).Padding(hudShade, 16, 12).Gap(6).ZIndex(10).
 		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.78), Angle: 180})
 }
 

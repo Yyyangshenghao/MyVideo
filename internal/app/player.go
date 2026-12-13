@@ -344,7 +344,7 @@ func (pw *playerWindow) stage(c *ui.Context) {
 		if pw.player != nil {
 			pw.chat.view(c, dmHost{pw.app, pw.say})
 		}
-		hudTop(c, shown, pw.win, true, func() {
+		buttons := hudTop(c, shown, pw.win, true, func() {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				avatar := pw.room.Avatar
 				if pw.detail != nil && pw.detail.Avatar != "" {
@@ -363,6 +363,7 @@ func (pw *playerWindow) stage(c *ui.Context) {
 		if visible { // faded out, its clock would redraw the window for nothing
 			bottom.Children(func() { pw.controls(c) })
 		}
+		pw.chat.hov.avoid(buttons, hudControls(bottom, shown))
 		pw.bar.flashView(c)
 		pw.noticeView(c)
 	})
