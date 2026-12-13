@@ -766,22 +766,19 @@ func (a *App) swipeEmpty(c *ui.Context, st *vodState, l *videoList) {
 }
 
 // popOut moves the browser's swipe page to a window of its own (刷视频窗口),
-// at the video it plays; the page shows it again as the window closes.
-func (a *App) popOut(sw *swipePane) { a.popOutAs(sw, false) }
-
-// popOutAs is popOut; wide, the window is a video window's, the side panel
-// open, and the video plays on from where the page was.
-func (a *App) popOutAs(sw *swipePane, wide bool) {
+// at the video it plays, from where it was, the side panel as it was; the
+// page shows it again, from where the window was, as the window closes.
+func (a *App) popOut(sw *swipePane) {
 	st := sw.st
 	if w := st.swipeWin; w != nil {
 		w.own.Focus()
 		return
 	}
-	idx := 0
+	idx, side := 0, false
 	var at time.Duration
-	if sw.vw != nil {
-		idx = sw.vw.swipe.idx
-		if pl := sw.vw.player; wide && pl != nil {
+	if vw := sw.vw; vw != nil {
+		idx, side = vw.swipe.idx, vw.sidebar
+		if pl := vw.player; pl != nil {
 			at = pl.Position()
 		}
 	}
@@ -789,40 +786,47 @@ func (a *App) popOutAs(sw *swipePane, wide bool) {
 		sw.toggleFull()
 	}
 	sw.drop()
-	w := &swipePane{a: a, st: st, list: sw.list, gen: sw.list.gen, start: idx, at: at, side: wide}
+	w := &swipePane{a: a, st: st, list: sw.list, gen: sw.list.gen, start: idx, at: at, side: side}
 	st.swipeWin = w
-	width, height := 560, 860
-	if wide {
-		width, height = 1240, 720
-	}
 	w.own = mygo.NewWindow(framed(mygo.WindowOptions{
 		Title:           st.p.Name() + " · 刷视频",
-		Width:           width,
-		Height:          height,
+		Width:           560, // the first time; then as it was left (StateKey)
+		Height:          860,
 		MinWidth:        400,
 		MinHeight:       520,
 		BackgroundColor: "#000000",
+		StateKey:        "swipe-window",
 		Content:         ui.View(w.view),
 	}, 48))
 	watchFrame(w.own)
 	w.seq = a.track(w)
 	w.own.OnClosed(func() {
 		a.untrack(w)
-		at := w.start
-		if w.vw != nil {
-			at = w.vw.swipe.idx
+		idx, pos := w.start, time.Duration(0)
+		if vw := w.vw; vw != nil {
+			idx = vw.swipe.idx
+			if pl := vw.player; pl != nil {
+				pos = pl.Position()
+			}
 		}
 		w.drop()
 		if st.swipeWin == w {
 			st.swipeWin = nil
 		}
 		if b := st.swipe; b != nil && b.list == w.list && b.vw == nil {
-			b.start = at // the page goes on where the window was
+			b.start, b.at = idx, pos // the page goes on where the window was
 		}
 		a.win.Update(func() {})
 		a.playerClosed()
 	})
 	a.win.Update(func() {}) // the page says where it went
+}
+
+// dockBack closes 刷视频窗口 w, its page going on in the browser from where
+// the window was (popOut's OnClosed), and brings the browser to the front.
+func (a *App) dockBack(w *swipePane) {
+	w.own.Update(w.own.Close) // after this frame, which still builds what plays
+	a.showMain()
 }
 
 // view is 刷视频窗口.

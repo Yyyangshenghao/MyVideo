@@ -77,7 +77,9 @@ func windowControls(c *ui.Context, w *mygo.Window) {
 			w.ToggleMaximize()
 		}
 		if frameButton(c.Key("win-close"), iconClose, "关闭", true).Clicked() {
-			w.Close()
+			// After this frame: closing tears down what the frame still builds
+			// (a swipe window's player), as macOS's own button never does mid-frame.
+			w.Update(w.Close)
 		}
 	})
 }

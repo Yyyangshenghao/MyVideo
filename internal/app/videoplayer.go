@@ -521,8 +521,8 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			case vw.embed == nil:
 				windowActions(c, vw.app, vw.win, vw)
 			case vw.embed.own != nil: // 刷视频窗口: no small window of its own
-				if iconButton(c.Key("home"), iconHome, "回到主窗口", nil).Clicked() {
-					vw.app.showMain()
+				if iconButton(c.Key("home"), iconHome, "放回主窗口", nil).Clicked() {
+					vw.app.dockBack(vw.embed)
 				}
 				top := vw.win.IsAlwaysOnTop()
 				if iconButton(c.Key("top"), iconPin, "置顶", &top).Clicked() {
@@ -724,10 +724,7 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			vw.sidebar = !vw.sidebar
 		}
 		if sw := vw.embed; sw != nil && sw.own == nil {
-			if iconButton(c.Key("pop-video"), iconOpenPage, "在独立播放窗口中播放", nil).Clicked() {
-				vw.app.win.Update(func() { vw.app.popOutAs(sw, true) }) // after this frame, which still builds what plays
-			}
-			if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中刷视频", nil).Clicked() {
+			if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中播放", nil).Clicked() {
 				vw.app.win.Update(func() { vw.app.popOut(sw) }) // after this frame, which still builds what plays
 			}
 		}
