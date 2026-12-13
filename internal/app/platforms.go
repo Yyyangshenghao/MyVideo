@@ -287,6 +287,7 @@ type prefs struct {
 	SideW    float32           `json:"sideWidth,omitempty"`         // the player's side panel, as its edge was dragged; 0 its default
 	NoUpdate bool              `json:"noAutoUpdate,omitempty"`      // 自动检查更新 off
 	NoReturn bool              `json:"noShowMainOnClose,omitempty"` // 关闭播放窗口后打开主窗口 off
+	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐里显示直播间
 }
 
 func prefsPath() string {
@@ -326,6 +327,8 @@ func (a *App) applyPrefs(pr prefs) {
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
 	a.returnMain = !pr.NoReturn
+	a.liveInFeeds = pr.LiveFeed
+	a.syncLiveFeeds()
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -364,7 +367,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: a.liveInFeeds}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

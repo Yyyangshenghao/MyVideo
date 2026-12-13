@@ -106,6 +106,21 @@ func videoScenario(t *testing.T, name string, swipe, sidebar, danmaku bool) hudS
 	}}
 }
 
+// liveCardScenario is the swipe page at a room on air of 推荐.
+func liveCardScenario(t *testing.T) hudScenario {
+	a := &App{}
+	p := hudVOD{id: "douyin"}
+	room := vod.Video{ID: "live:7", Title: "唱歌", Author: vod.Author{Name: "主播"}, Reason: "1.2万人在看", LiveRoom: "123"}
+	l := &videoList{}
+	l.items = []vod.Video{{ID: "v1"}, room, {ID: "v2"}}
+	vw := &videoWindow{app: a, st: &vodState{p: p}, key: "k", video: room, volume: 1, speed: 1, ctx: context.Background(),
+		swipe: &swipeQueue{list: l, idx: 1, ready: map[string]*readyVideo{}}}
+	return hudScenario{name: "抖音刷视频·直播间", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
+	}}
+}
+
 func liveScenario(t *testing.T) hudScenario {
 	a := &App{}
 	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
@@ -164,6 +179,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		videoScenario(t, "B 站视频·弹幕", false, false, true),
 		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
 		liveScenario(t),
+		liveCardScenario(t),
 	}
 	// Each must show at least these, or the check proves nothing.
 	want := map[string][]string{
@@ -172,6 +188,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
 		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
 		"直播窗口":        {"回到主窗口"},
+		"抖音刷视频·直播间":   {"进入直播间", "上一条（↑）", "下一条（↓）"},
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {

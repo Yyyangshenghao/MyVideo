@@ -461,3 +461,29 @@ func TestLinks(t *testing.T) {
 		t.Fatalf("detail links %+v %v", d.Links, err)
 	}
 }
+
+// 推荐's rooms on air are left out unless the app asks for them; ended
+// rooms never come.
+func TestLiveInFeed(t *testing.T) {
+	room := dy.Video{ID: "live:7", Desc: "唱歌", Author: "主播", Cover: "c", Live: &dy.Live{RoomID: "7", WebRID: "123", Viewers: "1.2万"}}
+	ended := dy.Video{ID: "live:8", Live: &dy.Live{RoomID: "8", WebRID: "456", Ended: true}}
+	f := &fake{feed: []dy.Video{clip("1"), room, ended}}
+	p := newProvider(f)
+	ctx := context.Background()
+	pg, err := p.Feed(ctx, feedRecommend, "")
+	if err != nil || len(pg.Videos) != 1 || pg.Videos[0].ID != "1" {
+		t.Fatalf("rooms off: %+v %v", pg.Videos, err)
+	}
+	p.SetLiveInFeeds(true)
+	pg, _ = p.Feed(ctx, feedRecommend, "")
+	if len(pg.Videos) != 2 {
+		t.Fatalf("rooms on: %+v", pg.Videos)
+	}
+	got := pg.Videos[1]
+	if got.LiveRoom != "123" || got.Title != "唱歌" || got.Reason != "1.2万人在看" || got.Author.Name != "主播" {
+		t.Errorf("room %+v", got)
+	}
+	if pg.Videos[0].LiveRoom != "" {
+		t.Error("a video has a room")
+	}
+}

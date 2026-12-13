@@ -89,6 +89,7 @@ type Provider struct {
 	loggingIn  bool          // a login is under way on the page
 	oldSession string        // the session cookie before the login began
 	verifying  bool          // the login asked to verify more than the scan
+	liveInFeed bool          // 推荐 keeps the rooms on air it brings
 }
 
 var (
@@ -165,7 +166,10 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		if err != nil {
 			return vod.Page{}, wrap(err)
 		}
-		out := p.keep(vs)
+		p.mu.Lock()
+		rooms := p.liveInFeed
+		p.mu.Unlock()
+		out := p.keepRooms(vs, rooms)
 		next := ""
 		if len(vs) > 0 {
 			next = "more"
@@ -327,14 +331,33 @@ func nextPage[T any](p *Provider, cursor string, start func() dy.Pager[T]) ([]T,
 	return items, next, nil
 }
 
+var _ vod.LiveFeeder = (*Provider)(nil)
+
+// SetLiveInFeeds says whether 推荐 keeps the rooms on air it brings.
+func (p *Provider) SetLiveInFeeds(on bool) {
+	p.mu.Lock()
+	p.liveInFeed = on
+	p.mu.Unlock()
+}
+
 // keep remembers the videos that play and lists them as vod sees them;
 // live rooms, 图文 posts and ads are left out.
-func (p *Provider) keep(vs []dy.Video) []vod.Video {
+func (p *Provider) keep(vs []dy.Video) []vod.Video { return p.keepRooms(vs, false) }
+
+// keepRooms is keep, and with rooms the rooms on air too, as videos with
+// LiveRoom set that only the live site plays.
+func (p *Provider) keepRooms(vs []dy.Video, rooms bool) []vod.Video {
 	out := make([]vod.Video, 0, len(vs))
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, v := range vs {
-		if v.ID == "" || v.Live != nil || v.IsAlbum() || v.Ad || v.PlayURL == "" {
+		if l := v.Live; l != nil {
+			if rooms && !v.Ad && l.WebRID != "" && !l.Ended {
+				out = append(out, liveVideo(v))
+			}
+			continue
+		}
+		if v.ID == "" || v.IsAlbum() || v.Ad || v.PlayURL == "" {
 			continue
 		}
 		if _, ok := p.videos[v.ID]; !ok {
@@ -378,6 +401,20 @@ func video(v dy.Video) vod.Video {
 		Likes:     int64(v.Likes),
 		Pinned:    v.Pinned,
 	}
+}
+
+// liveVideo is a room on air as a feed lists it.
+func liveVideo(v dy.Video) vod.Video {
+	t := strings.TrimSpace(v.Desc)
+	if t == "" {
+		t = v.Author + "的直播"
+	}
+	reason := "直播中"
+	if v.Live.Viewers != "" {
+		reason = v.Live.Viewers + "人在看"
+	}
+	return vod.Video{ID: v.ID, Title: t, Cover: v.Cover, Author: vod.Author{ID: v.AuthorID, Name: v.Author, Avatar: v.Avatar},
+		Reason: reason, LiveRoom: v.Live.WebRID}
 }
 
 // title is a description's first line, or 无标题.

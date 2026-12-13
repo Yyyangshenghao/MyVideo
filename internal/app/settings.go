@@ -154,6 +154,16 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
+	if a.hasLiveFeeds() {
+		settingRow(c, "setting-live-feed", "推荐里显示直播间", "抖音推荐刷到的直播间显示成卡片，点进去在直播窗口里看；关闭时跳过直播间", func() {
+			on := a.liveInFeeds
+			if ui.Switch(c.Key("setting-live-feed-switch"), &on).Label("推荐里显示直播间").Changed() {
+				a.liveInFeeds = on
+				a.syncLiveFeeds()
+				a.savePrefs()
+			}
+		})
+	}
 	settingRow(c, "setting-autoplay", "视频播完后", "最后一P播完时：连播合集的下一个；或没有合集时再播相关推荐的第一个。5 秒倒计时内可取消", func() {
 		chosen := 0
 		for i, m := range autoplayChoices {

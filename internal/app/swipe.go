@@ -126,7 +126,7 @@ func (vw *videoWindow) preloadNext() {
 	want := map[string]bool{}
 	var order []string
 	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
-		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind {
+		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].LiveRoom == "" {
 			id := q.list.items[i].ID
 			want[id] = true
 			order = append(order, id)
@@ -736,6 +736,9 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 			ui.Image(c, r.pl.bitmap).Fill().Fit(ui.Contain).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		} else if v.Cover != "" {
 			netPic(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		}
+		if v.LiveRoom != "" {
+			liveBadge(c, v.Reason).Absolute().Top(16).Left(captionLeft)
 		}
 		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil, nil)
 	})

@@ -180,6 +180,10 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 	if !sameStream {
 		vw.status = "正在读取视频…"
 	}
+	if vw.video.LiveRoom != "" { // a room on air: its card shows (swipelive.go)
+		vw.status = ""
+		return
+	}
 	p, videoID, detail, stream := vw.st.p, vw.video.ID, vw.detail, vw.stream
 	auto, pref := quality == 0, vw.app.qualityFor(vw.st.p.ID())
 	if !auto {
@@ -552,6 +556,10 @@ func (vw *videoWindow) stage(c *ui.Context) {
 // picture is the video with the danmaku over it, or what keeps it.
 func (vw *videoWindow) picture(c *ui.Context) {
 	pl := vw.player
+	if pl == nil && vw.video.LiveRoom != "" {
+		vw.liveCard(c)
+		return
+	}
 	if pl == nil {
 		stageWait(c, vw.video.Cover, func() {
 			if vw.err != nil {
@@ -642,6 +650,15 @@ func (vw *videoWindow) togglePlay() {
 func (vw *videoWindow) controls(c *ui.Context) {
 	pl := vw.player
 	b := &vw.bar
+	if vw.video.LiveRoom != "" { // a room's card: nothing plays here
+		vw.typing = false
+		barRow(c, b, func() {
+			vw.swipeButtons(c)
+			ui.Spacer(c)
+			vw.barTail(c)
+		})
+		return
+	}
 	var pos, dur time.Duration
 	if pl != nil {
 		pos, dur = pl.Position(), pl.Duration()
@@ -723,22 +740,27 @@ func (vw *videoWindow) controls(c *ui.Context) {
 			vw.speedMenu(c)
 		}
 		barVolume(c, b, &vw.muted, &vw.volume, vw.setSound)
-		if iconButton(c.Key("sidebar"), iconSidebar, "侧栏", &vw.sidebar).Clicked() {
-			vw.sidebar = !vw.sidebar
-		}
-		if sw := vw.embed; sw != nil && sw.own == nil {
-			if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中播放", nil).Clicked() {
-				vw.app.win.Update(func() { vw.app.popOut(sw) }) // after this frame, which still builds what plays
-			}
-		}
-		label := "全屏（F）"
-		if vw.embed != nil {
-			label = "全屏（F，Esc 退出）"
-		}
-		if iconButton(c.Key("full"), iconFullScreen, label, nil).Clicked() {
-			vw.toggleFull()
-		}
+		vw.barTail(c)
 	})
+}
+
+// barTail ends the control bar: the side panel, 独立窗口 and full screen.
+func (vw *videoWindow) barTail(c *ui.Context) {
+	if iconButton(c.Key("sidebar"), iconSidebar, "侧栏", &vw.sidebar).Clicked() {
+		vw.sidebar = !vw.sidebar
+	}
+	if sw := vw.embed; sw != nil && sw.own == nil {
+		if iconButton(c.Key("pop-out"), iconWindows, "在独立窗口中播放", nil).Clicked() {
+			vw.app.win.Update(func() { vw.app.popOut(sw) }) // after this frame, which still builds what plays
+		}
+	}
+	label := "全屏（F）"
+	if vw.embed != nil {
+		label = "全屏（F，Esc 退出）"
+	}
+	if iconButton(c.Key("full"), iconFullScreen, label, nil).Clicked() {
+		vw.toggleFull()
+	}
 }
 
 // setSound plays the video muted or not, at volume.

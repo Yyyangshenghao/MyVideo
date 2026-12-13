@@ -31,6 +31,9 @@ type Video struct {
 	Score     string // a season's rating, as 9.8
 	Likes     int64  // its likes, for a platform whose covers show them (Douyin's)
 	Pinned    bool   // its author pinned it atop their videos
+	// LiveRoom is, for a room on air a feed brought (LiveFeeder), the
+	// room's ID on the platform's live site, where it plays; "" for a video.
+	LiveRoom string
 
 	// What a list of the account's own knows of it: when the account
 	// watched it last and how far (< 0: to the end), as 历史 does.
@@ -406,6 +409,13 @@ type Commenter interface {
 type DanmakuSender interface {
 	// SendDanmaku flies text at the part's at.
 	SendDanmaku(ctx context.Context, t Target, at time.Duration, text string) (Danmaku, error)
+}
+
+// LiveFeeder is a platform whose feeds also bring rooms on air, as
+// Douyin's 推荐: it leaves them out unless told to keep them, each a Video
+// with LiveRoom set.
+type LiveFeeder interface {
+	SetLiveInFeeds(on bool)
 }
 
 // LinkResolver reads a pasted link or ID, as a BV id or a share link, as a
