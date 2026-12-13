@@ -198,13 +198,18 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 		sugs = ax.sugs
 	}
 	items, kept := suggestItems(q, mine, sugs)
-	if q == "" || len(items) == 0 || ax.closed || !f.Focused() {
-		return ""
+	// The list is built while hidden too: MyGo gives the focus back to
+	// the field an overlay opened from once the overlay goes, so a click
+	// elsewhere, which hides it, would put the focus, and it, right back.
+	show := q != "" && len(items) > 0 && !ax.closed && f.Focused()
+	if show {
+		ax.sel = min(ax.sel, len(items)-1)
+		f.OnShortcut(0, ui.KeyDown, func() { ax.sel = min(ax.sel+1, len(items)-1) })
+		f.OnShortcut(0, ui.KeyUp, func() { ax.sel = max(ax.sel-1, -1) })
+		f.OnShortcut(0, ui.KeyEscape, func() { ax.closed = true })
+	} else {
+		items = nil
 	}
-	ax.sel = min(ax.sel, len(items)-1)
-	f.OnShortcut(0, ui.KeyDown, func() { ax.sel = min(ax.sel+1, len(items)-1) })
-	f.OnShortcut(0, ui.KeyUp, func() { ax.sel = max(ax.sel-1, -1) })
-	f.OnShortcut(0, ui.KeyEscape, func() { ax.closed = true })
 	t := c.Theme()
 	w := a.searchField.Bounds(c).W
 	if w <= 0 {
@@ -212,7 +217,7 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 	}
 	ui.Overlay(c, func() { // above the page, which would paint over it
 		ui.Column(c.Key("suggest-drop-"+p.id)).AttachTo(f, ui.AnchorBottomLeft, ui.AnchorTopLeft).MarginTop(6).
-			Width(w).Padding(6).Gap(2).Radius(14).Background(t.Surface).Border(1, t.Border).
+			Width(w).Padding(6).Gap(2).Radius(14).Background(t.Surface).Border(1, t.Border).Hidden(!show).
 			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("搜索联想").KeepFocus().Children(func() {
 			for i, s := range items {
 				b := ui.ButtonBase(c.Key("sug:"+s)).Row().Height(36).Padding(0, 12).Gap(10).Radius(8).AlignItems(ui.Center).
@@ -238,10 +243,15 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 			}
 		})
 	})
-	if ax.sel >= 0 {
+	if show && ax.sel >= 0 {
 		return items[ax.sel]
 	}
 	return ""
+}
+
+// dismiss closes 联想 till q, just searched, changes.
+func (ax *searchAids) dismiss(q string) {
+	ax.selFor, ax.sel, ax.closed = strings.TrimSpace(q), -1, true
 }
 
 // suggestText is s with q, where it starts s, faint and the rest in ink,

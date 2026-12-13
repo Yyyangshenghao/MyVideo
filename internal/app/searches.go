@@ -118,6 +118,9 @@ func (a *App) searchNow(p *platform, live bool, q string) {
 // showSearchOf shows p's 搜索 at q, with what it found when it was last
 // searched in this run, and puts q first of its queries.
 func (a *App) showSearchOf(p *platform, live bool, q string) {
+	if p.vod != nil {
+		p.vod.aids.dismiss(q) // what is searched needs no 联想
+	}
 	if live {
 		search, st := p.searchRooms(), a.state(p.live)
 		l := st.searches[q]

@@ -175,4 +175,30 @@ func TestSuggestDrop(t *testing.T) {
 	if dy.vod.searched != "猫咪日常" {
 		t.Fatalf("clicking 猫咪日常 searched %q", dy.vod.searched)
 	}
+	ax.sugAsked, ax.sugFor, ax.sugs = "猫咪日常", "猫咪日常", []string{"猫咪日常vlog"}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("联想 猫咪日常vlog"); ok {
+		t.Fatal("联想 shows again for what was just searched")
+	}
+
+	// A click elsewhere takes the focus off the search and 联想 with it,
+	// for good: the list going must not hand the focus back.
+	if err := tt.Click("搜索抖音"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("v")
+	ax.sugAsked, ax.sugFor, ax.sugs = "猫咪日常v", "猫咪日常v", []string{"猫咪日常vlog"}
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("联想 猫咪日常vlog"); !ok {
+		t.Fatalf("no 联想 while typing %q", dy.vod.query)
+	}
+	tt.ClickAt(500, 500)
+	for range 3 {
+		tt.Frame()
+	}
+	if _, ok := tt.Find("联想 猫咪日常vlog"); ok || tt.Focused("搜索抖音") {
+		t.Fatalf("联想 shown %v, search focused %v after a click elsewhere", ok, tt.Focused("搜索抖音"))
+	}
 }
