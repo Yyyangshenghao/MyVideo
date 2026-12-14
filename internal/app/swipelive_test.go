@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"myvideo/internal/vod"
 )
 
@@ -58,5 +60,24 @@ func TestLiveFeedsSetting(t *testing.T) {
 	a.applyPrefs(prefs{})
 	if rooms {
 		t.Fatal("turned off, the platform still keeps rooms")
+	}
+}
+
+// The side panel left open as a room's card shows reads neither comments
+// nor related videos by the room's ID: a video's, they are not the room's.
+func TestLiveRoomSidePanelReadsNothing(t *testing.T) {
+	room := vod.Video{ID: "live:7", Title: "唱歌", LiveRoom: "123"}
+	for _, side := range []int{2, 3} {
+		vw := &videoWindow{app: &App{}, st: &vodState{p: hudVOD{id: "douyin"}}, key: "k", video: room, volume: 1, speed: 1,
+			ctx: context.Background(), sidebar: true, side: side,
+			swipe: &swipeQueue{list: fixedList([]vod.Video{room}), ready: map[string]*readyVideo{}}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(appTheme)
+			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.side_(c) })
+		}, hudTestW, 720)
+		tt.Frame()
+		if vw.comments.started || vw.comments.searchAsked || vw.relLoaded {
+			t.Fatalf("tab %d read the room as a video", side)
+		}
 	}
 }

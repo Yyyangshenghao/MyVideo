@@ -6,6 +6,7 @@ package app
 import (
 	"fmt"
 	"log"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -40,6 +41,37 @@ var sideMotion = ui.ElementTransition{
 	Enter:    &ui.Motion{X: 16, XPercent: 100},
 	Exit:     &ui.Motion{X: 16, XPercent: 100},
 }
+
+// stageMotion is the picture's width as the side panel slides in or out
+// beside it, after MyDouyin's stage: it narrows or widens with the panel,
+// over the same time, rather than jumps to make room.
+var stageMotion = ui.ElementTransition{Width: true, Duration: sideMotion.Duration, Ease: smoothstep}
+
+// stageFollow is what the picture's width (stageMotion) needs to know
+// of the frame before: the window's size, and whether the panel's edge
+// was held.
+type stageFollow struct {
+	w, h     float32
+	dragging bool
+	resized  bool // this frame resized the window
+}
+
+// stageSlides is whether the picture's width eases to its next (stageMotion),
+// as when the side panel opens or shuts. Like CSS's, the motion must be
+// set before the change it eases, so it stays set but in a frame that
+// resizes the window (dragged, or full screen) or while the panel's edge
+// is dragged: the picture keeps to those at once, not trailing behind.
+func (vw *videoWindow) stageSlides(c *ui.Context) bool {
+	w, h := c.Size()
+	f := &vw.stageWas
+	f.resized = w != f.w || h != f.h
+	f.w, f.h = w, h
+	return f.still()
+}
+
+// still is whether, as the stage found the frame (stageSlides, which it
+// asks before the side panel is built), nothing is being resized.
+func (f *stageFollow) still() bool { return !f.resized && !f.dragging }
 
 // smoothstep eases a motion in and out.
 func smoothstep(x float32) float32 { return x * x * (3 - 2*x) }
@@ -121,6 +153,7 @@ func (vw *videoWindow) side_(c *ui.Context) {
 	} else {
 		wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
 	}
+	resizing := false
 	wrap.Children(func() {
 		if titleRow {
 			ui.Row(c).Height(44).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
@@ -128,29 +161,95 @@ func (vw *videoWindow) side_(c *ui.Context) {
 				windowControls(c, vw.win)
 			})
 		}
-		resizing := false
 		panel := ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(sidePanelBg)
 		panel.Children(func() {
-			if vw.author != nil {
-				vw.authorSide(c, vw.author)
-			} else {
-				vw.sideTabsRow(c)
-				switch vw.side {
-				case 0:
-					vw.infoView(c)
-				case 1:
-					vw.partsView(c)
-				case 2:
-					vw.commentsView(c)
-				case 3:
-					vw.relatedView(c)
-				}
+			// The uploader's page comes in over the tabs from the right, and
+			// goes back the way it came.
+			level, key := 0, "side-tabs-view"
+			switch {
+			case vw.author != nil:
+				level, key = 1, "side-author-view"
+			case vw.video.LiveRoom != "":
+				key = "side-live-view"
 			}
+			sideViews(c, "side-views", key, sideStep(&vw.sideMoves.level, level), func() {
+				switch {
+				case vw.author != nil:
+					vw.authorSide(c, vw.author)
+				case vw.video.LiveRoom != "":
+					// A room's card: its comments and related are not a video's,
+					// and the platform reads none by its ID.
+					emptyState(c, "side-live", iconEmptyLive, "直播间的弹幕和推荐在直播窗口里看")
+				default:
+					vw.sideTabsRow(c)
+					// The tab chosen comes in from the side of it the one
+					// before was on.
+					sideViews(c, "side-tab-views", fmt.Sprint("side-tab-view-", vw.side), sideStep(&vw.sideMoves.tab, vw.side), func() {
+						switch vw.side {
+						case 0:
+							vw.infoView(c)
+						case 1:
+							vw.partsView(c)
+						case 2:
+							vw.commentsView(c)
+						case 3:
+							vw.relatedView(c)
+						}
+					})
+				}
+			})
 			resizing = vw.sideResizer(c, w)
+			vw.stageWas.dragging = resizing
 		})
-		if !resizing {
-			panel.Transition(sideMotion)
-		}
+	})
+	// The whole of it slides in and out, its inset with it, as the picture
+	// beside makes room (stageMotion): set on what holds the panel, whose
+	// row the frame before showed, so that it comes in from the first
+	// frame. Not while the window or the panel is resized, which it keeps
+	// to at once.
+	if !resizing && vw.stageWas.still() {
+		wrap.Transition(sideMotion)
+	}
+}
+
+// sideMoves are the views the side panel showed last, by their order, for
+// the way the next comes in (sideStep).
+type sideMoves struct{ level, tab sideStepState }
+
+// sideStepState is a view shown, by its order, and the way it came.
+type sideStepState struct {
+	at  int
+	dir float32
+}
+
+// sideStep is the way to view now from the one before, 1 on, -1 back,
+// kept till the next: a frame built over again has it as the first did.
+func sideStep(s *sideStepState, now int) float32 {
+	switch {
+	case now > s.at:
+		s.dir = 1
+	case now < s.at:
+		s.dir = -1
+	}
+	s.at = now
+	return s.dir
+}
+
+// sideViewShift is how far a view of the side panel comes and goes.
+const sideViewShift = 24
+
+// sideViews holds a view of the side panel, key; another in its place
+// fades and slides out the other way as it fades and slides in, dir 1
+// from the right, -1 from the left.
+func sideViews(c *ui.Context, holder, key string, dir float32, view func()) {
+	ui.Column(c.Key(holder)).Grow(1).MinHeight(0).ChildExit(ui.Motion{X: -sideViewShift * dir}).Children(func() {
+		ui.Column(c.Key(key)).Grow(1).MinHeight(0).Transition(ui.ElementTransition{
+			Duration: 220 * time.Millisecond,
+			Ease:     smoothstep,
+			Position: true, // its coming and going; not its size, which keeps to the panel dragged at once
+			Enter:    &ui.Motion{X: sideViewShift * dir},
+			Exit:     &ui.Motion{},
+		}).Children(view)
 	})
 }
 
@@ -679,16 +778,40 @@ func (vw *videoWindow) loadSeries(d *vod.Detail) {
 	}()
 }
 
+// relatedView is the related videos: while they come, shapes where they
+// will be, gently breathing; then the rows, rising in one after another
+// as the shapes fade; or why none came, and a retry.
 func (vw *videoWindow) relatedView(c *ui.Context) {
 	t := c.Theme()
 	vw.loadRelated()
+	switch {
+	case !vw.relDone:
+		relatedSkeleton(c)
+		return
+	case vw.relErr != nil && len(vw.related) == 0:
+		emptyState(c, "rel-error", iconEmptyError, humanErr(vw.relErr), func() {
+			vw.app.retryButton(c, vw.st, "rel-retry", vw.relErr, func() {
+				vw.win.Update(func() { vw.relLoaded, vw.relDone, vw.relErr = false, false, nil })
+			}, "重试")
+		})
+		return
+	case len(vw.related) == 0:
+		emptyState(c, "rel-empty", iconEmptyVideo, "暂时没有相关推荐")
+		return
+	}
+	if vw.relShown.IsZero() {
+		vw.relShown = c.Now()
+	}
+	since := c.Now().Sub(vw.relShown)
+	if since < relatedComing {
+		c.AnimationFrame()
+	}
 	ui.Scroll(c.Key("related")).Grow(1).Padding(8).Gap(4).Children(func() {
-		if vw.related == nil {
-			ui.Spinner(c)
-			return
-		}
-		for _, v := range vw.related {
+		for i, v := range vw.related {
 			row := ui.Row(c.Key("rel-" + v.ID)).Gap(10).Padding(6).Radius(10).Cursor(ui.CursorPointer).Transition(hoverFade)
+			if k := relatedIn(since, i); k < 1 {
+				row.Opacity(k).Translate(0, 10*(1-k))
+			}
 			if row.Hovered() {
 				row.Background(t.SurfaceHover)
 			}
@@ -722,6 +845,52 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 							})
 						}
 					})
+				})
+			})
+		}
+	})
+}
+
+// The related rows come in one after another as the skeleton fades: each
+// rises 10 and fades in over relatedRise, a beat after the one above,
+// the rows past the ninth with it.
+const (
+	relatedRise     = 240 * time.Millisecond
+	relatedBeat     = 35 * time.Millisecond
+	relatedLastBeat = 8
+	relatedComing   = relatedRise + relatedLastBeat*relatedBeat
+)
+
+// relatedIn is how far in the i-th related row is, from 0 to 1, since
+// the rows showed.
+func relatedIn(since time.Duration, i int) float32 {
+	d := since - time.Duration(min(i, relatedLastBeat))*relatedBeat
+	return smoothstep(float32(min(max(d, 0), relatedRise)) / float32(relatedRise))
+}
+
+// relatedSkeletonRows is how many rows the skeleton shows.
+const relatedSkeletonRows = 8
+
+// relatedSkeleton stands for the related videos while they come: a
+// picture's and lines' shapes where each row will be, breathing slowly
+// from dim to less, and fading as the rows come in over it.
+func relatedSkeleton(c *ui.Context) {
+	t := c.Theme()
+	// A breath every 1.6 s, between 0.45 and 1.
+	phase := float64(c.Now().UnixMilli()%1600) / 1600
+	breath := float32(0.725 + 0.275*math.Cos(2*math.Pi*phase))
+	c.AnimationFrame()
+	ui.Column(c.Key("rel-skel")).Grow(1).Padding(8).Gap(4).IgnoreInput(true).Label("正在加载").Opacity(breath).
+		Transition(ui.ElementTransition{Colors: true, Duration: 200 * time.Millisecond, Exit: &ui.Motion{Opacity: 0}}).Children(func() {
+		for i := range relatedSkeletonRows {
+			ui.Row(c).Gap(10).Padding(6).Children(func() {
+				ui.Box(c).Size(136, 76).Shrink(0).Radius(8).Background(t.Surface)
+				ui.Column(c).Grow(1).Shrink(1).MinHeight(76).Gap(8).PaddingTop(2).Children(func() {
+					ui.Box(c).Height(12).WidthPercent(92).Radius(4).Background(t.Surface)
+					ui.Box(c).Height(12).WidthPercent([]float32{58, 72, 46, 64}[i%4]).Radius(4).Background(t.Surface)
+					ui.Box(c).Grow(1)
+					ui.Box(c).Height(10).Width(72).Radius(4).Background(t.Surface)
+					ui.Box(c).Height(10).Width(96).Radius(4).Background(t.Surface)
 				})
 			})
 		}

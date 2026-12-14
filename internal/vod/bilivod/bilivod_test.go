@@ -403,3 +403,62 @@ func TestHotSearch(t *testing.T) {
 		t.Fatalf("HotSearch = %+v, %v", hs, err)
 	}
 }
+
+// space is a fake uploader's space: its videos in the order asked, and the
+// one pinned.
+type space struct {
+	*fake
+	orders []string
+	top    string
+}
+
+func (f *space) SpaceVideos(_ context.Context, mid int64, page int, order, _ string) ([]bili.Video, bool, bool, error) {
+	f.orders = append(f.orders, order)
+	if page > 1 {
+		return []bili.Video{{BVID: "BV3"}}, false, false, nil
+	}
+	return []bili.Video{{BVID: "BV1", Stat: bili.Stat{View: 10}}, {BVID: "BV2", Stat: bili.Stat{View: 20}}}, true, false, nil
+}
+
+func (f *space) SpaceTop(context.Context, int64) (bili.Video, error) {
+	if f.top == "" {
+		return bili.Video{}, errors.New("none pinned")
+	}
+	return bili.Video{BVID: f.top}, nil
+}
+
+// An uploader's newest videos have the one pinned first and marked, with
+// the list's counts; the most played are asked by plays and pin none.
+func TestAuthorVideosPinnedAndHot(t *testing.T) {
+	ids := func(vs []vod.Video) (s []string) {
+		for _, v := range vs {
+			id := v.ID
+			if v.Pinned {
+				id += "*"
+			}
+			s = append(s, id)
+		}
+		return s
+	}
+	f := &space{fake: &fake{}, top: "BV2"}
+	p := newProvider(f)
+	pg, err := p.AuthorVideos(context.Background(), "9", "")
+	if got := strings.Join(ids(pg.Videos), ","); err != nil || got != "BV2*,BV1" || pg.Videos[0].Views != 20 {
+		t.Fatalf("newest = %s (%+v) err=%v", got, pg.Videos, err)
+	}
+	f.top = "BV9" // older than the page: put before it
+	pg, _ = p.AuthorVideos(context.Background(), "9", "")
+	if got := strings.Join(ids(pg.Videos), ","); got != "BV9*,BV1,BV2" {
+		t.Fatalf("pinned off the page: %s", got)
+	}
+	f.top = ""
+	pg, _ = p.AuthorVideos(context.Background(), "9", "")
+	if got := strings.Join(ids(pg.Videos), ","); got != "BV1,BV2" {
+		t.Fatalf("none pinned: %s", got)
+	}
+	f.top, f.orders = "BV2", nil
+	pg, _ = p.AuthorHotVideos(context.Background(), "9", "")
+	if got := strings.Join(ids(pg.Videos), ","); got != "BV1,BV2" || f.orders[0] != "click" {
+		t.Fatalf("hot = %s by %v", got, f.orders)
+	}
+}

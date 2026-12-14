@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type client interface {
 	Replies(ctx context.Context, aid, rootRPID int64, page int) (bili.CommentPage, error)
 	SpaceProfile(ctx context.Context, mid int64) (bili.SpaceProfile, error)
 	SpaceVideos(ctx context.Context, mid int64, page int, order, fallbackAuthor string) ([]bili.Video, bool, bool, error)
+	SpaceTop(ctx context.Context, mid int64) (bili.Video, error)
 	MediaClient() *http.Client
 
 	PGCIndex(ctx context.Context, seasonType int, page int) ([]bili.PGCSeason, bool, error)
@@ -461,14 +463,48 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 	}, err
 }
 
+// AuthorVideos is the uploader's videos newest first, the one they pinned
+// atop them.
 func (p *Provider) AuthorVideos(ctx context.Context, authorID, cursor string) (vod.Page, error) {
+	return p.authorVideos(ctx, authorID, cursor, "pubdate")
+}
+
+var _ vod.AuthorHotLister = (*Provider)(nil)
+
+// AuthorHotVideos is the uploader's videos most played first (最多播放).
+func (p *Provider) AuthorHotVideos(ctx context.Context, authorID, cursor string) (vod.Page, error) {
+	return p.authorVideos(ctx, authorID, cursor, "click")
+}
+
+func (p *Provider) authorVideos(ctx context.Context, authorID, cursor, order string) (vod.Page, error) {
 	mid, err := strconv.ParseInt(authorID, 10, 64)
 	if err != nil {
 		return vod.Page{}, fmt.Errorf("bilivod: bad uploader %q", authorID)
 	}
 	n := page(cursor)
-	vs, more, _, err := p.c.SpaceVideos(ctx, mid, n, "pubdate", "")
-	return vod.Page{Videos: p.videos(vs), Next: next(n, more)}, err
+	vs, more, _, err := p.c.SpaceVideos(ctx, mid, n, order, "")
+	out := p.videos(vs)
+	if err == nil && n == 1 && order == "pubdate" {
+		out = p.pinned(ctx, mid, out)
+	}
+	return vod.Page{Videos: out, Next: next(n, more)}, err
+}
+
+// pinned is vs, the first page of mid's videos, with the one they pinned
+// marked and put first: Bilibili lists it where it came out, or not at all
+// when it is older than the page.
+func (p *Provider) pinned(ctx context.Context, mid int64, vs []vod.Video) []vod.Video {
+	top, err := p.c.SpaceTop(ctx, mid)
+	if err != nil || top.BVID == "" {
+		return vs // none pinned (Bilibili answers an error), or not read: the list as it is
+	}
+	pin := p.videos([]bili.Video{top})[0]
+	if i := slices.IndexFunc(vs, func(v vod.Video) bool { return v.ID == pin.ID }); i >= 0 {
+		pin = vs[i] // the list's has its counts
+		vs = slices.Delete(slices.Clone(vs), i, i+1)
+	}
+	pin.Pinned = true
+	return append([]vod.Video{pin}, vs...)
 }
 
 // --- sign-in ---

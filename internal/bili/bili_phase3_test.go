@@ -105,6 +105,9 @@ func TestDynamicHistoryFavWatchLaterAndSpace(t *testing.T) {
 	if err != nil || isFB2 || len(spVids) != 1 || spVids[0].BVID != "BV1spc000001" {
 		t.Fatalf("authed SpaceVideos: %+v fb=%v err=%v", spVids, isFB2, err)
 	}
+	if top, err := c.SpaceTop(ctx, 99); err != nil || top.BVID != "BV1top000001" {
+		t.Fatalf("SpaceTop: %+v err=%v", top, err)
+	}
 	users, _, err := c.SearchUsers(ctx, "影视飓风", 1)
 	if err != nil || len(users) != 1 || users[0].Name != "影视飓风" {
 		t.Fatalf("SearchUsers: %+v err=%v", users, err)

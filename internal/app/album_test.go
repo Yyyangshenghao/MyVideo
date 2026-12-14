@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"myvideo/internal/media"
 	"myvideo/internal/vod"
 )
 
@@ -140,5 +141,36 @@ func TestAlbumMusic(t *testing.T) {
 	vw.stop()
 	if !m.closed || vw.album != nil {
 		t.Error("the music outlived the post")
+	}
+}
+
+// closingMusic is music that says when it is closed.
+type closingMusic struct {
+	fakeMusic
+	done chan struct{}
+}
+
+func (m *closingMusic) Close() { close(m.done) }
+
+// Music that opens as the post closes is let go of, though the window's
+// update that would take it never runs (its window closed).
+func TestAlbumMusicOpenedAfterClose(t *testing.T) {
+	m := &closingMusic{done: make(chan struct{})}
+	release := make(chan struct{})
+	defer func(f func(context.Context, string, media.StreamOptions, time.Duration, time.Duration) (albumMusic, error)) {
+		openMusic = f
+	}(openMusic)
+	openMusic = func(context.Context, string, media.StreamOptions, time.Duration, time.Duration) (albumMusic, error) {
+		<-release
+		return m, nil // opened all the same, as a stream past its context's check
+	}
+	vw := &videoWindow{app: &App{}, st: &vodState{p: hudVOD{id: "douyin"}}, key: "k", volume: 1}
+	vw.startAlbum(&vod.Album{Pictures: make([]vod.Picture, 2), Music: "https://example.invalid/m.mp3"})
+	vw.stop() // the window closes while the music opens
+	close(release)
+	select {
+	case <-m.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the music opened after the post closed is never let go of")
 	}
 }

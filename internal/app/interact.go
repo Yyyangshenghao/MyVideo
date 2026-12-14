@@ -347,6 +347,7 @@ func (vw *videoWindow) followButton(c *ui.Context, author vod.Author) {
 			return
 		}
 		rel.Following = want
+		vw.followed(id, want)
 		if want {
 			vw.say("已关注")
 		}

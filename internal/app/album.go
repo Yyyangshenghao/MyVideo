@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -58,6 +59,33 @@ type albumShow struct {
 	music  albumMusic    // nil until it opens, and for a silent post
 	cancel context.CancelFunc
 	clock  func() time.Time // time.Now; a test's own
+
+	// The music opened off the window's thread waits in opened till the
+	// window takes it; closed, the show lets go of it there, as the
+	// window's update may never run (its window closed meanwhile).
+	mu     sync.Mutex
+	closed bool
+	opened albumMusic
+}
+
+// hold keeps m, opened, for the window to take; closed, it does not.
+func (s *albumShow) hold(m albumMusic) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.opened = m
+	return true
+}
+
+// take is the music opened, now the window's.
+func (s *albumShow) take() albumMusic {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.opened
+	s.opened = nil
+	return m
 }
 
 func (s *albumShow) now() time.Time {
@@ -107,6 +135,14 @@ func (s *albumShow) close() {
 	if s.cancel != nil {
 		s.cancel()
 	}
+	s.mu.Lock()
+	s.closed = true
+	opened := s.opened
+	s.opened = nil
+	s.mu.Unlock()
+	if opened != nil {
+		opened.Close()
+	}
 	if s.music != nil {
 		s.music.Close()
 		s.music = nil
@@ -134,16 +170,24 @@ func (vw *videoWindow) startAlbum(al *vod.Album) {
 	}
 	go func() {
 		m, err := openMusic(ctx, al.Music, al.MusicOptions, al.MusicStart, al.MusicEnd)
-		vw.win.Update(func() {
-			if ctx.Err() != nil || vw.album != s {
-				if m != nil {
-					m.Close()
-				}
-				return
-			}
-			if err != nil {
+		if err != nil {
+			if ctx.Err() == nil {
 				log.Printf("%s music: %v", vw.key, err)
-				return // the pictures show silent
+			}
+			return // the pictures show silent
+		}
+		if !s.hold(m) {
+			m.Close() // closed meanwhile
+			return
+		}
+		vw.win.Update(func() {
+			m := s.take()
+			if m == nil {
+				return // closed meanwhile: close let go of it
+			}
+			if vw.album != s {
+				m.Close()
+				return
 			}
 			s.music = quieter{m, gain}
 			s.music.SetMuted(vw.muted)

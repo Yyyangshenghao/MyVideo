@@ -40,6 +40,8 @@ type videoWindow struct {
 	volume      float64
 	speed       float64 // how fast it plays, but while → is held
 	sidebar     bool
+	stageWas    stageFollow // what stageSlides saw of the frame before
+	sideMoves   sideMoves   // the side panel's views shown last, for sideViews
 	side        int         // 0 简介 1 选集 2 评论 3 相关
 	author      *authorPage // the uploader's page the side panel shows over its tabs; nil: the tabs
 	authorPos   ui.ScrollState
@@ -50,6 +52,9 @@ type videoWindow struct {
 	comments    commentList
 	related     []vod.Video
 	relLoaded   bool
+	relDone     bool        // the related videos came, or did not (relErr)
+	relErr      error       // why they did not
+	relShown    time.Time   // when the related rows first showed, for relatedEnter
 	seriesFor   *vod.Detail // the detail whose collection was asked for (vod.SeriesLoader)
 	ix          interactState
 	swipe       *swipeQueue // the list the window steps through, for a Swiper; nil: one video
@@ -94,6 +99,8 @@ type commentList struct {
 
 	searchHint, searchWord string // the word to search atop them (大家都在搜), once asked
 	searchAsked            bool
+
+	verified bool // a check was passed for its last read (autoVerify)
 }
 
 // openVideo plays v in a window of its own, or, for a Swiper, in the
@@ -497,6 +504,9 @@ func (vw *videoWindow) keys(c *ui.Context) {
 func (vw *videoWindow) stage(c *ui.Context) {
 	pl := vw.player
 	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).Center().Clip().TabStop(false)
+	if vw.swipe == nil && vw.stageSlides(c) { // swiped, the scroll holding the pages narrows instead
+		stage.Transition(stageMotion)
+	}
 	if vw.refocus {
 		vw.refocus = false
 		stage.Focus()

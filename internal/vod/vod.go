@@ -470,6 +470,13 @@ type SeriesLoader interface {
 	SeriesItems(ctx context.Context, videoID string) ([]Video, error)
 }
 
+// AuthorHotLister is a platform that lists an uploader's videos most
+// played first, as Bilibili's 最多播放. Without it the UI orders the
+// videos it read by their likes.
+type AuthorHotLister interface {
+	AuthorHotVideos(ctx context.Context, authorID, cursor string) (Page, error)
+}
+
 // Swiper is a platform of short videos watched one after another, as
 // Douyin's: the UI plays a list in one window that steps through it, rather
 // than a window for each video.

@@ -264,6 +264,7 @@ func Run() error {
 			st := a.vodFor(dv.ID())
 			a.platformFor(dv.ID()).start = func() {
 				st.page = webpage.New(a.win, dyvod.PageOptions())
+				st.page.SetKeep(func() bool { return a.commentsNeedPage(st) })
 				dv.UsePage(st.page)
 				dv.UseLivePage(webpage.New(a.win, dyvod.LivePageOptions()))
 				dv.Start(func() { a.win.Update(a.signedIn) })

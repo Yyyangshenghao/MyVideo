@@ -507,6 +507,28 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 	}, nil
 }
 
+// SpaceTop is the video mid pinned atop their space; an error when they
+// pinned none.
+func (c *Client) SpaceTop(ctx context.Context, mid int64) (Video, error) {
+	if mid <= 0 {
+		return Video{}, errors.New("bili: invalid mid")
+	}
+	ref := "https://space.bilibili.com/" + strconv.FormatInt(mid, 10) + "/"
+	d, _, err := c.getAPI(ctx, "/x/space/top/arc", map[string]string{"vmid": strconv.FormatInt(mid, 10)}, false, ref)
+	if err != nil {
+		return Video{}, err
+	}
+	var rv rawVideo
+	if err := json.Unmarshal(d, &rv); err != nil {
+		return Video{}, err
+	}
+	v := rv.toVideo()
+	if v.BVID == "" {
+		return Video{}, errors.New("bili: no pinned video")
+	}
+	return v, nil
+}
+
 // SpaceVideos lists videos uploaded by mid via /x/space/wbi/arc/search.
 // Because Bilibili frequently applies -412/-352 anti-bot limits on guest
 // space archive requests, guest failures automatically fall back to public

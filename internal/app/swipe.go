@@ -295,7 +295,7 @@ func (vw *videoWindow) show(i int) {
 	q.idx = i
 	v := q.list.items[i]
 	vw.video, vw.detail, vw.part, vw.stream = v, nil, 0, vod.Stream{}
-	vw.related, vw.relLoaded, vw.ix = nil, false, interactState{}
+	vw.related, vw.relLoaded, vw.relDone, vw.relErr, vw.relShown, vw.ix = nil, false, false, nil, time.Time{}, interactState{}
 	vw.setTitle(v.Title)
 	vw.load(0, 0, -1)
 	vw.app.readAhead(q)
@@ -588,6 +588,9 @@ func (sw *swipePane) body(c *ui.Context) {
 	}
 	row.Children(func() {
 		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
+		if vw.stageSlides(c) {
+			sc.Transition(stageMotion)
+		}
 		surf.viewport, surf.radius = sc.Bounds(), 0
 		if inset {
 			sc.Radius(12).Clip()

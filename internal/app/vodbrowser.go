@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,8 +103,44 @@ type vodState struct {
 type authorPage struct {
 	id      string
 	profile *vod.Profile
+	read    bool // profile is the platform's, not only what the video knew
 	err     error
-	videos  *videoList
+	videos  *videoList // newest first, the pinned atop
+
+	// The page beside a video sorts them newest (0) or hottest (1) first:
+	// hot is the platform's own list of the most played, when it has one;
+	// else byLikes is videos ordered by likes, as of len(videos.items) of
+	// them.
+	sort     int
+	sortOpen bool // the choice of the two is open
+	hot      *videoList
+	byLikes  []vod.Video
+}
+
+// hotList is the list of ap's videos for 最热, and whether the platform
+// lists them so; nil without it.
+func (ap *authorPage) hotList(p vod.Provider) *videoList {
+	hl, ok := p.(vod.AuthorHotLister)
+	if !ok {
+		return nil
+	}
+	if ap.hot == nil {
+		id := ap.id
+		ap.hot = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) {
+			return hl.AuthorHotVideos(ctx, id, cursor)
+		})
+	}
+	return ap.hot
+}
+
+// likedFirst is ap's videos read so far, most liked first.
+func (ap *authorPage) likedFirst() []vod.Video {
+	items := ap.videos.items
+	if len(ap.byLikes) != len(items) {
+		ap.byLikes = slices.Clone(items)
+		slices.SortStableFunc(ap.byLikes, func(a, b vod.Video) int { return cmp.Compare(b.Likes, a.Likes) })
+	}
+	return ap.byLikes
 }
 
 func (st *vodState) list(f vod.Feed) *videoList {
@@ -158,7 +196,7 @@ func newAuthorPage(p vod.Provider, author vod.Author, update func(func())) *auth
 		pr, err := p.Profile(context.Background(), author.ID)
 		update(func() {
 			if err == nil {
-				ap.profile = &pr
+				ap.profile, ap.read = &pr, true
 			}
 			ap.err = err
 		})

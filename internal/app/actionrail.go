@@ -198,6 +198,7 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 					return
 				}
 				rel.Following = true
+				vw.followed(id, true)
 				vw.say("已关注")
 			})
 		}

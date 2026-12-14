@@ -41,8 +41,32 @@ func PageOptions() webpage.Options {
 		SignReadyJS:     signPageCheckJS,
 		FullReadyJS:     fullPageCheckJS,
 		UserAgentSuffix: ua,
+		PreloadScript:   pointerSeenJS,
+		ReadyJS:         pointerWarmJS,
 	}
 }
+
+// Douyin's security SDK holds back the page's every request, fetches
+// included, until the document has seen a mousemove; held back, a read
+// times out as dy.ErrVerify. The hidden page never sees a real mousemove on
+// its own, so Douyin held back every reply read through it and the app
+// brought up its verification (MyDouyin #363, #421; ported from its
+// internal/app/web.go).
+//
+// pointerSeenJS, preloaded into each document, notes a move of the real
+// pointer. pointerWarmJS, run once the page's SDKs are ready, gives a
+// document that saw none one move at its middle and the SDK 0.3 s to let
+// its requests go; a document that saw one, real or given, gets none, so a
+// captcha the user solves sees only the user's moves.
+const (
+	pointerSeenJS = `addEventListener("mousemove", e => { if (e.isTrusted) window.__mdPointerSeen = true; }, { capture: true, passive: true });`
+	pointerWarmJS = `if (!window.__mdPointerSeen) {
+  window.__mdPointerSeen = true;
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: Math.round(innerWidth / 2), clientY: Math.round(innerHeight / 2), bubbles: true }));
+  await new Promise(r => setTimeout(r, 300));
+}
+return "";`
+)
 
 // page is the webpage.Page as dy.Web.
 type page struct{ p *webpage.Page }

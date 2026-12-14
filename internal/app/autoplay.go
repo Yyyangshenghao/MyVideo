@@ -50,7 +50,7 @@ func (vw *videoWindow) loadRelated() {
 		}
 		vw.win.Update(func() {
 			if vw.video.ID == id {
-				vw.related = vs
+				vw.related, vw.relErr, vw.relDone = vs, err, true
 			}
 		})
 	}()

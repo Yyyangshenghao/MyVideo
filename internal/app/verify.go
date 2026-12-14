@@ -13,10 +13,16 @@ import (
 // A platform may hold a read back until the user passes its check, a
 // captcha, on the platform's own page (vod.VerifyRequired). The page then
 // shows over the browser window until the check is passed or let go.
+//
+// The comments bring it up themselves, as MyDouyin 0.3.14 does, while
+// they show: no 去验证 to press. The check is always asked on a page laid
+// out where it shows: a captcha that came up unseen fails as [5014][502]
+// however it is solved (MyDouyin #34).
 
 type verifySheet struct {
 	st     *vodState
 	cancel context.CancelFunc
+	done   []func(err error) // run as it ends, nil once passed
 }
 
 // verifyKey is the check err asks for, if it asks one st can pass.
@@ -31,11 +37,31 @@ func verifyKey(st *vodState, err error) (string, bool) {
 	return vr.Key, true
 }
 
+// autoVerify brings up the check a read that failed with err asks, unless
+// verified says one was passed for it already (the platform holding it back
+// still: asking again would only flash the check; 去验证 is the user's
+// then). It tells whether it opened one; done runs on the main thread as it
+// ends, with nil once passed.
+func (a *App) autoVerify(st *vodState, err error, verified bool, done func(err error)) bool {
+	k, ok := verifyKey(st, err)
+	if !ok || verified {
+		return false
+	}
+	a.openVerify(st, k, done)
+	return true
+}
+
 // openVerify brings the check up; done runs on the main thread when it
 // ends, with nil once passed.
 func (a *App) openVerify(st *vodState, key string, done func(err error)) {
 	v, ok := st.p.(vod.Verifier)
 	if !ok || st.page == nil {
+		done(errors.New("没有可用的验证页"))
+		return
+	}
+	if vs := a.verify; vs != nil && vs.st == st {
+		// One open already: what it passes, it passes for this read too.
+		vs.done = append(vs.done, done)
 		return
 	}
 	a.closeLogin()
@@ -47,28 +73,41 @@ func (a *App) openVerify(st *vodState, key string, done func(err error)) {
 	}
 	st.page.SetShown(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	vs := &verifySheet{st: st, cancel: cancel}
+	vs := &verifySheet{st: st, cancel: cancel, done: []func(error){done}}
 	a.verify = vs
-	a.win.Focus()
+	a.raiseBrowser()
 	go func() {
 		err := v.Verify(ctx, key)
-		a.win.Update(func() {
-			if a.verify != vs {
-				return // closed already
-			}
-			a.closeVerify()
-			done(err)
-		})
+		a.win.Update(func() { a.endVerify(vs, err) })
 	}()
 }
 
-func (a *App) closeVerify() {
-	if vs := a.verify; vs != nil {
-		vs.cancel()
-		vs.st.page.SetShown(false)
-		a.verify = nil
+// raiseBrowser brings the browser, where the check shows, to the front:
+// back from the tray or the Dock / taskbar too.
+func (a *App) raiseBrowser() {
+	if !a.win.IsVisible() {
+		a.win.Show()
+	}
+	if a.win.IsMinimized() {
+		a.win.Restore()
+	}
+	a.win.Focus()
+}
+
+// endVerify ends vs, if it is the check open, with err.
+func (a *App) endVerify(vs *verifySheet, err error) {
+	if vs == nil || a.verify != vs {
+		return // closed already
+	}
+	vs.cancel()
+	vs.st.page.SetShown(false)
+	a.verify = nil
+	for _, done := range vs.done {
+		done(err)
 	}
 }
+
+func (a *App) closeVerify() { a.endVerify(a.verify, context.Canceled) }
 
 // verifyView draws the check over the window, when one is open.
 func (a *App) verifyView(c *ui.Context) {

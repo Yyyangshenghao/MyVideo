@@ -43,6 +43,11 @@ type Options struct {
 	// BlockMedia keeps the page from loading audio and video, as a live
 	// room's page whose stream the app plays itself.
 	BlockMedia bool
+	// PreloadScript runs in each document before its own scripts.
+	PreloadScript string
+	// ReadyJS, the body of an async function, runs once the site's scripts
+	// are up, before what is asked of the page; what it fails is left.
+	ReadyJS string
 }
 
 // mediaRules block a page's audio and video, and live streams' pulls.
@@ -62,9 +67,11 @@ type Page struct {
 
 	// On the main thread:
 	v        *mygo.WebView
-	signOnly bool // the signing host, not the full page
-	shown    bool // laid out in a window, as for a login: not let go
-	busy     int  // evaluations and loads still using it
+	signOnly bool        // the signing host, not the full page
+	shown    bool        // laid out in a window, as for a login: not let go
+	busy     int         // evaluations and loads still using it
+	keep     func() bool // SetKeep's: while true, the page is not let go
+	warming  bool        // Warm is making it
 	idle     *time.Timer
 	idleGen  int
 	closed   bool
@@ -101,6 +108,11 @@ func (p *Page) SetShown(shown bool) {
 	p.touch()
 }
 
+// pageOptions are the options the page is made with.
+func (o Options) pageOptions() mygo.PageOptions {
+	return mygo.PageOptions{UserAgentSuffix: o.UserAgentSuffix, PreloadScript: o.PreloadScript}
+}
+
 // Open goes to url, making the page if there is none; from the main thread.
 func (p *Page) Open(url string) error {
 	if p.closed {
@@ -114,7 +126,7 @@ func (p *Page) Open(url string) error {
 		p.signOnly = false
 		return p.v.Page().LoadURL(url)
 	}
-	po := mygo.PageOptions{UserAgentSuffix: p.opts.UserAgentSuffix}
+	po := p.opts.pageOptions()
 	if p.opts.BlockMedia {
 		rules, err := mediaRules()
 		if err != nil {
@@ -166,13 +178,41 @@ func (p *Page) touch() {
 			if gen != p.idleGen || p.v == nil {
 				return
 			}
-			if p.busy > 0 || p.shown {
+			if p.kept() {
 				p.touch()
 				return
 			}
 			p.destroy()
 		})
 	})
+}
+
+// kept tells whether the page is not to be let go though idle: in use,
+// shown, or kept by SetKeep's func.
+func (p *Page) kept() bool {
+	return p.busy > 0 || p.shown || p.keep != nil && p.keep()
+}
+
+// SetKeep has the page kept, idle, while keep says so, as a page that
+// passed the site's check is needed by what shows: let go, the next read
+// would make one anew that has not, and be held back again. On the main
+// thread; keep is asked there.
+func (p *Page) SetKeep(keep func() bool) { p.keep = keep }
+
+// Warm makes the page before it is asked for, so that what goes through it
+// takes a read rather than a page made anew first. On the main thread;
+// cheap when there is a page.
+func (p *Page) Warm() {
+	if p.v != nil || p.closed || p.warming {
+		return
+	}
+	p.warming = true
+	go func() {
+		defer mygo.RunOnMain(func() { p.warming = false })
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		p.ready(ctx)
+	}()
 }
 
 // use pins the page until the returned func runs.
@@ -226,6 +266,10 @@ func (p *Page) ready(ctx context.Context) (*mygo.Page, error) {
 		if err == nil {
 			switch state {
 			case "ready":
+				if p.opts.ReadyJS != "" {
+					// Fails only with the document going, which what is asked next finds.
+					_, _ = eval(ctx, pg, p.opts.ReadyJS)
+				}
 				return pg, nil
 			case "fallback":
 				if startedSign && ctx.Err() == nil {

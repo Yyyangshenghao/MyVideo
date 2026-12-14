@@ -52,12 +52,51 @@ type replyThread struct {
 	loading bool
 	open    bool
 	err     error
+	// verified: a check was passed for its last read (autoVerify).
+	verified bool
+	limit    int  // how many show once more than the first batch was asked
+	folded   bool // 收起 was just clicked: the comment comes back into view
+}
+
+// Replies open in batches, as MyDouyin 0.3.14's (#708): the first
+// replyBatch, then replyBatch more each 展开, from what was read before
+// reading on, till none are left; never all at once.
+const replyBatch = 5
+
+// visible is how many of th's replies show.
+func (th *replyThread) visible() int {
+	return min(len(th.items), max(replyBatch, th.limit))
+}
+
+// nextBatch is what the link under th's replies offers, of total in all
+// (the comment's count), and how many show once it is clicked; "" when
+// all show.
+func (th *replyThread) nextBatch(total int64) (string, int) {
+	loaded := len(th.items)
+	all := int(total)
+	if th.started && th.next == "" {
+		all = loaded
+	}
+	shown := th.visible()
+	left := max(all, loaded) - shown
+	switch {
+	case left <= 0:
+		return "", 0
+	case shown < loaded:
+		return "展开", min(shown+replyBatch, loaded)
+	}
+	return "展开", shown + replyBatch
 }
 
 func (vw *videoWindow) commentsView(c *ui.Context) {
 	cl := &vw.comments
 	if tg := vw.target(); tg != cl.target {
 		*cl = commentList{newest: cl.newest, gen: cl.gen + 1, target: tg}
+	}
+	if vw.st.page != nil && vw.signedIn() {
+		// Its replies, and reads held back, go through the platform's page:
+		// made now, and kept while the comments show (commentsNeedPage).
+		vw.st.page.Warm()
 	}
 	// The tab says how many: the head has the word the platform suggests
 	// searching (Douyin's 大家都在搜), and the order.
@@ -194,14 +233,21 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 	open := th != nil && th.open
 	replies := cm.Replies
 	if open && th.started {
-		replies = th.items
+		replies = th.items[:th.visible()]
 	}
 	more := cm.ReplyCount > int64(len(replies)) || open && th.next != ""
 	bottom := float32(14)
 	if len(replies) > 0 || more || open {
 		bottom = 4
 	}
-	ui.Column(c.Key("c-" + cm.ID)).Children(func() {
+	col := ui.Column(c.Key("c-" + cm.ID))
+	if th != nil && th.folded {
+		// Its replies gone from under it, the comment they answered comes
+		// back into view, where the list scrolled past it.
+		th.folded = false
+		col.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+	}
+	col.Children(func() {
 		ui.Row(c).Padding(14, cmPadX, bottom).Gap(cmGap).AlignItems(ui.Start).Children(func() {
 			vw.commentAvatar(c, cm.Author, cmAvatar)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
@@ -387,13 +433,17 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 				th.err = nil
 				vw.loadReplies(cm.ID)
 			}
-		case more:
-			note := "展开更多"
-			if !open || !th.started {
-				note = fmt.Sprintf("展开 %d 条回复", cm.ReplyCount-int64(len(cm.Replies)))
-				if len(cm.Replies) == 0 {
-					note = fmt.Sprintf("展开 %d 条回复", cm.ReplyCount)
+		case open:
+			if note, n := th.nextBatch(cm.ReplyCount); note != "" && threadLink(c, "more", note, nil, note).Clicked() {
+				th.limit = n
+				if n > len(th.items) {
+					vw.loadReplies(cm.ID)
 				}
+			}
+		case more:
+			note := fmt.Sprintf("展开 %d 条回复", cm.ReplyCount-int64(len(cm.Replies)))
+			if len(cm.Replies) == 0 {
+				note = fmt.Sprintf("展开 %d 条回复", cm.ReplyCount)
 			}
 			if threadLink(c, "more", note, nil, note).Clicked() {
 				if th == nil {
@@ -403,12 +453,15 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 					th = &replyThread{}
 					cl.threads[cm.ID] = th
 				}
-				th.open = true
-				vw.loadReplies(cm.ID)
+				// Opened again, the replies read before show their first batch.
+				th.open, th.limit = true, 0
+				if !th.started {
+					vw.loadReplies(cm.ID)
+				}
 			}
 		}
-		if open && threadLink(c, "fold", "", iconCollapse, "收起").Clicked() {
-			th.open = false
+		if open && threadLink(c, "fold", "收起", nil, "收起").Clicked() {
+			th.open, th.folded = false, true
 		}
 	})
 }
@@ -489,14 +542,35 @@ func (vw *videoWindow) loadReplies(id string) {
 			if gen != cl.gen {
 				return
 			}
+			// The check comes up only for replies still open where the
+			// comments show: not for a video swiped past.
+			if err != nil && th.open && vw.commentsShow() && vw.app.autoVerify(vw.st, err, th.verified, func(verr error) {
+				vw.win.Update(func() { // the check ends over the browser
+					if gen != cl.gen {
+						return
+					}
+					th.loading = false
+					if verr != nil {
+						th.err = err
+						return
+					}
+					th.verified = true
+					vw.loadReplies(id)
+				})
+			}) {
+				return // still loading meanwhile
+			}
 			th.loading = false
 			if err != nil {
 				th.err = err
 				return
 			}
-			th.started = true
+			th.started, th.verified = true, false
 			th.items = append(th.items, cp.Comments...)
 			th.next = cp.Next
+			if th.open && th.next != "" && (len(cp.Comments) == 0 || len(th.items) < th.limit) {
+				vw.loadReplies(id) // the batch asked runs past what was read
+			}
 		})
 	}()
 }
@@ -540,13 +614,61 @@ func (vw *videoWindow) loadComments() {
 			if gen != cl.gen {
 				return
 			}
+			if err != nil && vw.commentsShow() && vw.app.autoVerify(vw.st, err, cl.verified, func(verr error) {
+				vw.win.Update(func() { // the check ends over the browser
+					if gen != cl.gen {
+						return
+					}
+					cl.loading = false
+					if verr != nil {
+						cl.started, cl.err, cl.next = true, err, ""
+						return
+					}
+					cl.verified = true
+					vw.loadComments()
+				})
+			}) {
+				return // still loading meanwhile
+			}
 			cl.loading, cl.started = false, true
 			if err != nil {
 				cl.err, cl.next = err, ""
 				return
 			}
+			cl.verified = false
 			cl.items = append(cl.items, cp.Comments...)
 			cl.next, cl.total, cl.limited = cp.Next, cp.Total, cp.Limited
 		})
 	}()
+}
+
+// commentsShow tells whether the window shows its comments now: its side
+// panel open on 评论.
+func (vw *videoWindow) commentsShow() bool {
+	return vw.sidebar && vw.side == 2 && vw.author == nil && vw.video.LiveRoom == ""
+}
+
+// commentsNeedPage tells whether st's page is kept though idle: while its
+// comments show to someone signed in, their replies and the reads Douyin
+// holds back go through the page that passed its check. Let go, the next
+// read would make one anew that has not, which Douyin holds back again,
+// and asked so a few times it brings up its captcha (MyDouyin #645).
+func (a *App) commentsNeedPage(st *vodState) bool {
+	if st.auth == nil {
+		return false
+	}
+	if _, ok := st.auth.Account(); !ok {
+		return false
+	}
+	for _, vw := range a.videos {
+		if vw.st == st && vw.commentsShow() {
+			return true
+		}
+	}
+	for _, sw := range []*swipePane{st.swipe, st.swipeWin} {
+		if sw != nil && sw.vw != nil && sw.vw.commentsShow() {
+			return true
+		}
+	}
+	return false
 }
