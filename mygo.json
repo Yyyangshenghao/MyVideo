@@ -1,6 +1,6 @@
 {
   "name": "MyVideo",
   "identifier": "dev.myvideo.app",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "out": "build.noindex"
 }
