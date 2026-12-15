@@ -1802,6 +1802,7 @@ type Comment struct {
 	Avatar                  string // the author's picture
 	ReplyTo                 string // in a reply to a reply, whom it answers
 	ReplyToID               string // the answered user's sec_uid, when Douyin includes it
+	ReplyToReply            string // in a reply to a reply, the reply it answers, when Douyin includes it
 	Likes, Replies          int
 	Time                    time.Time
 	Liked                   bool         // the user logged in has liked it
@@ -1825,6 +1826,7 @@ type comment struct {
 	Place         string `json:"ip_label"`
 	ReplyTo       string `json:"reply_to_username"`
 	ReplyToSecUID string `json:"reply_to_user_sec_id"`
+	ReplyToReply  idText `json:"reply_to_reply_id"` // "0" in a reply to the comment
 	Digged        int    `json:"user_digged"`
 	Images        []struct {
 		Medium addr `json:"medium_url"`
@@ -1839,7 +1841,7 @@ type comment struct {
 
 func (x comment) comment() Comment {
 	cm := Comment{ID: x.CID, Author: x.User.Nickname, AuthorID: x.User.SecUID, Avatar: x.User.Avatar.first(), Text: x.Text, Place: x.Place,
-		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID,
+		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID, ReplyToReply: x.ReplyToReply.id(),
 		Likes: x.Likes, Replies: x.Replies, Time: time.Unix(x.Time, 0), Liked: x.Digged != 0, Links: x.links()}
 	for _, im := range x.Images {
 		thumb := firstNonEmpty(im.Medium.first(), im.Thumb.first(), im.Origin.first())
@@ -1856,6 +1858,25 @@ func (x comment) comment() Comment {
 		}
 	}
 	return cm
+}
+
+// idText is an ID Douyin gives as a string or as a number.
+type idText string
+
+func (s *idText) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	*s = idText(strings.Trim(string(b), `"`))
+	return nil
+}
+
+// id is s, or "" for none ("0").
+func (s idText) id() string {
+	if s == "0" {
+		return ""
+	}
+	return string(s)
 }
 
 func firstNonEmpty(vs ...string) string {

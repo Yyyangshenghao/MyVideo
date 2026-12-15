@@ -38,3 +38,21 @@ func TestReplyParsesEmotesMentionsAndWhomItAnswers(t *testing.T) {
 		t.Fatalf("pictures = %+v", cm.Pictures)
 	}
 }
+
+// A reply tells the reply it answers by its parent, when that is not the
+// comment it is under (root).
+func TestReplyParentRPID(t *testing.T) {
+	for raw, want := range map[string]int64{
+		`{"rpid":3,"root":1,"parent":2}`: 2, // to a reply
+		`{"rpid":3,"root":1,"parent":1}`: 0, // to the comment
+		`{"rpid":1,"root":0,"parent":0}`: 0, // a comment
+	} {
+		var r rawReply
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.toComment().ParentRPID; got != want {
+			t.Errorf("%s: parent %d, want %d", raw, got, want)
+		}
+	}
+}

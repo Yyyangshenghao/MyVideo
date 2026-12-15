@@ -700,6 +700,7 @@ func comments(cs []dy.Comment) []vod.Comment {
 			Created:    c.Time,
 			Location:   c.Place,
 			ReplyTo:    c.ReplyTo,
+			ParentID:   c.ReplyToReply,
 		}
 		for _, pic := range c.Pics {
 			vc.Pictures = append(vc.Pictures, vod.Picture{Thumb: pic.Thumb, Full: pic.Full()})

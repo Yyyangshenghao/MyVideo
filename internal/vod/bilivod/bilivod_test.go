@@ -462,3 +462,13 @@ func TestAuthorVideosPinnedAndHot(t *testing.T) {
 		t.Fatalf("hot = %s by %v", got, f.orders)
 	}
 }
+
+// A reply to a reply carries the reply it answers.
+func TestCommentParentID(t *testing.T) {
+	if got := comment(bili.Comment{RPID: 3, ParentRPID: 2}).ParentID; got != "2" {
+		t.Errorf("to a reply: parent %q", got)
+	}
+	if got := comment(bili.Comment{RPID: 3}).ParentID; got != "" {
+		t.Errorf("to the comment: parent %q", got)
+	}
+}

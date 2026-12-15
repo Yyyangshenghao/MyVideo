@@ -504,3 +504,10 @@ func TestLiveInFeed(t *testing.T) {
 		t.Error("a video has a room")
 	}
 }
+
+// A reply to a reply carries the reply it answers.
+func TestCommentParentID(t *testing.T) {
+	if got := comments([]dy.Comment{{ID: "3", ReplyToReply: "2"}})[0].ParentID; got != "2" {
+		t.Errorf("parent %q", got)
+	}
+}

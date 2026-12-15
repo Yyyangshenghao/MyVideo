@@ -198,7 +198,10 @@ type Comment struct {
 	Location   string
 	Pinned     bool
 	ReplyTo    string
-	Replies    []Comment
+	// ParentID is, in a reply to a reply, the reply it answers, when the
+	// platform tells; empty in a reply to the comment itself.
+	ParentID string
+	Replies  []Comment
 }
 
 // SearchWord is a word of a comment's Content that searches Query.

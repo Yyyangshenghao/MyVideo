@@ -45,8 +45,10 @@ const cmFieldH = 40
 // colThread is the line down a thread, colReplyLink the line from the
 // one answered to the field of a reply, and colRule the hairline between.
 var (
-	colThread    = ui.RGBA(255, 255, 255, 0.14)
-	colReplyLink = ui.RGBA(255, 255, 255, 0.32)
+	// Opaque, as white 14% and 32% show on the side panel's #181818:
+	// lines that meet, where one branches off another, show no brighter.
+	colThread    = ui.Hex("#383838")
+	colReplyLink = ui.Hex("#626262")
 	colRule      = ui.RGBA(255, 255, 255, 0.07)
 )
 
@@ -78,27 +80,23 @@ type replyThread struct {
 // reading on, till none are left; never all at once.
 const replyBatch = 5
 
-// visible is how many of th's replies show.
+// visible is how many of th's replies to the comment show, each with the
+// talk under it: the batches count those alone, not the replies among
+// others under them (as Threads, behind 查看 N 条回复).
 func (th *replyThread) visible() int {
-	return min(len(th.items), max(replyBatch, th.limit))
+	return min(countTops(th.items), max(replyBatch, th.limit))
 }
 
 // nextBatch is what the link under th's replies offers, of total in all
 // (the comment's count), and how many show once it is clicked; "" when
 // all show.
 func (th *replyThread) nextBatch(total int64) (string, int) {
-	loaded := len(th.items)
-	all := int(total)
-	if th.started && th.next == "" {
-		all = loaded
-	}
-	shown := th.visible()
-	left := max(all, loaded) - shown
+	loaded, shown := countTops(th.items), th.visible()
 	switch {
-	case left <= 0:
-		return "", 0
 	case shown < loaded:
 		return "展开", min(shown+replyBatch, loaded)
+	case th.started && th.next == "", len(th.items) >= int(total):
+		return "", 0 // all read, and all of them show
 	}
 	return "展开", shown + replyBatch
 }
@@ -129,7 +127,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		if sortSwitch(c, "corder", &order, "最热", "最新") {
 			cl.newest = order == 1
 			cl.gen++
-			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads = nil, "", false, false, nil, nil
+			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads, cl.branches = nil, "", false, false, nil, nil, nil
 			cl.pos = ui.ScrollState{}
 		}
 	})
@@ -253,6 +251,233 @@ func commentSkeleton(c *ui.Context) {
 	})
 }
 
+// The talk under a reply stands, as Threads', in the reply's own column,
+// avatar under avatar, a line linking each to the one above.
+const (
+	cmReplyWords = cmReplyIndent + cmReplyAvatar + 10 // the replies' words
+	cmChainX     = cmReplyIndent + cmReplyAvatar/2    // the line down a talk
+	subShown     = 0                                  // of the talk under a reply, how many show till asked
+)
+
+// replyItem is a row of a thread's replies as they show: a reply to the
+// comment (step 1), one of the talk under it (step 2), or the way to the
+// rest of that talk (fold).
+type replyItem struct {
+	cm    vod.Comment
+	sub   bool   // in the talk under a reply
+	group string // that reply, for one in its talk
+	// fold, on the way to the rest of the talk under group, is how many
+	// they are, and who.
+	fold  bool
+	n     int
+	faces []vod.Author
+}
+
+// arrangeReplies orders replies, as the platform gives them by time, as
+// Threads shows a talk: those to the comment in their order, each with,
+// under it, every reply that answers it or a reply under it, in the order
+// of the talk (each after what it answers, by ParentID, else by whom it
+// names), the first subShown of them unless open has the reply.
+func arrangeReplies(replies []vod.Comment, open map[string]bool) []replyItem {
+	parent := replyParents(replies)
+	kids := make([][]int, len(replies))
+	var tops []int
+	for i := range replies {
+		if parent[i] >= 0 {
+			kids[parent[i]] = append(kids[parent[i]], i)
+		} else {
+			tops = append(tops, i)
+		}
+	}
+	var talk func(i int, out []int) []int
+	talk = func(i int, out []int) []int {
+		for _, k := range kids[i] {
+			out = talk(k, append(out, k))
+		}
+		return out
+	}
+	var out []replyItem
+	for _, t := range tops {
+		top := replies[t]
+		out = append(out, replyItem{cm: top})
+		under := talk(t, nil)
+		shown := under
+		if !open[top.ID] && len(under) > subShown {
+			shown = under[:subShown]
+		}
+		prev := t
+		for _, i := range shown {
+			r := replies[i]
+			if parent[i] == prev {
+				r.ReplyTo = "" // answering the one linked just above, as its place says
+			}
+			prev = i
+			out = append(out, replyItem{cm: r, sub: true, group: top.ID})
+		}
+		if rest := under[len(shown):]; len(rest) > 0 {
+			f := replyItem{sub: true, group: top.ID, fold: true, n: len(rest)}
+			for _, i := range rest {
+				if len(f.faces) < 3 {
+					f.faces = append(f.faces, replies[i].Author)
+				}
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// firstTops is items up to their nth reply to the comment, with the talk
+// under each.
+func firstTops(items []replyItem, n int) []replyItem {
+	for i, it := range items {
+		if !it.sub {
+			if n == 0 {
+				return items[:i]
+			}
+			n--
+		}
+	}
+	return items
+}
+
+// replyParents is, for each of replies, the one before it that it
+// answers (by ParentID, else the latest by whom it names), or -1 for one
+// answering the comment.
+func replyParents(replies []vod.Comment) []int {
+	at := make(map[string]int, len(replies))
+	parent := make([]int, len(replies))
+	for i, r := range replies {
+		parent[i] = -1
+		if j, ok := at[r.ParentID]; ok && r.ParentID != "" {
+			parent[i] = j
+		} else if r.ReplyTo != "" {
+			for j := i - 1; j >= 0; j-- {
+				if replies[j].Author.Name == r.ReplyTo {
+					parent[i] = j
+					break
+				}
+			}
+		}
+		at[r.ID] = i
+	}
+	return parent
+}
+
+// countTops is how many of replies answer the comment itself.
+func countTops(replies []vod.Comment) int {
+	n := 0
+	for _, p := range replyParents(replies) {
+		if p < 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// topOf is the reply to the comment whose talk id is in, among replies;
+// id itself when it is one, or not there.
+func topOf(replies []vod.Comment, id string) string {
+	parent := replyParents(replies)
+	for i, r := range replies {
+		if r.ID != id {
+			continue
+		}
+		for parent[i] >= 0 {
+			i = parent[i]
+		}
+		return replies[i].ID
+	}
+	return id
+}
+
+// lineState is what a line of a thread does on a row: nothing, run on
+// through it, or end on it, curving into what it shows.
+type lineState int
+
+const (
+	lineNone lineState = iota
+	linePass
+	lineBranch // running on through it, and curving into it too
+	lineEnd
+)
+
+// threadRow is a row under a comment: a replyItem, or the field of a
+// reply (field); with what the comment's line (mainLine) and the line of
+// the reply it is in the talk of (subLine) do on it.
+type threadRow struct {
+	replyItem
+	field     bool
+	fieldLeft float32 // the field's left, by what it answers
+	mainLine  lineState
+	// The line down the talk under a reply: from the top of the row to
+	// its avatar (chainUp), from its avatar to its bottom (chainDown), or
+	// through it, beside the field of a reply (chainPass).
+	chainUp, chainDown, chainPass bool
+}
+
+// threadRows lays items out with the field of a reply after row at (-1:
+// before them all; -2: none), and where the lines run: the comment's down
+// to its last reply, or past them all to the line of 展开 (links), curving
+// into each reply to it; each reply's, avatar to avatar, down the talk
+// under it.
+func threadRows(items []replyItem, at int, links bool) []threadRow {
+	var rows []threadRow
+	// Under the comment, the field stands level with the replies'
+	// avatars; under a reply, with its words.
+	if at == -1 {
+		rows = append(rows, threadRow{field: true, fieldLeft: cmReplyIndent})
+	}
+	for i, it := range items {
+		rows = append(rows, threadRow{replyItem: it})
+		if at == i {
+			rows = append(rows, threadRow{field: true, fieldLeft: cmReplyWords})
+		}
+	}
+	end := len(rows) // the main line runs past them all
+	if !links {
+		end = -1
+		for i, r := range rows {
+			if !r.field && !r.sub {
+				end = i
+			}
+		}
+	}
+	for i := range rows {
+		switch {
+		case i < end && !rows[i].field && !rows[i].sub:
+			rows[i].mainLine = lineBranch // each reply to the comment its own curve
+		case i < end:
+			rows[i].mainLine = linePass
+		case i == end:
+			rows[i].mainLine = lineEnd
+		}
+	}
+	for i, r := range rows {
+		if r.field || r.sub {
+			continue
+		}
+		last := -1
+		for j := i + 1; j < len(rows) && (rows[j].field || rows[j].sub); j++ {
+			if !rows[j].field {
+				last = j
+			}
+		}
+		if last < 0 {
+			continue
+		}
+		rows[i].chainDown = true
+		for j := i + 1; j <= last; j++ {
+			if rows[j].field {
+				rows[j].chainPass = true
+				continue
+			}
+			rows[j].chainUp, rows[j].chainDown = true, j < last
+		}
+	}
+	return rows
+}
+
 // commentView is one comment, then its replies and the way to more.
 func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 	cl := &vw.comments
@@ -260,7 +485,13 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 	open := th != nil && th.open
 	replies := cm.Replies
 	if open && th.started {
-		replies = th.items[:th.visible()]
+		replies = th.items
+	}
+	items := arrangeReplies(replies, cl.branches)
+	if open && th.started {
+		// The batches shown: so many replies to the comment, each with the
+		// talk under it, read before or after.
+		items = firstTops(items, th.visible())
 	}
 	more := cm.ReplyCount > int64(len(replies)) || open && th.next != ""
 	links := more // the line of 展开 under the replies
@@ -270,56 +501,31 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 		links = note != "" || th.loading || th.err != nil
 	}
 	// at is where the field of a reply to this thread goes: under the
-	// comment (-1) or under the reply answered (its index), else -2.
+	// comment (-1) or under the reply answered (its row), else -2.
 	at := -2
 	if r := vw.ix.replyTo; r != nil && vw.ix.replyRoot == cm.ID && vw.signedIn() {
-		at = len(replies) - 1 // a reply no longer showing: at the end
+		at = len(items) - 1 // a reply not showing: at the end
 		if r.ID == cm.ID {
 			at = -1
 		}
-		for i := range replies {
-			if replies[i].ID == r.ID {
+		for i, it := range items {
+			if !it.fold && it.cm.ID == r.ID {
 				at = i
 			}
 		}
 	}
-	// The line runs down to the last reply, or to the line of 展开; the
-	// field of a reply is no part of it, and it only passes beside it.
-	line := len(replies) > 0 || links
-	thread := line || at > -2
-	// replyField is the field of the reply, under what it answers.
-	replyField := func() {
-		last := at == len(replies)-1 && !links // nothing of the thread after it
-		pad := float32(0)
-		if last {
-			pad = cmPadY
-		}
-		// Under a reply, the field stands level with its words, the line
-		// from its avatar curving into it; under the comment, level with
-		// the replies' avatars.
-		indent := float32(cmReplyIndent)
-		if at >= 0 {
-			indent += cmReplyAvatar + 10
-		}
-		// Keyed by whom it answers: chosen anew in the same thread, the
-		// field is a new one, which takes the focus as it appears.
-		row := ui.Row(c.Key("reply-at-"+vw.ix.replyTo.ID)).Padding(cmReplyPadY, cmPadX, pad, indent)
-		if !last {
-			row.Draw(func(p *ui.Painter, rr ui.Rect) { threadLine(p, rr, rr.Y, false, 0) })
-		}
-		row.Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { vw.replyComposer(c) })
-		})
-	}
+	rows := threadRows(items, at, links)
+	line := len(items) > 0 || links
 	bottom := float32(cmPadY)
-	if thread {
+	if len(rows) > 0 || links {
 		bottom = 0
 	}
 	ui.Column(c.Key("c-" + cm.ID)).Children(func() {
 		row := ui.Row(c).Padding(cmPadY, cmPadX, bottom).Gap(cmGap).AlignItems(ui.Start)
 		if line {
 			row.Draw(func(p *ui.Painter, r ui.Rect) {
-				threadLine(p, r, r.Y+cmPadY+cmAvatar+6, false, 0)
+				x := r.X + cmPadX + cmAvatar/2
+				p.Line(x, r.Y+cmPadY+cmAvatar+6, x, r.Y+r.H, 1.5, colThread)
 			})
 		}
 		linkReply(row, at == -1, cmPadX+cmAvatar/2, cmPadY+cmAvatar, cmReplyIndent)
@@ -329,40 +535,131 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 				vw.commentBody(c, cm, cmText, cm.ID)
 			})
 		})
-		if at == -1 {
-			replyField()
-		}
-		for i, r := range replies {
-			last := i == len(replies)-1 && !links
+		for i, tr := range rows {
 			pad := float32(0)
-			if last && at != i {
+			if i == len(rows)-1 && !links {
 				pad = cmPadY
 			}
-			row := ui.Row(c.Key("r-"+r.ID)).Padding(cmReplyPadY, cmPadX, pad, cmReplyIndent).Gap(10).AlignItems(ui.Start)
-			if open {
-				// Opened, the replies come in one after another; those
-				// that showed already stay as they are.
-				row.Transition(replyEnter(i % replyBatch))
-			}
-			linkReply(row, at == i, cmReplyIndent+cmReplyAvatar/2, cmReplyPadY+cmReplyAvatar, cmReplyIndent+cmReplyAvatar+10)
-			row.Draw(func(p *ui.Painter, rr ui.Rect) {
-				threadLine(p, rr, rr.Y, last, rr.Y+cmReplyPadY+cmReplyAvatar/2)
-			}).
-				Children(func() {
-					vw.commentAvatar(c, r.Author, cmReplyAvatar)
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-						vw.commentBody(c, r, cmReplyText, cm.ID)
-					})
-				})
-			if at == i {
-				replyField()
-			}
+			vw.threadRow(c, tr, cm.ID, i, pad, open && !tr.field)
 		}
 		if links {
 			vw.threadActions(c, cm, th, more)
 		}
 		ui.Box(c).Height(1).Shrink(0).Background(colRule)
 	})
+}
+
+// threadRow draws tr, the ith row under comment root, pad tall below it;
+// enter: rising into view as it comes, once the replies are opened.
+func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, i int, pad float32, enter bool) {
+	// Where it stands: its left, and the middle of what the lines curve into.
+	left, avatar := float32(cmReplyIndent), float32(cmReplyAvatar)
+	top := float32(cmReplyPadY)
+	var row ui.Element
+	switch {
+	case tr.field:
+		left = tr.fieldLeft
+		// Keyed by whom it answers: chosen anew in the same thread, the
+		// field is a new one, which takes the focus as it appears.
+		row = ui.Row(c.Key("reply-at-"+vw.ix.replyTo.ID)).Padding(top, cmPadX, pad, left)
+	case tr.fold:
+		// Its faces under the line down the talk, centred on it.
+		left = cmChainX - foldFace/2
+		row = ui.Row(c.Key("fold-"+tr.group)).Padding(top, cmPadX, pad, left).AlignItems(ui.Center)
+	default:
+		row = ui.Row(c.Key("r-"+tr.cm.ID)).Padding(top, cmPadX, pad, left).Gap(10).AlignItems(ui.Start)
+	}
+	if enter {
+		// Opened, the replies come in one after another; those that
+		// showed already stay as they are.
+		row.Transition(replyEnter(i % replyBatch))
+	}
+	if !tr.field && !tr.fold {
+		linkReply(row, vw.answering(tr.cm.ID, root), cmChainX, top+cmReplyAvatar, cmReplyWords)
+	}
+	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		mid, face := r.Y+top+avatar/2, avatar
+		if tr.fold || tr.field {
+			mid, face = r.Y+top+(r.H-top-pad)/2, foldFace
+		}
+		threadLine(p, r, cmPadX+cmAvatar/2, r.Y, tr.mainLine, mid, cmReplyIndent)
+		// Down the talk, avatar to avatar, a little apart from each.
+		x := r.X + cmChainX
+		if tr.chainUp {
+			p.Line(x, r.Y, x, mid-face/2-4, 1.5, colThread)
+		}
+		if tr.chainDown {
+			p.Line(x, mid+face/2+4, x, r.Y+r.H, 1.5, colThread)
+		}
+		if tr.chainPass {
+			p.Line(x, r.Y, x, r.Y+r.H, 1.5, colThread)
+		}
+	})
+	row.Children(func() {
+		switch {
+		case tr.field:
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { vw.replyComposer(c) })
+		case tr.fold:
+			vw.replyFold(c, tr.replyItem)
+		default:
+			vw.commentAvatar(c, tr.cm.Author, cmReplyAvatar)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				vw.commentBody(c, tr.cm, cmReplyText, root)
+			})
+		}
+	})
+}
+
+// foldFace is how large the faces are on the way to a folded talk.
+const foldFace = 20
+
+// answering tells whether the reply being written answers id, in the
+// thread of comment root.
+func (vw *videoWindow) answering(id, root string) bool {
+	r := vw.ix.replyTo
+	return r != nil && r.ID == id && vw.ix.replyRoot == root && vw.signedIn()
+}
+
+// replyFold is the way to the talk under a reply, as Threads' 显示回复:
+// their faces overlapping and 查看 N 条回复; a click shows them in their
+// place.
+func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
+	cl := &vw.comments
+	const face = foldFace
+	note := fmt.Sprintf("另有 %d 条回复", it.n)
+	if subShown == 0 {
+		note = fmt.Sprintf("查看 %d 条回复", it.n) // none of the talk shows yet
+	}
+	b := ui.ButtonBase(c.Key("fold")).Row().Gap(10).Padding(4, 6, 4, 0).Radius(pillRadius).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).FocusRing(false).Label(note)
+	t := c.Theme()
+	col := t.TextMuted
+	if b.Hovered() {
+		col = t.Text
+	}
+	b.Children(func() {
+		ui.Row(c).Shrink(0).Children(func() {
+			for k, a := range it.faces {
+				f := ui.Box(c.Key(fmt.Sprint("face-", k))).Size(face, face).Radius(face/2).Clip().Shrink(0).
+					Background(t.Surface).Border(1.5, appTheme.Background).Center()
+				if k > 0 {
+					f.MarginLeft(-7) // each a little over the one before
+				}
+				f.Children(func() {
+					if !avatarImage(c, a.Avatar, face) {
+						ui.Text(c, firstRune(a.Name)).FontSize(face * 0.45).FontWeight(700).TextColor(t.TextMuted)
+					}
+				})
+			}
+		})
+		ui.Text(c, note).FontSize(cmLink).FontWeight(600).FontFeatures("tnum").TextColor(col)
+	})
+	if b.Clicked() {
+		if cl.branches == nil {
+			cl.branches = map[string]bool{}
+		}
+		cl.branches[it.group] = true
+	}
 }
 
 // replyEnter is how the ith of a batch of replies comes in once opened:
@@ -378,18 +675,23 @@ func replyEnter(i int) ui.ElementTransition {
 	}
 }
 
-// threadLine is the thin line down a thread, under its comment's avatar,
-// drawn on r, a row of the thread, from top down: through it to its
-// bottom, or, on the thread's last row, curving into what stands at y.
-func threadLine(p *ui.Painter, r ui.Rect, top float32, last bool, y float32) {
+// threadLine is a thin line down a thread, x from the left of r, a row
+// of the thread, from top down: through it to its bottom (linePass), or
+// ending on it, curving into what stands at y, whose left is at to
+// (lineEnd), or both, as Threads links each reply (lineBranch).
+func threadLine(p *ui.Painter, r ui.Rect, x, top float32, st lineState, y, to float32) {
 	const bend = 10
-	x := r.X + cmPadX + cmAvatar/2
-	if !last {
+	x += r.X
+	switch st {
+	case linePass:
 		p.Line(x, top, x, r.Y+r.H, 1.5, colThread)
-		return
+	case lineBranch, lineEnd:
+		path := new(ui.Path).MoveTo(x, top).LineTo(x, y-bend).QuadTo(x, y, x+bend, y).LineTo(r.X+to-6, y)
+		if st == lineBranch {
+			path.MoveTo(x, y-bend).LineTo(x, r.Y+r.H) // one path: no ink doubled where they part
+		}
+		p.StrokePath(path, 1.5, colThread)
 	}
-	path := new(ui.Path).MoveTo(x, top).LineTo(x, y-bend).QuadTo(x, y, x+bend, y).LineTo(r.X+cmReplyIndent-6, y)
-	p.StrokePath(path, 1.5, colThread)
 }
 
 // linkReply draws, on row, while the reply being written answers it (on),
@@ -588,7 +890,7 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 	cl := &vw.comments
 	ui.Row(c.Key("thread")).Padding(8, cmPadX, cmPadY-4, cmReplyIndent).Gap(16).AlignItems(ui.Center).
 		Draw(func(p *ui.Painter, r ui.Rect) {
-			threadLine(p, r, r.Y, true, r.Y+8+(r.H-8-(cmPadY-4))/2)
+			threadLine(p, r, cmPadX+cmAvatar/2, r.Y, lineEnd, r.Y+8+(r.H-8-(cmPadY-4))/2, cmReplyIndent)
 		}).Children(func() {
 		open := th != nil && th.open
 		switch {
@@ -741,7 +1043,7 @@ func (vw *videoWindow) loadReplies(id string) {
 			th.started, th.verified = true, false
 			th.items = append(th.items, cp.Comments...)
 			th.next = cp.Next
-			if th.open && th.next != "" && (len(cp.Comments) == 0 || len(th.items) < th.limit) {
+			if th.open && th.next != "" && (len(cp.Comments) == 0 || countTops(th.items) < th.limit) {
 				vw.loadReplies(id) // the batch asked runs past what was read
 			}
 		})

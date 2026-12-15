@@ -1793,6 +1793,8 @@ type rawReply struct {
 	Like   flexInt64 `json:"like"`
 	Action int       `json:"action"`
 	RCount flexInt64 `json:"rcount"`
+	Root   flexInt64 `json:"root"`   // the comment a reply is under
+	Parent flexInt64 `json:"parent"` // what it answers: Root, or a reply under it
 	Member struct {
 		Uname     string `json:"uname"`
 		Avatar    string `json:"avatar"`
@@ -1848,6 +1850,9 @@ func (r rawReply) toComment() Comment {
 		ReplyCount: int64(r.RCount),
 		Created:    created,
 		Location:   loc,
+	}
+	if r.Parent != 0 && r.Parent != r.Root {
+		c.ParentRPID = int64(r.Parent)
 	}
 	mentions := make(map[string]int64, len(r.Content.Members))
 	for _, m := range r.Content.Members {

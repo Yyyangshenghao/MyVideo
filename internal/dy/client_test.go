@@ -1204,3 +1204,22 @@ func TestNewestFirst(t *testing.T) {
 		t.Fatalf("gave %s", s)
 	}
 }
+
+// A reply tells the reply it answers by reply_to_reply_id, a string or a
+// number, "0" in a reply to the comment.
+func TestCommentReplyToReply(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"cid":"3","reply_to_reply_id":"72"}`: "72",
+		`{"cid":"3","reply_to_reply_id":72}`:   "72",
+		`{"cid":"3","reply_to_reply_id":"0"}`:  "",
+		`{"cid":"3"}`:                          "",
+	} {
+		var x comment
+		if err := json.Unmarshal([]byte(raw), &x); err != nil {
+			t.Fatal(err)
+		}
+		if got := x.comment().ReplyToReply; got != want {
+			t.Errorf("%s: answers %q, want %q", raw, got, want)
+		}
+	}
+}

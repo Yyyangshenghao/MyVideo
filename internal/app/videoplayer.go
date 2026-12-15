@@ -84,18 +84,19 @@ type videoWindow struct {
 }
 
 type commentList struct {
-	items   []vod.Comment
-	next    string
-	started bool
-	loading bool
-	err     error
-	newest  bool
-	total   int64
-	limited bool
-	gen     int
-	target  vod.Target              // what the comments are on: an episode of a season has its own
-	threads map[string]*replyThread // the replies opened, by the comment they answer
-	pos     ui.ScrollState
+	items    []vod.Comment
+	next     string
+	started  bool
+	loading  bool
+	err      error
+	newest   bool
+	total    int64
+	limited  bool
+	gen      int
+	target   vod.Target              // what the comments are on: an episode of a season has its own
+	threads  map[string]*replyThread // the replies opened, by the comment they answer
+	branches map[string]bool         // the replies whose answers past the first are shown, by ID
+	pos      ui.ScrollState
 
 	searchHint, searchWord string // the word to search atop them (大家都在搜), once asked
 	searchAsked            bool

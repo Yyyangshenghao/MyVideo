@@ -388,8 +388,11 @@ type Comment struct {
 	Pinned bool // the uploader pinned it above the others
 	// ReplyTo is whom a reply answers ("回复 @name :"), which Content no
 	// longer starts with.
-	ReplyTo        string
-	ReplyToMID     int64
+	ReplyTo    string
+	ReplyToMID int64
+	// ParentRPID is, in a reply to a reply, the reply it answers; 0 in a
+	// reply to the comment itself.
+	ParentRPID     int64
 	Content        string
 	Segments       []CommentSegment // Content split into text, emotes and mentions; empty for plain text
 	Pictures       []CommentPicture

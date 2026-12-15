@@ -423,6 +423,9 @@ func comment(c bili.Comment) vod.Comment {
 		Pinned:     c.Pinned,
 		ReplyTo:    c.ReplyTo,
 	}
+	if c.ParentRPID != 0 {
+		out.ParentID = strconv.FormatInt(c.ParentRPID, 10)
+	}
 	for _, pic := range c.Pictures {
 		out.Pictures = append(out.Pictures, vod.Picture{Thumb: pic.URL, Full: pic.URL})
 	}

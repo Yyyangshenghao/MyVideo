@@ -535,6 +535,18 @@ func (vw *videoWindow) commentSent(sc sentComment, posted vod.Comment, err error
 			ix.replyTo, ix.replyRoot = nil, ""
 		}
 	}
+	if a := sc.answering; a != nil && a.ID != sc.root {
+		if posted.ParentID == "" {
+			posted.ParentID = a.ID // shown in the talk it answers
+		}
+		// The talk opens, so the reply shows, not folded away in it.
+		if th := vw.comments.threads[sc.root]; th != nil {
+			if vw.comments.branches == nil {
+				vw.comments.branches = map[string]bool{}
+			}
+			vw.comments.branches[topOf(th.items, a.ID)] = true
+		}
+	}
 	cl := &vw.comments
 	switch {
 	case posted.ID == "" || cl.target != sc.target:
