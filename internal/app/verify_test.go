@@ -53,7 +53,7 @@ func TestAutoVerifyOnce(t *testing.T) {
 
 // Replies open in batches, as MyDouyin 0.3.14's (#708): 5, then 5 more a
 // click from what was read, reading a page only once the batch runs past
-// it, till none are left: 展开 every time, beside 收起.
+// it, till none are left: 展开 every time.
 func TestRepliesInBatches(t *testing.T) {
 	for _, tc := range []struct {
 		total, pageSize int

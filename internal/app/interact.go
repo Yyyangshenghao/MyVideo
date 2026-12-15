@@ -24,9 +24,12 @@ type interactState struct {
 	relBusy     bool
 	folders     []vod.Folder
 	foldersOpen bool
-	draft       string
+	draft       string // the comment being written at the foot
+	replyDraft  string // the reply being written to replyTo, apart from draft
 	replyTo     *vod.Comment
-	replyRoot   string // the comment replyTo is in, which a reply goes under
+	sending     *struct{} // the comment on its way, till it is answered
+	replyRoot   string    // the comment replyTo is in, which a reply goes under
+	replyJump   bool      // replyTo was just chosen: its field scrolls into view
 	dmDraft     string
 	notice      string
 	held        string // the actionButton held till it gave its hold, till let go
@@ -390,14 +393,17 @@ func (vw *videoWindow) foldersView(c *ui.Context, in vod.Folderer, target vod.Ta
 	})
 }
 
-// composer writes a comment, or a reply to the comment chosen.
+// composer writes a comment under the comments. Replying, its field is
+// not here: it flies to under the comment answered (replyComposer).
 func (vw *videoWindow) composer(c *ui.Context) {
 	in, ok := capability[vod.Commenter](vw)
 	if !ok {
 		return
 	}
 	t := c.Theme()
-	ix := &vw.ix
+	if vw.signedIn() && vw.ix.replyTo != nil {
+		return
+	}
 	ui.Box(c).Height(1).Shrink(0).Background(ui.RGBA(255, 255, 255, 0.06))
 	ui.Column(c.Key("composer")).Shrink(0).Padding(8, 12, 12, 12).Gap(6).Children(func() {
 		if !vw.signedIn() {
@@ -409,64 +415,136 @@ func (vw *videoWindow) composer(c *ui.Context) {
 			})
 			return
 		}
-		if r := ix.replyTo; r != nil {
-			ui.Row(c.Key("reply-bar")).Gap(6).Padding(2, 2, 2, 8).Radius(7).Background(ui.RGBA(255, 255, 255, 0.06)).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "回复 @"+r.Author.Name).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-				if metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
-					ix.replyTo, ix.replyRoot = nil, ""
-				}
-			})
-		}
-		ui.Row(c.Key("compose-row")).Gap(4).Padding(5, 6, 5, 10).Radius(10).Background(ui.RGBA(255, 255, 255, 0.06)).AlignItems(ui.Center).Children(func() {
-			hint := "善语结善缘，恶言伤人心"
-			if r := ix.replyTo; r != nil {
-				hint = "回复 @" + r.Author.Name
-			}
-			submitted := ui.TextInputBase(c.Key("comment-draft"), &ix.draft).Grow(1).Shrink(1).MinWidth(0).Height(28).
-				FontSize(13).TextColor(t.Text).Placeholder(hint).PlaceholderColor(colFaint).Label("评论内容").Submitted()
-			empty := strings.TrimSpace(ix.draft) == ""
-			send := ui.ButtonBase(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(empty).DimDisabled(false)
-			fg, bg := colFaint, ui.Transparent
-			if !empty {
-				fg, bg = t.AccentText, t.Accent
-				if send.Hovered() {
-					bg = t.AccentHover
-				}
-			}
-			send.Background(bg).TextColor(fg).Children(func() { ui.Icon(c, iconSend).Size(16, 16) })
-			if (send.Clicked() || submitted) && !empty {
-				text, target := strings.TrimSpace(ix.draft), vw.target()
-				var root, parent string
-				if r := ix.replyTo; r != nil {
-					root, parent = ix.replyRoot, r.ID
-					if root == "" {
-						root = r.ID
-					}
-				}
-				var posted vod.Comment
-				vw.act(func(ctx context.Context) (err error) {
-					posted, err = in.PostComment(ctx, target, root, parent, text)
-					return err
-				}, func(err error) {
-					if err != nil {
-						vw.sayErr("评论", err)
-						return
-					}
-					ix.draft, ix.replyTo, ix.replyRoot = "", nil, ""
-					cl := &vw.comments
-					switch {
-					case posted.ID == "" || cl.target != target:
-					case root == "":
-						cl.items = append([]vod.Comment{posted}, cl.items...)
-					case cl.threads[root] != nil && cl.threads[root].started:
-						th := cl.threads[root]
-						th.items = append(th.items, posted)
-					}
-					vw.say("评论已发送")
-				})
-			}
-		})
+		vw.commentField(c, in)
 	})
+}
+
+// replyComposer is the field of a reply, under the comment it answers,
+// flown there from the foot of the comments; Esc or its × sends it back.
+func (vw *videoWindow) replyComposer(c *ui.Context) {
+	in, ok := capability[vod.Commenter](vw)
+	if !ok {
+		return
+	}
+	ix := &vw.ix
+	box := ui.Column(c.Key("reply-composer"))
+	if ix.replyJump {
+		// Just opened: the field shows whole, where the list was scrolled.
+		ix.replyJump = false
+		box.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+	}
+	box.OnShortcut(0, ui.KeyEscape, func() { ix.replyTo, ix.replyRoot = nil, "" })
+	box.Children(func() { vw.commentField(c, in) })
+}
+
+// composerMatch is the identity the comment field keeps between the foot
+// of the comments and the comment it answers, so that it flies between.
+type composerMatch struct{}
+
+// commentField is the field a comment or a reply is written in, and its
+// send button; replying, a × beside them stops.
+func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
+	t := c.Theme()
+	ix := &vw.ix
+	row := ui.Row(c.Key("compose-row")).Height(cmFieldH).Gap(4).Padding(5, 6, 5, 10).Radius(10).Background(t.Surface).AlignItems(ui.Center).
+		Transition(ui.ElementTransition{Animation: &ui.Snappy, Match: composerMatch{}, Fly: true})
+	row.Children(func() {
+		hint := "善语结善缘，恶言伤人心"
+		if r := ix.replyTo; r != nil {
+			hint = "回复 @" + r.Author.Name
+		}
+		// A reply is written apart from the comment at the foot: what was
+		// begun there neither goes with the field to a reply nor is lost.
+		draft := &ix.draft
+		if ix.replyTo != nil {
+			draft = &ix.replyDraft
+		}
+		field := ui.TextInputBase(c.Key("comment-draft"), draft).Grow(1).Shrink(1).MinWidth(0).Height(28).
+			FontSize(13).TextColor(t.Text).Placeholder(hint).PlaceholderColor(colFaint).Label("评论内容")
+		if ix.replyTo != nil {
+			field.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		}
+		submitted := field.Submitted()
+		if ix.replyTo != nil && metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
+			ix.replyTo, ix.replyRoot = nil, ""
+		}
+		empty := strings.TrimSpace(*draft) == ""
+		ready := !empty && ix.sending == nil // one comment on its way at a time
+		send := ui.ButtonBase(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(!ready).DimDisabled(false)
+		fg, bg := colFaint, ui.Transparent
+		if ready {
+			fg, bg = t.AccentText, t.Accent
+			if send.Hovered() {
+				bg = t.AccentHover
+			}
+		}
+		send.Background(bg).TextColor(fg).Children(func() { ui.Icon(c, iconSend).Size(16, 16) })
+		if (send.Clicked() || submitted) && ready {
+			sc := sentComment{text: strings.TrimSpace(*draft), target: vw.target(), answering: ix.replyTo, token: new(struct{})}
+			ix.sending = sc.token
+			var parent string
+			if r := ix.replyTo; r != nil {
+				sc.root, parent = ix.replyRoot, r.ID
+				if sc.root == "" {
+					sc.root = r.ID
+				}
+			}
+			var posted vod.Comment
+			vw.act(func(ctx context.Context) (err error) {
+				posted, err = in.PostComment(ctx, sc.target, sc.root, parent, sc.text)
+				return err
+			}, func(err error) { vw.commentSent(sc, posted, err) })
+		}
+	})
+}
+
+// sentComment is a comment on its way: its words, the video, the comment
+// it answers (nil for one at the foot) under root, and the token it holds
+// interactState.sending by.
+type sentComment struct {
+	text, root string
+	target     vod.Target
+	answering  *vod.Comment
+	token      *struct{}
+}
+
+// commentSent takes the platform's answer to sc: posted, or err.
+func (vw *videoWindow) commentSent(sc sentComment, posted vod.Comment, err error) {
+	ix := &vw.ix
+	// Answered for the comments the window shows still: swiped on, they
+	// are another video's, and what is written there is left as it is.
+	mine := ix.sending == sc.token
+	if mine {
+		ix.sending = nil
+	}
+	if err != nil {
+		vw.sayErr("评论", err)
+		return
+	}
+	if mine {
+		// What was sent goes from where it was written, and the field of
+		// the reply back to the foot, unless written on or turned to
+		// another meanwhile.
+		if sc.answering == nil && strings.TrimSpace(ix.draft) == sc.text {
+			ix.draft = ""
+		}
+		if sc.answering != nil && ix.replyTo == sc.answering {
+			if strings.TrimSpace(ix.replyDraft) == sc.text {
+				ix.replyDraft = ""
+			}
+			ix.replyTo, ix.replyRoot = nil, ""
+		}
+	}
+	cl := &vw.comments
+	switch {
+	case posted.ID == "" || cl.target != sc.target:
+	case sc.root == "":
+		cl.items = append([]vod.Comment{posted}, cl.items...)
+	case cl.threads[sc.root] != nil && cl.threads[sc.root].started:
+		th := cl.threads[sc.root]
+		th.items = append(th.items, posted)
+	}
+	vw.say("评论已发送")
 }
 
 // danmakuInput sends a danmaku at the picture's position. It reports

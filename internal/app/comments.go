@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,27 +12,42 @@ import (
 	"myvideo/internal/vod"
 )
 
-// The comments, after MyDouyin's: a flat list with no cards, no blocks and
-// no dividers. Each comment is an avatar with its name beside it at the
-// top, the words under the name, then one faint line of when and where,
-// reply and likes at its end. Replies run on under it, indented to its
-// words, with a smaller avatar; 展开 N 条回复 is a quiet link under them.
+// The comments, after Threads': each thread its own block, a hairline
+// between threads. A comment is an avatar with, beside it, the name in
+// bold and when and where faint on the same line, the words under it, and
+// under them the row of likes and reply. Replies run on under it, their
+// avatars level with its words, and a thin line runs down from its avatar
+// to curve into the last of them, or into 展开 N 条回复 under them.
 //
-// Four steps of ink keep what matters first: the words in text, the names
-// muted, time and counts faint, the tags fainter still.
+// Three steps of ink keep what matters first: names and words in text,
+// the actions and links muted, time and place faint.
 
 // The one scale of the comments.
 const (
 	cmAvatar      = 36
-	cmReplyAvatar = 24
+	cmReplyAvatar = 28
+	cmName        = 14
 	cmText        = 15
-	cmReplyText   = 14
-	cmSmall       = 12   // when and where from, like counts
-	cmLink        = 12.5 // 展开 N 条回复, 展开更多
-	cmLineHeight  = 1.55
+	cmReplyText   = 15
+	cmSmall       = 13 // when and where from, like counts
+	cmLink        = 13 // 展开 N 条回复, 展开更多
+	cmLineHeight  = 1.5
 	cmPadX        = 16
+	cmPadY        = 16 // above and below a thread
+	cmReplyPadY   = 12 // above a reply
 	cmGap         = 12
 	cmReplyIndent = cmPadX + cmAvatar + cmGap
+)
+
+// cmFieldH is how tall the field of a comment stands (commentField).
+const cmFieldH = 40
+
+// colThread is the line down a thread, colReplyLink the line from the
+// one answered to the field of a reply, and colRule the hairline between.
+var (
+	colThread    = ui.RGBA(255, 255, 255, 0.14)
+	colReplyLink = ui.RGBA(255, 255, 255, 0.32)
+	colRule      = ui.RGBA(255, 255, 255, 0.07)
 )
 
 // colFaint is the ink under the muted one: time, place, counts.
@@ -54,8 +70,7 @@ type replyThread struct {
 	err     error
 	// verified: a check was passed for its last read (autoVerify).
 	verified bool
-	limit    int  // how many show once more than the first batch was asked
-	folded   bool // 收起 was just clicked: the comment comes back into view
+	limit    int // how many show once more than the first batch was asked
 }
 
 // Replies open in batches, as MyDouyin 0.3.14's (#708): the first
@@ -118,6 +133,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 			cl.pos = ui.ScrollState{}
 		}
 	})
+	vw.dropStaleReply()
 	if cl.started && cl.err == nil && cl.next != "" && cl.pos.MaxY-cl.pos.Y < 480 {
 		vw.loadComments() // read on as the list nears its end
 	}
@@ -149,6 +165,16 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		})
 	}
 	vw.composer(c)
+}
+
+// dropStaleReply sends the field of a reply back to the foot of the
+// comments when the comment it answers is gone from the list, reread or
+// reordered: under none, it would show nowhere.
+func (vw *videoWindow) dropStaleReply() {
+	ix := &vw.ix
+	if ix.replyTo != nil && !slices.ContainsFunc(vw.comments.items, func(cm vod.Comment) bool { return cm.ID == ix.replyRoot }) {
+		ix.replyTo, ix.replyRoot = nil, ""
+	}
 }
 
 // loadCommentSearch asks, once a video, for the word to suggest searching
@@ -214,14 +240,15 @@ func commentSkeleton(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c.Key("c-skel")).Grow(1).IgnoreInput(true).Label("正在加载").Children(func() {
 		for _, w := range []float32{86, 62, 74, 50, 68} {
-			ui.Row(c).Padding(14, cmPadX).Gap(cmGap).AlignItems(ui.Start).Children(func() {
+			ui.Row(c).Padding(cmPadY, cmPadX).Gap(cmGap).AlignItems(ui.Start).Children(func() {
 				ui.Box(c).Size(cmAvatar, cmAvatar).Radius(cmAvatar / 2).Shrink(0).Background(t.Surface)
-				ui.Column(c).Grow(1).Gap(9).PaddingTop(3).Children(func() {
-					ui.Box(c).Height(10).Width(64).Radius(4).Background(t.Surface)
-					ui.Box(c).Height(12).WidthPercent(w).Radius(4).Background(t.Surface)
-					ui.Box(c).Height(9).Width(88).Radius(4).Background(t.Surface)
+				ui.Column(c).Grow(1).Gap(10).PaddingTop(3).Children(func() {
+					ui.Box(c).Height(11).Width(96).Radius(4).Background(t.Surface)
+					ui.Box(c).Height(13).WidthPercent(w).Radius(4).Background(t.Surface)
+					ui.Box(c).Height(12).Width(72).Radius(4).Background(t.Surface)
 				})
 			})
+			ui.Box(c).Height(1).Background(colRule)
 		}
 	})
 }
@@ -236,35 +263,155 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 		replies = th.items[:th.visible()]
 	}
 	more := cm.ReplyCount > int64(len(replies)) || open && th.next != ""
-	bottom := float32(14)
-	if len(replies) > 0 || more || open {
-		bottom = 4
+	links := more // the line of 展开 under the replies
+	if open {
+		// Opened, a thread stays open: the line goes once all show.
+		note, _ := th.nextBatch(cm.ReplyCount)
+		links = note != "" || th.loading || th.err != nil
 	}
-	col := ui.Column(c.Key("c-" + cm.ID))
-	if th != nil && th.folded {
-		// Its replies gone from under it, the comment they answered comes
-		// back into view, where the list scrolled past it.
-		th.folded = false
-		col.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollNearest})
+	// at is where the field of a reply to this thread goes: under the
+	// comment (-1) or under the reply answered (its index), else -2.
+	at := -2
+	if r := vw.ix.replyTo; r != nil && vw.ix.replyRoot == cm.ID && vw.signedIn() {
+		at = len(replies) - 1 // a reply no longer showing: at the end
+		if r.ID == cm.ID {
+			at = -1
+		}
+		for i := range replies {
+			if replies[i].ID == r.ID {
+				at = i
+			}
+		}
 	}
-	col.Children(func() {
-		ui.Row(c).Padding(14, cmPadX, bottom).Gap(cmGap).AlignItems(ui.Start).Children(func() {
+	// The line runs down to the last reply, or to the line of 展开; the
+	// field of a reply is no part of it, and it only passes beside it.
+	line := len(replies) > 0 || links
+	thread := line || at > -2
+	// replyField is the field of the reply, under what it answers.
+	replyField := func() {
+		last := at == len(replies)-1 && !links // nothing of the thread after it
+		pad := float32(0)
+		if last {
+			pad = cmPadY
+		}
+		// Under a reply, the field stands level with its words, the line
+		// from its avatar curving into it; under the comment, level with
+		// the replies' avatars.
+		indent := float32(cmReplyIndent)
+		if at >= 0 {
+			indent += cmReplyAvatar + 10
+		}
+		// Keyed by whom it answers: chosen anew in the same thread, the
+		// field is a new one, which takes the focus as it appears.
+		row := ui.Row(c.Key("reply-at-"+vw.ix.replyTo.ID)).Padding(cmReplyPadY, cmPadX, pad, indent)
+		if !last {
+			row.Draw(func(p *ui.Painter, rr ui.Rect) { threadLine(p, rr, rr.Y, false, 0) })
+		}
+		row.Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { vw.replyComposer(c) })
+		})
+	}
+	bottom := float32(cmPadY)
+	if thread {
+		bottom = 0
+	}
+	ui.Column(c.Key("c-" + cm.ID)).Children(func() {
+		row := ui.Row(c).Padding(cmPadY, cmPadX, bottom).Gap(cmGap).AlignItems(ui.Start)
+		if line {
+			row.Draw(func(p *ui.Painter, r ui.Rect) {
+				threadLine(p, r, r.Y+cmPadY+cmAvatar+6, false, 0)
+			})
+		}
+		linkReply(row, at == -1, cmPadX+cmAvatar/2, cmPadY+cmAvatar, cmReplyIndent)
+		row.Children(func() {
 			vw.commentAvatar(c, cm.Author, cmAvatar)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				vw.commentBody(c, cm, cmText, cm.ID)
 			})
 		})
-		for _, r := range replies {
-			ui.Row(c.Key("r-"+r.ID)).Padding(8, cmPadX, 0, cmReplyIndent).Gap(10).AlignItems(ui.Start).Children(func() {
-				vw.commentAvatar(c, r.Author, cmReplyAvatar)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					vw.commentBody(c, r, cmReplyText, cm.ID)
-				})
-			})
+		if at == -1 {
+			replyField()
 		}
-		if more || open {
+		for i, r := range replies {
+			last := i == len(replies)-1 && !links
+			pad := float32(0)
+			if last && at != i {
+				pad = cmPadY
+			}
+			row := ui.Row(c.Key("r-"+r.ID)).Padding(cmReplyPadY, cmPadX, pad, cmReplyIndent).Gap(10).AlignItems(ui.Start)
+			if open {
+				// Opened, the replies come in one after another; those
+				// that showed already stay as they are.
+				row.Transition(replyEnter(i % replyBatch))
+			}
+			linkReply(row, at == i, cmReplyIndent+cmReplyAvatar/2, cmReplyPadY+cmReplyAvatar, cmReplyIndent+cmReplyAvatar+10)
+			row.Draw(func(p *ui.Painter, rr ui.Rect) {
+				threadLine(p, rr, rr.Y, last, rr.Y+cmReplyPadY+cmReplyAvatar/2)
+			}).
+				Children(func() {
+					vw.commentAvatar(c, r.Author, cmReplyAvatar)
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+						vw.commentBody(c, r, cmReplyText, cm.ID)
+					})
+				})
+			if at == i {
+				replyField()
+			}
+		}
+		if links {
 			vw.threadActions(c, cm, th, more)
 		}
+		ui.Box(c).Height(1).Shrink(0).Background(colRule)
+	})
+}
+
+// replyEnter is how the ith of a batch of replies comes in once opened:
+// rising into place as it shows, a beat after the one before.
+func replyEnter(i int) ui.ElementTransition {
+	// Its colors alone animate besides: moved as the field of a reply
+	// comes in above it, it goes at once, so that the thread's line, drawn
+	// a piece on each row, runs on unbroken.
+	return ui.ElementTransition{
+		Colors:    true,
+		Animation: &ui.Animation{Duration: 260 * time.Millisecond, Delay: time.Duration(i) * 45 * time.Millisecond},
+		Enter:     &ui.Motion{Opacity: 0, Y: 8},
+	}
+}
+
+// threadLine is the thin line down a thread, under its comment's avatar,
+// drawn on r, a row of the thread, from top down: through it to its
+// bottom, or, on the thread's last row, curving into what stands at y.
+func threadLine(p *ui.Painter, r ui.Rect, top float32, last bool, y float32) {
+	const bend = 10
+	x := r.X + cmPadX + cmAvatar/2
+	if !last {
+		p.Line(x, top, x, r.Y+r.H, 1.5, colThread)
+		return
+	}
+	path := new(ui.Path).MoveTo(x, top).LineTo(x, y-bend).QuadTo(x, y, x+bend, y).LineTo(r.X+cmReplyIndent-6, y)
+	p.StrokePath(path, 1.5, colThread)
+}
+
+// linkReply draws, on row, while the reply being written answers it (on),
+// a line from under its avatar, centred x from the row's left and ending
+// bottom from its top, down into the field of the reply under the row,
+// whose left is at field: it draws itself on as the field flies in, to
+// show the reply going under the one it answers.
+func linkReply(row ui.Element, on bool, x, bottom, field float32) {
+	if !on {
+		row.Jump("reply-link", 0)
+		return
+	}
+	grow := row.AnimateTo("reply-link", 1, ui.Animation{Duration: 320 * time.Millisecond, Delay: 120 * time.Millisecond})
+	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if grow <= 0 {
+			return
+		}
+		const bend = 10
+		ax, top := r.X+x, r.Y+bottom+4
+		y := r.Y + r.H + cmReplyPadY + cmFieldH/2 // the field's middle, under the row
+		path := new(ui.Path).MoveTo(ax, top).LineTo(ax, y-bend).QuadTo(ax, y, ax+bend, y).LineTo(r.X+field-6, y)
+		p.StrokePath(path.Trim(0, grow), 1.5, colReplyLink)
 	})
 }
 
@@ -284,16 +431,24 @@ func (vw *videoWindow) commentAvatar(c *ui.Context, a vod.Author, size float32) 
 	}
 }
 
-// commentBody is what stands beside an avatar: the name (and whom a reply
-// answers) level with its top, the words, the pictures, then the faint
-// line. Root is the comment a reply to cm goes under.
+// commentBody is what stands beside an avatar: the name, whom a reply
+// answers, when and where, and its tags level with its top; the words, the
+// pictures, then the row of likes and reply. Root is the comment a reply
+// to cm goes under.
 func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, root string) {
 	t := c.Theme()
-	ui.Row(c.Key("who")).Gap(4).AlignItems(ui.Center).MinHeight(18).Children(func() {
-		vw.nameLink(c, "name", cm.Author, size-2)
+	ui.Row(c.Key("who")).Gap(6).AlignItems(ui.Center).MinHeight(20).Children(func() {
+		vw.nameLink(c, "name", cm.Author, cmName)
 		if cm.ReplyTo != "" {
-			ui.Text(c, "▸").FontSize(size - 2).TextColor(colFaint).Shrink(0)
-			ui.Text(c, cm.ReplyTo).FontSize(size - 2).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(c, "▸").FontSize(cmName - 3).TextColor(colFaint).Shrink(0)
+			ui.Text(c, cm.ReplyTo).FontSize(cmName).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		}
+		meta := commentTime(cm.Created)
+		if cm.Location != "" {
+			meta = strings.TrimPrefix(meta+" · "+cm.Location, " · ")
+		}
+		if meta != "" {
+			ui.Text(c, meta).FontSize(cmSmall).FontFeatures("tnum").TextColor(colFaint).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0)
 		}
 		if d := vw.detail; d != nil && cm.Author.ID != "" && cm.Author.ID == d.Author.ID {
 			commentTag(c, "作者")
@@ -307,17 +462,15 @@ func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, 
 	vw.commentMeta(c, cm, root)
 }
 
-// nameLink is a commenter's name, muted, brighter under the pointer,
-// opening their page.
+// nameLink is a commenter's name in bold, opening their page.
 func (vw *videoWindow) nameLink(c *ui.Context, key string, a vod.Author, size float32) {
 	t := c.Theme()
 	b := ui.ButtonBase(c.Key(key)).Shrink(1).MinWidth(0).Cursor(ui.CursorPointer).FocusRing(false).Label(a.Name)
 	b.Children(func() {
-		col := t.TextMuted
+		name := ui.Text(c, a.Name).FontSize(size).FontWeight(600).TextColor(t.Text).SingleLine().Ellipsis("…")
 		if b.Hovered() {
-			col = t.Text
+			name.Underline()
 		}
-		ui.Text(c, a.Name).FontSize(size).TextColor(col).SingleLine().Ellipsis("…")
 	})
 	if b.Clicked() {
 		vw.app.showAuthor(vw.st, a)
@@ -332,18 +485,18 @@ func commentTag(c *ui.Context, s string) {
 }
 
 // commentPictures are a comment's pictures and sticker, each fitted into
-// a square of 120 at most (88 for several), keeping its shape; a click
+// a square of 160 at most (96 for several), keeping its shape; a click
 // opens them in the viewer.
 func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 	if len(pics) == 0 {
 		return
 	}
 	t := c.Theme()
-	edge := float32(120)
+	edge := float32(160)
 	if len(pics) > 1 {
-		edge = 88
+		edge = 96
 	}
-	ui.Row(c.Key("pics")).Wrap().Gap(6).PaddingTop(2).Children(func() {
+	ui.Row(c.Key("pics")).Wrap().Gap(6).PaddingTop(6).Children(func() {
 		for i, p := range pics {
 			w, h := edge, edge
 			src, _ := netPicLoad(c, p.Thumb, netimage.Options{MaxSide: 360})
@@ -353,7 +506,7 @@ func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 					w, h = float32(bw)*s, float32(bh)*s
 				}
 			}
-			b := ui.ButtonBase(c.Key(fmt.Sprint("pic-", i))).Size(w, h).Radius(8).Clip().Background(t.Surface).
+			b := ui.ButtonBase(c.Key(fmt.Sprint("pic-", i))).Size(w, h).Radius(12).Clip().Background(t.Surface).
 				FocusRing(false).Cursor(ui.CursorZoomIn).Label("查看评论图片").Tooltip("查看图片")
 			b.Children(func() {
 				if src != nil {
@@ -367,30 +520,51 @@ func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 	})
 }
 
-// commentMeta is the faint line under a comment: when and where, then
-// reply and likes at its end.
+// commentMeta is the row under a comment's words, Threads': likes, then
+// reply, each its icon and count, from the words' left edge.
 func (vw *videoWindow) commentMeta(c *ui.Context, cm vod.Comment, root string) {
-	ui.Row(c.Key("meta")).Gap(4).AlignItems(ui.Center).Children(func() {
-		meta := commentTime(cm.Created)
-		if cm.Location != "" {
-			meta += " · " + cm.Location
-		}
-		ui.Text(c, meta).FontSize(cmSmall).FontFeatures("tnum").TextColor(colFaint).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-		if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
-			if metaButton(c, "reply", iconReply, "", "回复 "+cm.Author.Name).Clicked() {
-				r := cm
-				vw.ix.replyTo, vw.ix.replyRoot = &r, root
-			}
-		}
+	ui.Row(c.Key("meta")).Gap(14).MarginLeft(-6).AlignItems(ui.Center).Children(func() {
 		likes := ""
 		if cm.Likes > 0 {
 			likes = count(cm.Likes)
 		}
-		metaButton(c, "likes", iconHeart, likes, fmt.Sprintf("%d 个赞", cm.Likes)).IgnoreInput(true)
+		commentAction(c, "likes", iconHeart, likes, fmt.Sprintf("%d 个赞", cm.Likes)).IgnoreInput(true)
+		if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
+			n := ""
+			if cm.ReplyCount > 0 {
+				n = count(cm.ReplyCount)
+			}
+			if commentAction(c, "reply", iconReply, n, "回复 "+cm.Author.Name).Clicked() {
+				if old := vw.ix.replyTo; old == nil || old.ID != cm.ID {
+					vw.ix.replyDraft = "" // a reply to another is begun anew
+				}
+				r := cm
+				vw.ix.replyTo, vw.ix.replyRoot, vw.ix.replyJump = &r, root, true
+			}
+		}
 	})
 }
 
-// metaButton is a faint icon on the line under a comment, with a count
+// commentAction is a muted icon in the row under a comment, with a count
+// after it when n is not empty.
+func commentAction(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c.Key(key)).Row().Height(28).Padding(0, 6).Gap(5).Radius(pillRadius).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	col := t.TextMuted
+	if b.Hovered() {
+		col = t.Text
+		b.Background(ui.RGBA(255, 255, 255, 0.06))
+	}
+	return b.TextColor(col).Children(func() {
+		ui.Icon(c, icon).Size(17, 17)
+		if n != "" {
+			ui.Text(c, n).FontSize(cmSmall).FontFeatures("tnum").TextColor(col)
+		}
+	})
+}
+
+// metaButton is a faint icon beside the reply being written, with a count
 // after it when n is not empty.
 func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Element {
 	t := c.Theme()
@@ -403,16 +577,19 @@ func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Ele
 	return b.TextColor(col).Children(func() {
 		ui.Icon(c, icon).Size(14, 14)
 		if n != "" {
-			ui.Text(c, n).FontSize(cmSmall).FontFeatures("tnum").TextColor(col)
+			ui.Text(c, n).FontSize(12).FontFeatures("tnum").TextColor(col)
 		}
 	})
 }
 
 // threadActions is the quiet line under a comment's replies, MyDouyin's:
-// 展开 N 条回复 or 展开更多, and, opened, a chevron to fold them.
+// 展开 N 条回复 or 展开更多. Opened, a thread does not fold again.
 func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThread, more bool) {
 	cl := &vw.comments
-	ui.Row(c.Key("thread")).Padding(4, cmPadX, 12, cmReplyIndent).Gap(16).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("thread")).Padding(8, cmPadX, cmPadY-4, cmReplyIndent).Gap(16).AlignItems(ui.Center).
+		Draw(func(p *ui.Painter, r ui.Rect) {
+			threadLine(p, r, r.Y, true, r.Y+8+(r.H-8-(cmPadY-4))/2)
+		}).Children(func() {
 		open := th != nil && th.open
 		switch {
 		case open && th.loading:
@@ -453,20 +630,16 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 					th = &replyThread{}
 					cl.threads[cm.ID] = th
 				}
-				// Opened again, the replies read before show their first batch.
-				th.open, th.limit = true, 0
+				th.open = true
 				if !th.started {
 					vw.loadReplies(cm.ID)
 				}
 			}
 		}
-		if open && threadLink(c, "fold", "收起", nil, "收起").Clicked() {
-			th.open, th.folded = false, true
-		}
 	})
 }
 
-// threadLink is a muted way on in a thread: its words 12.5/600, or an
+// threadLink is a muted way on in a thread: its words 13/600, or an
 // icon, brightening under the pointer.
 func threadLink(c *ui.Context, key, note string, icon *ui.SVG, label string) ui.Element {
 	t := c.Theme()
