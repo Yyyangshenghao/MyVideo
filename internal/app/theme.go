@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -389,7 +390,7 @@ func coverPlay(c *ui.Context, hovered bool) {
 	})
 }
 
-// Card grids: items at least cardMin wide, cardGap apart, inside
+// Card grids: items at least cardMin wide (more in a big window: fitMin), cardGap apart, inside
 // cardPadX on each side, below a row of cardPadTop that the top fades in.
 const (
 	cardMin    = 232
@@ -417,12 +418,42 @@ func cardRowHeight(c *ui.Context, text float32) float32 {
 func gridRowHeight(c *ui.Context, min, tall, text float32) float32 {
 	w, _ := c.Size()
 	inner := w - 2*cardPadX
-	cols := max(1, int((inner+cardGap)/(min+cardGap)))
+	m := fitMin(inner, min)
+	cols := max(1, int((inner+cardGap)/(m+cardGap)))
 	col := (inner - cardGap*float32(cols-1)) / float32(cols)
-	if col < min {
-		col = min
+	if col < m {
+		col = m
 	}
 	return 8 + (col-16)*tall + text + 8
+}
+
+// Past gridRef wide, a grid's cards grow with it, up to gridGrow times
+// their least width, and a row holds at most gridMaxCols cards of cardMin
+// (more of narrower ones), so a big window shows bigger cards rather than
+// a wall of small ones.
+const (
+	gridRef     = 1500
+	gridGrow    = 1.35
+	gridMaxCols = 7
+)
+
+// fitMin is the least width a grid inner wide gives cards at least least
+// wide: least, grown with the width past gridRef, and more where the row
+// would hold more than its share of gridMaxCols.
+func fitMin(inner, least float32) float32 {
+	m := least * max(1, min(inner/gridRef, gridGrow))
+	most := max(gridMaxCols, int(math.Round(gridMaxCols*cardMin/float64(least))))
+	if int((inner+cardGap)/(m+cardGap)) > most {
+		m = (inner+cardGap)/float32(most+1) - cardGap + 0.5
+	}
+	return m
+}
+
+// gridMin is fitMin for a grid as wide as c's window; GridView takes it as
+// its items' least width, as gridRowHeight and gridCols reckon them.
+func gridMin(c *ui.Context, least float32) float32 {
+	w, _ := c.Size()
+	return fitMin(w-2*cardPadX, least)
 }
 
 // cardGrid lays out the grid grid builds and fades its top edge, so what
@@ -463,7 +494,7 @@ func stageError(c *ui.Context, err error) ui.Element {
 func skeletonGrid(c *ui.Context, key string, text float32) {
 	t := c.Theme()
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(key), nil, 12, cardMin, cardRowHeight(c, text), func(int) {
+		return ui.GridView(c.Key(key), nil, 12, gridMin(c, cardMin), cardRowHeight(c, text), func(int) {
 			ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
 				ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Background(t.Surface).MarginBottom(2)
 				ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)
@@ -530,7 +561,7 @@ func mediaTag(c *ui.Context, s string) ui.Element {
 func posterSkeleton(c *ui.Context, key string, rowH float32) {
 	t := c.Theme()
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(key), nil, 12, posterMin, rowH, func(int) {
+		return ui.GridView(c.Key(key), nil, 12, gridMin(c, posterMin), rowH, func(int) {
 			ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
 				ui.Box(c).AspectRatio(3.0 / 4).Radius(6).Background(t.Surface).MarginBottom(2)
 				ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)

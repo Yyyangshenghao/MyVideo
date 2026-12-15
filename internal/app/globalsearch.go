@@ -73,7 +73,7 @@ func (a *App) seeAll(r *globalRow) {
 // how wide each is.
 func globalCols(w float32) (n int, cw float32) {
 	room := w - 2*cardPadX
-	n = max(2, int((room+cardGap)/(cardMin+cardGap)))
+	n = max(2, int((room+cardGap)/(fitMin(room, cardMin)+cardGap)))
 	return n, (room - cardGap*float32(n-1)) / float32(n)
 }
 

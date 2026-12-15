@@ -304,7 +304,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 		return "tail"
 	}
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, min, rowH, func(i int) {
+		return ui.GridView(c.Key(fmt.Sprintf("vgrid-%p", l)), &l.grid, n, gridMin(c, min), rowH, func(i int) {
 			if i >= len(l.items) {
 				ui.Column(c).Grow(1).Center().Children(func() {
 					if l.err != nil {

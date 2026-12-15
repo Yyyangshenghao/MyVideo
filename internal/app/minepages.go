@@ -284,7 +284,7 @@ func (a *App) portraitCard(c *ui.Context, st *vodState, l *videoList, v vod.Vide
 func portraitSkeleton(c *ui.Context, key string, rowH float32) {
 	t := c.Theme()
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(key), nil, 12, portraitMin, rowH, func(int) {
+		return ui.GridView(c.Key(key), nil, 12, gridMin(c, portraitMin), rowH, func(int) {
 			ui.Column(c).Grow(1).Gap(8).Padding(8).Children(func() {
 				ui.Box(c).AspectRatio(9.0 / 16).Radius(8).Background(t.Surface).MarginBottom(2)
 				ui.Box(c).Height(12).WidthPercent(78).Radius(4).Background(t.Surface)
@@ -355,7 +355,7 @@ func timelineRows(vs []vod.Video, cols int, now time.Time) []timelineRow {
 func gridCols(c *ui.Context, min float32) int {
 	w, _ := c.Size()
 	inner := w - 2*cardPadX
-	return max(1, int((inner+cardGap)/(min+cardGap)))
+	return max(1, int((inner+cardGap)/(fitMin(inner, min)+cardGap)))
 }
 
 // watchedAt is when a video of the timeline was watched, under the
@@ -754,7 +754,7 @@ func (a *App) shelfView(c *ui.Context, st *vodState, f vod.Feed, fb vod.FolderBr
 	rowH := gridRowHeight(c, minW, tall, text) + 8 // the stack's lip
 	sh.grid.Key = func(i int) any { return sh.folders[i].ID }
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(key), &sh.grid, len(sh.folders), minW, rowH, func(i int) {
+		return ui.GridView(c.Key(key), &sh.grid, len(sh.folders), gridMin(c, minW), rowH, func(i int) {
 			fd := sh.folders[i]
 			if a.folderCard(c, fd, tall) {
 				sh.open = &fd

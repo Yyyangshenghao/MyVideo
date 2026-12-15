@@ -503,7 +503,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		return "tail"
 	}
 	cardGrid(c, func() ui.Element {
-		return ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, cardMin, cardRowHeight(c, roomText), func(i int) {
+		return ui.GridView(c.Key(fmt.Sprintf("grid-%p", l)), &l.grid, n, gridMin(c, cardMin), cardRowHeight(c, roomText), func(i int) {
 			if i >= len(l.items) {
 				a.roomsTail(c, l)
 				return
