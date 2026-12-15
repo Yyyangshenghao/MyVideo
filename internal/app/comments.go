@@ -127,7 +127,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		if sortSwitch(c, "corder", &order, "最热", "最新") {
 			cl.newest = order == 1
 			cl.gen++
-			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads, cl.branches = nil, "", false, false, nil, nil, nil
+			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads, cl.branches, cl.lineAt = nil, "", false, false, nil, nil, nil, nil
 			cl.pos = ui.ScrollState{}
 		}
 	})
@@ -256,7 +256,10 @@ func commentSkeleton(c *ui.Context) {
 const (
 	cmReplyWords = cmReplyIndent + cmReplyAvatar + 10 // the replies' words
 	cmChainX     = cmReplyIndent + cmReplyAvatar/2    // the line down a talk
-	subShown     = 0                                  // of the talk under a reply, how many show till asked
+	// subBatch is how many more of the talk under a reply each click
+	// shows: none till asked, and never all at once, so the replies after
+	// it are not pushed far away.
+	subBatch = 3
 )
 
 // replyItem is a row of a thread's replies as they show: a reply to the
@@ -271,14 +274,15 @@ type replyItem struct {
 	fold  bool
 	n     int
 	faces []vod.Author
+	shown int // how many of the talk show above it
 }
 
 // arrangeReplies orders replies, as the platform gives them by time, as
 // Threads shows a talk: those to the comment in their order, each with,
 // under it, every reply that answers it or a reply under it, in the order
 // of the talk (each after what it answers, by ParentID, else by whom it
-// names), the first subShown of them unless open has the reply.
-func arrangeReplies(replies []vod.Comment, open map[string]bool) []replyItem {
+// names), as many of them as shown has for the reply (none by default).
+func arrangeReplies(replies []vod.Comment, shown map[string]int) []replyItem {
 	parent := replyParents(replies)
 	kids := make([][]int, len(replies))
 	var tops []int
@@ -301,12 +305,9 @@ func arrangeReplies(replies []vod.Comment, open map[string]bool) []replyItem {
 		top := replies[t]
 		out = append(out, replyItem{cm: top})
 		under := talk(t, nil)
-		shown := under
-		if !open[top.ID] && len(under) > subShown {
-			shown = under[:subShown]
-		}
+		show := under[:min(len(under), shown[top.ID])]
 		prev := t
-		for _, i := range shown {
+		for _, i := range show {
 			r := replies[i]
 			if parent[i] == prev {
 				r.ReplyTo = "" // answering the one linked just above, as its place says
@@ -314,8 +315,8 @@ func arrangeReplies(replies []vod.Comment, open map[string]bool) []replyItem {
 			prev = i
 			out = append(out, replyItem{cm: r, sub: true, group: top.ID})
 		}
-		if rest := under[len(shown):]; len(rest) > 0 {
-			f := replyItem{sub: true, group: top.ID, fold: true, n: len(rest)}
+		if rest := under[len(show):]; len(rest) > 0 {
+			f := replyItem{sub: true, group: top.ID, fold: true, n: len(rest), shown: len(show)}
 			for _, i := range rest {
 				if len(f.faces) < 3 {
 					f.faces = append(f.faces, replies[i].Author)
@@ -535,23 +536,50 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 				vw.commentBody(c, cm, cmText, cm.ID)
 			})
 		})
+		// The rows opened come in one after another, the line running
+		// down to each in its turn (lineGrowth).
+		k := 0
 		for i, tr := range rows {
 			pad := float32(0)
 			if i == len(rows)-1 && !links {
 				pad = cmPadY
 			}
-			vw.threadRow(c, tr, cm.ID, i, pad, open && !tr.field)
+			// New where the replies were opened, or the talk under one was
+			// asked: not the rows of a list just read, nor a folded talk's
+			// way in it.
+			fresh := !tr.field && (open || tr.sub && cl.branches[tr.group] > 0) && !vw.lineSeen(rowKey(tr))
+			vw.threadRow(c, tr, cm.ID, k, pad, fresh)
+			if fresh {
+				k++
+			}
 		}
 		if links {
-			vw.threadActions(c, cm, th, more)
+			shown := len(rows)
+			if at > -2 {
+				shown-- // the field of a reply is not one of them
+			}
+			vw.threadActions(c, cm, th, more, shown, k)
 		}
 		ui.Box(c).Height(1).Shrink(0).Background(colRule)
 	})
 }
 
-// threadRow draws tr, the ith row under comment root, pad tall below it;
-// enter: rising into view as it comes, once the replies are opened.
-func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, i int, pad float32, enter bool) {
+// rowKey is the key of tr's row: the way to a folded talk keyed by how much
+// of it shows, so that, more shown, it comes in anew under them.
+func rowKey(tr threadRow) string {
+	switch {
+	case tr.field:
+		return "reply-at"
+	case tr.fold:
+		return fmt.Sprint("fold-", tr.group, "-", tr.shown)
+	}
+	return "r-" + tr.cm.ID
+}
+
+// threadRow draws tr, a row under comment root, pad tall below it; fresh:
+// new where the replies are opened, coming in, its lines drawn down to it,
+// the kth of those.
+func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, k int, pad float32, fresh bool) {
 	// Where it stands: its left, and the middle of what the lines curve into.
 	left, avatar := float32(cmReplyIndent), float32(cmReplyAvatar)
 	top := float32(cmReplyPadY)
@@ -565,14 +593,14 @@ func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, i int
 	case tr.fold:
 		// Its faces under the line down the talk, centred on it.
 		left = cmChainX - foldFace/2
-		row = ui.Row(c.Key("fold-"+tr.group)).Padding(top, cmPadX, pad, left).AlignItems(ui.Center)
+		row = ui.Row(c.Key(rowKey(tr))).Padding(top, cmPadX, pad, left).AlignItems(ui.Center)
 	default:
-		row = ui.Row(c.Key("r-"+tr.cm.ID)).Padding(top, cmPadX, pad, left).Gap(10).AlignItems(ui.Start)
+		row = ui.Row(c.Key(rowKey(tr))).Padding(top, cmPadX, pad, left).AlignItems(ui.Start)
 	}
-	if enter {
-		// Opened, the replies come in one after another; those that
-		// showed already stay as they are.
-		row.Transition(replyEnter(i % replyBatch))
+	var grow, shown float32 = 1, 1
+	var tail [2]float32
+	if !tr.field {
+		grow, tail, shown = vw.lineGrowth(c, row, rowKey(tr), fresh, k, [2]bool{tr.mainLine == lineBranch, tr.chainDown})
 	}
 	if !tr.field && !tr.fold {
 		linkReply(row, vw.answering(tr.cm.ID, root), cmChainX, top+cmReplyAvatar, cmReplyWords)
@@ -582,31 +610,48 @@ func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, i int
 		if tr.fold || tr.field {
 			mid, face = r.Y+top+(r.H-top-pad)/2, foldFace
 		}
-		threadLine(p, r, cmPadX+cmAvatar/2, r.Y, tr.mainLine, mid, cmReplyIndent)
+		head, rest := linePaths(r, cmPadX+cmAvatar/2, r.Y, tr.mainLine, mid, cmReplyIndent)
+		strokeGrown(p, head, rest, grow, tail[0])
 		// Down the talk, avatar to avatar, a little apart from each.
 		x := r.X + cmChainX
-		if tr.chainUp {
-			p.Line(x, r.Y, x, mid-face/2-4, 1.5, colThread)
+		head, rest = nil, nil
+		switch {
+		case tr.chainUp:
+			head = straight(x, r.Y, mid-face/2-4)
+		case tr.chainPass:
+			head = straight(x, r.Y, r.Y+r.H)
 		}
 		if tr.chainDown {
-			p.Line(x, mid+face/2+4, x, r.Y+r.H, 1.5, colThread)
+			rest = straight(x, mid+face/2+4, r.Y+r.H)
 		}
-		if tr.chainPass {
-			p.Line(x, r.Y, x, r.Y+r.H, 1.5, colThread)
-		}
+		strokeGrown(p, head, rest, grow, tail[1])
 	})
 	row.Children(func() {
-		switch {
-		case tr.field:
+		if tr.field {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { vw.replyComposer(c) })
-		case tr.fold:
-			vw.replyFold(c, tr.replyItem)
-		default:
+			return
+		}
+		// What it shows comes in apart from its lines, which do not move
+		// but grow: opened, the replies come in one after another, as the
+		// line comes down to each; those that showed already stay as they
+		// are.
+		in := ui.Row(c.Key("in")).Grow(1).Shrink(1).MinWidth(0).Gap(10).AlignItems(ui.Start)
+		if tr.fold {
+			in.AlignItems(ui.Center)
+		}
+		if shown < 1 {
+			in.Opacity(shown).Translate(0, 6*(1-shown))
+		}
+		in.Children(func() {
+			if tr.fold {
+				vw.replyFold(c, tr.replyItem)
+				return
+			}
 			vw.commentAvatar(c, tr.cm.Author, cmReplyAvatar)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 				vw.commentBody(c, tr.cm, cmReplyText, root)
 			})
-		}
+		})
 	})
 }
 
@@ -621,13 +666,13 @@ func (vw *videoWindow) answering(id, root string) bool {
 }
 
 // replyFold is the way to the talk under a reply, as Threads' 显示回复:
-// their faces overlapping and 查看 N 条回复; a click shows them in their
-// place.
+// their faces overlapping and 查看 N 条回复, then 另有 N 条回复; each
+// click shows subBatch more in their place.
 func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
 	cl := &vw.comments
 	const face = foldFace
 	note := fmt.Sprintf("另有 %d 条回复", it.n)
-	if subShown == 0 {
+	if it.shown == 0 {
 		note = fmt.Sprintf("查看 %d 条回复", it.n) // none of the talk shows yet
 	}
 	b := ui.ButtonBase(c.Key("fold")).Row().Gap(10).Padding(4, 6, 4, 0).Radius(pillRadius).AlignItems(ui.Center).
@@ -656,42 +701,128 @@ func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
 	})
 	if b.Clicked() {
 		if cl.branches == nil {
-			cl.branches = map[string]bool{}
+			cl.branches = map[string]int{}
 		}
-		cl.branches[it.group] = true
+		cl.branches[it.group] = it.shown + subBatch
 	}
 }
 
-// replyEnter is how the ith of a batch of replies comes in once opened:
-// rising into place as it shows, a beat after the one before.
-func replyEnter(i int) ui.ElementTransition {
-	// Its colors alone animate besides: moved as the field of a reply
-	// comes in above it, it goes at once, so that the thread's line, drawn
-	// a piece on each row, runs on unbroken.
-	return ui.ElementTransition{
-		Colors:    true,
-		Animation: &ui.Animation{Duration: 260 * time.Millisecond, Delay: time.Duration(i) * 45 * time.Millisecond},
-		Enter:     &ui.Motion{Opacity: 0, Y: 8},
-	}
-}
+// lineSeg adds a stretch of a line to a path.
+type lineSeg func(p *ui.Path)
 
-// threadLine is a thin line down a thread, x from the left of r, a row
-// of the thread, from top down: through it to its bottom (linePass), or
-// ending on it, curving into what stands at y, whose left is at to
-// (lineEnd), or both, as Threads links each reply (lineBranch).
-func threadLine(p *ui.Painter, r ui.Rect, x, top float32, st lineState, y, to float32) {
+// linePaths is a thin line down a thread, x from the left of r, a row of
+// the thread, from top down, as head and tail: through it to its bottom
+// (linePass, all head), ending on it, curving into what stands at y,
+// whose left is at to (lineEnd), or both, as Threads links each reply
+// (lineBranch), the curve the head and the rest of the way down the tail.
+func linePaths(r ui.Rect, x, top float32, st lineState, y, to float32) (head, tail lineSeg) {
 	const bend = 10
 	x += r.X
 	switch st {
 	case linePass:
-		p.Line(x, top, x, r.Y+r.H, 1.5, colThread)
+		head = straight(x, top, r.Y+r.H)
 	case lineBranch, lineEnd:
-		path := new(ui.Path).MoveTo(x, top).LineTo(x, y-bend).QuadTo(x, y, x+bend, y).LineTo(r.X+to-6, y)
-		if st == lineBranch {
-			path.MoveTo(x, y-bend).LineTo(x, r.Y+r.H) // one path: no ink doubled where they part
+		head = func(p *ui.Path) {
+			p.MoveTo(x, top).LineTo(x, y-bend).QuadTo(x, y, x+bend, y).LineTo(r.X+to-6, y)
 		}
-		p.StrokePath(path, 1.5, colThread)
+		if st == lineBranch {
+			tail = straight(x, y-bend, r.Y+r.H)
+		}
 	}
+	return head, tail
+}
+
+// straight is a line down from y0 to y1 at x.
+func straight(x, y0, y1 float32) lineSeg {
+	return func(p *ui.Path) { p.MoveTo(x, y0).LineTo(x, y1) }
+}
+
+// strokeGrown draws a line of a row, head then tail, as far as it has
+// grown: a row come in draws it all from the top down as grow goes to 1;
+// a row there before has its head, and its tail as far as tailGrow says,
+// once the line comes to run on past it.
+func strokeGrown(p *ui.Painter, head, tail lineSeg, grow, tailGrow float32) {
+	path := func(segs ...lineSeg) *ui.Path {
+		out := new(ui.Path)
+		for _, s := range segs {
+			if s != nil {
+				s(out)
+			}
+		}
+		return out
+	}
+	switch {
+	case grow < 1:
+		if grow > 0 && (head != nil || tail != nil) {
+			p.StrokePath(path(head, tail).Trim(0, grow), 1.5, colThread)
+		}
+		return
+	case head != nil:
+		p.StrokePath(path(head), 1.5, colThread)
+	}
+	if tail != nil && tailGrow > 0 {
+		p.StrokePath(path(tail).Trim(0, min(tailGrow, 1)), 1.5, colThread)
+	}
+}
+
+// lineStep is how long the line down a thread takes over each row it comes
+// down: the rows opened, it runs down them one after another, curving into
+// each as it comes to it.
+const lineStep = 45 * time.Millisecond
+
+// lineTurns is the most turns the rows opened wait for: past it, they come
+// in together, not one after another for seconds.
+const lineTurns = 6
+
+// lineGrowth is how far the lines of row, key under the comment, have
+// grown: fresh, it is new, opened, and draws them in its turn, the kth
+// of those (after what was there grows its tail, in the first turn); not,
+// they show whole. tails says, of the comment's line and the talk's, which
+// run on past it, growing as they come to.
+func (vw *videoWindow) lineGrowth(c *ui.Context, row ui.Element, key string, fresh bool, k int, tails [2]bool) (grow float32, tail [2]float32, shown float32) {
+	cl := &vw.comments
+	if cl.lineAt == nil {
+		cl.lineAt = map[string]time.Time{}
+	}
+	now := c.Now()
+	at, seen := cl.lineAt[key]
+	if !seen {
+		if fresh {
+			at = now.Add(lineStep * time.Duration(min(k, lineTurns)+1))
+		}
+		cl.lineAt[key] = at
+	}
+	grow, shown = 1, 1
+	if !at.IsZero() {
+		d := now.Sub(at)
+		if d < lineStep {
+			grow = max(0, float32(d)/float32(lineStep))
+		}
+		// What it shows comes in as the line reaches its avatar.
+		if e := d - lineStep/3; e < contentIn {
+			shown = smoothstep(max(0, float32(e)/float32(contentIn)))
+		}
+		if grow < 1 || shown < 1 {
+			c.After(16 * time.Millisecond) // on, a frame at a time
+		}
+	}
+	for i, on := range tails {
+		v := float32(0)
+		if on {
+			v = 1
+		}
+		tail[i] = row.AnimateTo(fmt.Sprint("tail-", i), v, ui.Animation{Duration: lineStep, Ease: ui.Linear})
+	}
+	return grow, tail, shown
+}
+
+// contentIn is how long what a row opened shows takes to come in.
+const contentIn = 150 * time.Millisecond
+
+// lineSeen tells whether the row key under the comment has shown before.
+func (vw *videoWindow) lineSeen(key string) bool {
+	_, ok := vw.comments.lineAt[key]
+	return ok
 }
 
 // linkReply draws, on row, while the reply being written answers it (on),
@@ -886,12 +1017,28 @@ func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Ele
 
 // threadActions is the quiet line under a comment's replies, MyDouyin's:
 // 展开 N 条回复 or 展开更多. Opened, a thread does not fold again.
-func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThread, more bool) {
+func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThread, more bool, rows, k int) {
+	// Keyed by the rows above it: they grown, it comes in anew under them,
+	// the line coming down to it last.
+	key := fmt.Sprint("thread-", cm.ID, "-", rows)
+	open := th != nil && th.open
+	row := ui.Row(c.Key(key)).Padding(8, cmPadX, cmPadY-4, cmReplyIndent).Gap(16).AlignItems(ui.Center)
+	// It comes in anew only after rows that did: the line comes down to it.
+	grow, _, shown := vw.lineGrowth(c, row, key, open && k > 0 && !vw.lineSeen(key), k, [2]bool{})
+	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		head, _ := linePaths(r, cmPadX+cmAvatar/2, r.Y, lineEnd, r.Y+8+(r.H-8-(cmPadY-4))/2, cmReplyIndent)
+		strokeGrown(p, head, nil, grow, 0)
+	}).Children(func() {
+		// Its words come in as the line reaches them; the line grows.
+		ui.Row(c.Key("in")).Gap(16).AlignItems(ui.Center).Opacity(shown).Children(func() { vw.threadLinks(c, cm, th, more) })
+	})
+}
+
+// threadLinks are the ways on under a thread's replies: 展开, or what
+// stops them, its reading or its check.
+func (vw *videoWindow) threadLinks(c *ui.Context, cm vod.Comment, th *replyThread, more bool) {
 	cl := &vw.comments
-	ui.Row(c.Key("thread")).Padding(8, cmPadX, cmPadY-4, cmReplyIndent).Gap(16).AlignItems(ui.Center).
-		Draw(func(p *ui.Painter, r ui.Rect) {
-			threadLine(p, r, cmPadX+cmAvatar/2, r.Y, lineEnd, r.Y+8+(r.H-8-(cmPadY-4))/2, cmReplyIndent)
-		}).Children(func() {
+	func() {
 		open := th != nil && th.open
 		switch {
 		case open && th.loading:
@@ -915,7 +1062,9 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 		case open:
 			if note, n := th.nextBatch(cm.ReplyCount); note != "" && threadLink(c, "more", note, nil, note).Clicked() {
 				th.limit = n
-				if n > len(th.items) {
+				// n counts replies to the comment, not the replies among
+				// others under them: read on while too few of those are in.
+				if n > countTops(th.items) {
 					vw.loadReplies(cm.ID)
 				}
 			}
@@ -938,7 +1087,7 @@ func (vw *videoWindow) threadActions(c *ui.Context, cm vod.Comment, th *replyThr
 				}
 			}
 		}
-	})
+	}()
 }
 
 // threadLink is a muted way on in a thread: its words 13/600, or an

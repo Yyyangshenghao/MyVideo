@@ -364,6 +364,8 @@ func TestStageSlidesWithSide(t *testing.T) {
 			t.Fatalf("swipe %v: resized, the picture is %v, want %v at once", swipe, got, narrow+200)
 		}
 		narrow = width()
+		tt.Advance(resizeHold) // the size held: it eases again
+		tt.Frame()
 		vw.sidebar = false
 		tt.Frame()
 		tt.Advance(sideMotion.Duration / 2)

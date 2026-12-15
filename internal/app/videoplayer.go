@@ -95,7 +95,8 @@ type commentList struct {
 	gen      int
 	target   vod.Target              // what the comments are on: an episode of a season has its own
 	threads  map[string]*replyThread // the replies opened, by the comment they answer
-	branches map[string]bool         // the replies whose answers past the first are shown, by ID
+	branches map[string]int          // how many of the talk under a reply show, by its ID
+	lineAt   map[string]time.Time    // the rows under the comments shown, by key, and when their line comes down to them (lineGrowth)
 	pos      ui.ScrollState
 
 	searchHint, searchWord string // the word to search atop them (大家都在搜), once asked

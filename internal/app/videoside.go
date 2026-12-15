@@ -48,30 +48,48 @@ var sideMotion = ui.ElementTransition{
 var stageMotion = ui.ElementTransition{Width: true, Duration: sideMotion.Duration, Ease: smoothstep}
 
 // stageFollow is what the picture's width (stageMotion) needs to know
-// of the frame before: the window's size, and whether the panel's edge
-// was held.
+// of the frames before: the window's size, when it last changed, and
+// whether the panel's edge was held.
 type stageFollow struct {
-	w, h     float32
-	dragging bool
-	resized  bool // this frame resized the window
+	w, h      float32
+	dragging  bool
+	resizedAt time.Time // when a frame last found the window resized
+	now       time.Time // the frame's time
 }
+
+// resizeHold is how long after the window last changed size it is taken as
+// being resized still. A drag of its edge goes in steps, with frames
+// between them where its size is the same: were the motions set again in
+// those, the next step would ease, the picture and the panel trailing
+// behind the window, shaking, all through the drag.
+const resizeHold = 400 * time.Millisecond
 
 // stageSlides is whether the picture's width eases to its next (stageMotion),
 // as when the side panel opens or shuts. Like CSS's, the motion must be
-// set before the change it eases, so it stays set but in a frame that
-// resizes the window (dragged, or full screen) or while the panel's edge
-// is dragged: the picture keeps to those at once, not trailing behind.
+// set before the change it eases, so it stays set but while the window is
+// resized (dragged, or full screen, and resizeHold after) or the panel's
+// edge is dragged: the picture keeps to those at once, not trailing behind.
 func (vw *videoWindow) stageSlides(c *ui.Context) bool {
 	w, h := c.Size()
 	f := &vw.stageWas
-	f.resized = w != f.w || h != f.h
-	f.w, f.h = w, h
+	f.now = c.Now()
+	if w != f.w || h != f.h {
+		if f.w != 0 || f.h != 0 { // not the window's first frame, its size not yet known
+			f.resizedAt = f.now
+		}
+		f.w, f.h = w, h
+	}
+	if !f.still() {
+		c.After(resizeHold) // the motions come back once the size holds
+	}
 	return f.still()
 }
 
 // still is whether, as the stage found the frame (stageSlides, which it
 // asks before the side panel is built), nothing is being resized.
-func (f *stageFollow) still() bool { return !f.resized && !f.dragging }
+func (f *stageFollow) still() bool {
+	return !f.dragging && f.now.Sub(f.resizedAt) >= resizeHold
+}
 
 // smoothstep eases a motion in and out.
 func smoothstep(x float32) float32 { return x * x * (3 - 2*x) }

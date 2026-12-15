@@ -584,7 +584,7 @@ func (sw *swipePane) body(c *ui.Context) {
 	row := ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).
 		Draw(func(painter *ui.Painter, r ui.Rect) { surf.fillAround(painter, r, colSidebar) })
 	if inset {
-		row.Padding(0, 16, 16, 16)
+		stageInset(row)
 	}
 	row.Children(func() {
 		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
@@ -636,6 +636,11 @@ func (sw *swipePane) body(c *ui.Context) {
 	vw.coinSheetView(c)
 	sw.settle(c)
 }
+
+// stageInset insets row, the browser's swipe page, from the edges of the
+// window's content alike: the card and the side panel beside it stand off
+// the top bar as off the other edges, not hard against it.
+func stageInset(row ui.Element) ui.Element { return row.Padding(16) }
 
 // resize takes h as a page's height, keeping page idx, the one playing, in
 // view. The scrolling is in DIPs, not pages: left as it was when the pages

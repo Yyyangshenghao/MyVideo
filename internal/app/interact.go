@@ -542,9 +542,9 @@ func (vw *videoWindow) commentSent(sc sentComment, posted vod.Comment, err error
 		// The talk opens, so the reply shows, not folded away in it.
 		if th := vw.comments.threads[sc.root]; th != nil {
 			if vw.comments.branches == nil {
-				vw.comments.branches = map[string]bool{}
+				vw.comments.branches = map[string]int{}
 			}
-			vw.comments.branches[topOf(th.items, a.ID)] = true
+			vw.comments.branches[topOf(th.items, a.ID)] = len(th.items) // all of it, the reply last
 		}
 	}
 	cl := &vw.comments
