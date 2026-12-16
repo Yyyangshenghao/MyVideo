@@ -61,6 +61,7 @@ type videoWindow struct {
 	embed       *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
 	capOpen     string      // the swiped video whose caption is unfolded
 	viewer      picViewer   // a comment's pictures, opened over the window
+	drag        stageDrag   // a press on the stage, as it drags
 	album       *albumShow  // a 图文 post showing in place of a stream (album.go); nil for a video
 	room        *swipeRoom  // the room on air showing, its stream in player (swipelive.go); nil for a video
 	seq         int         // the order it opened in, for 播放窗口
@@ -522,7 +523,7 @@ func (vw *videoWindow) stage(c *ui.Context) {
 	hold := vw.hudHeld
 	switch {
 	case vw.album != nil:
-		hold = hold || vw.album.paused
+		hold = hold || vw.album.paused || vw.album.navHot
 	case pl == nil || pl.Paused() || pl.Ended():
 		hold = true
 	}
@@ -533,6 +534,8 @@ func (vw *videoWindow) stage(c *ui.Context) {
 	if !shown {
 		stage.Cursor(ui.CursorNone)
 	}
+	sb := stage.Bounds() // a drag where nothing else takes it, as on a video still opening
+	stage.HandleInput(func(ev ui.InputEvent) bool { return vw.stageInput(ev, sb.W, sb.H) })
 	stage.Children(func() {
 		vw.picture(c)
 		// With the side panel open, the window's buttons are at its top.
@@ -624,9 +627,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		})
 		return
 	}
-	if vw.surf().picture(c, pl, !vw.hud.shown).OnClick(vw.togglePlay).DoubleClicked() {
-		vw.toggleFull()
-	}
+	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
 	if err := pl.Err(); err != nil {
 		// This line failed: go on from the next at the same place.
 		log.Printf("%s candidate %d: %v", vw.key, vw.cand+1, err)

@@ -357,9 +357,10 @@ type swipePane struct {
 	momentum bool      // the last scroll was a touchpad's momentum
 	stepped  bool      // this gesture went on to another video already
 
-	scroll ui.ScrollState
-	h      float32 // a page's height: the view's, as the last frame laid it out
-	lastY  float32
+	scroll   ui.ScrollState
+	h        float32 // a page's height: the view's, as the last frame laid it out
+	lastY    float32
+	dragging bool // the mouse drags the page (stageInput): it rests where it is put
 
 	shown    uint64 // the browser frame that last built it
 	resume   bool   // paused as it went out of sight, to play on its return
@@ -707,6 +708,10 @@ func (sw *swipePane) wheel(ev ui.InputEvent) bool {
 func (sw *swipePane) settle(c *ui.Context) {
 	q := sw.vw.swipe
 	y := sw.scroll.Y
+	if sw.dragging {
+		sw.lastY = y
+		return // releasePage says where it goes
+	}
 	if sw.h > 0 && !sw.scroll.Scrolling() { // not ↑ ↓ or a ScrollTo on their way
 		lo, hi := float32(max(q.idx-1, 0))*sw.h, float32(q.idx+1)*sw.h
 		if y < lo || y > hi {

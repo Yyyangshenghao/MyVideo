@@ -86,6 +86,7 @@ type Detail struct {
 type Album struct {
 	Pictures     []Picture
 	Music        string
+	MusicTitle   string // the music's name, as the platform gives it
 	MusicOptions media.StreamOptions
 	MusicStart   time.Duration
 	MusicEnd     time.Duration

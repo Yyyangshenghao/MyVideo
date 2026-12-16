@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -21,6 +22,10 @@ type picViewer struct {
 	open bool
 	pics []vod.Picture
 	at   int
+	// label names the viewer ("查看评论图片" when empty); closed is told,
+	// once, which picture it showed last as it closes.
+	label  string
+	closed func(at int)
 }
 
 var (
@@ -50,6 +55,10 @@ func (vw *videoWindow) picViewerView(c *ui.Context) {
 	v := &vw.viewer
 	if !v.open || len(v.pics) == 0 {
 		v.open = false
+		if f := v.closed; f != nil {
+			v.closed = nil
+			f(v.at)
+		}
 		return
 	}
 	pic := v.pics[v.at]
@@ -79,7 +88,7 @@ func (vw *videoWindow) picViewerView(c *ui.Context) {
 		}
 		back.Background(ui.RGBA(0, 0, 0, 0.78))
 		panel.Gap(10).Padding(12, 16, 16, 16).Radius(14).Background(ui.RGBA(24, 24, 24, 0.96)).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("查看评论图片")
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label(cmp.Or(v.label, "查看评论图片"))
 		panel.Children(func() {
 			ui.Row(c.Key("pv-bar")).Gap(4).AlignItems(ui.Center).Children(func() {
 				title := "图片"

@@ -291,9 +291,7 @@ func (vw *videoWindow) roomPicture(c *ui.Context) {
 		vw.liveCard(c)
 		return
 	}
-	if vw.surf().picture(c, pl, !vw.hud.shown).OnClick(vw.togglePlay).DoubleClicked() {
-		vw.toggleFull()
-	}
+	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
 	if err := pl.Err(); err != nil {
 		log.Printf("%s room line %d: %v", vw.key, rm.line+1, err)
 		vw.roomDropped(rm)

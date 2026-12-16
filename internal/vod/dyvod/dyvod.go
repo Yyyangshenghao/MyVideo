@@ -430,7 +430,7 @@ func album(v dy.Video) *vod.Album {
 		return nil
 	}
 	al := v.Album
-	out := &vod.Album{Music: al.MusicURL, MusicStart: al.MusicStart, MusicEnd: al.MusicEnd, MusicGain: al.MusicGain(),
+	out := &vod.Album{Music: al.MusicURL, MusicTitle: al.MusicTitle, MusicStart: al.MusicStart, MusicEnd: al.MusicEnd, MusicGain: al.MusicGain(),
 		MusicOptions: media.StreamOptions{Headers: headers, LoudnessNorm: true}}
 	for _, ph := range al.Photos {
 		full := ph.URL // WebP, as Douyin's page shows it
