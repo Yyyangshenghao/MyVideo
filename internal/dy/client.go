@@ -1110,6 +1110,20 @@ func (a addr) first() string {
 	return a.URLs[0]
 }
 
+// jpeg is an address's JPEG, or its first URL. A comment's picture comes
+// as the phone took it: one taken on an iPhone, its .image URLs serve HEIC,
+// which no decoder here reads. Its lists end with the same picture as a
+// JPEG; the signature covers the path, so it cannot be asked for otherwise.
+func (a addr) jpeg() string {
+	for _, u := range a.URLs {
+		path, _, _ := strings.Cut(u, "?")
+		if strings.HasSuffix(path, ".jpeg") || strings.HasSuffix(path, ".jpg") {
+			return u
+		}
+	}
+	return a.first()
+}
+
 // mentions lists the @某人 in a's caption, each with the sec_uid Douyin gives
 // it, so a mention opens the person named rather than whoever shares the
 // nickname. Its offsets count UTF-16 units of Desc, as comments' text_extra
@@ -1317,6 +1331,18 @@ func (c *Client) getJSONOrPage(path, q string, v interface{ code() int }) error 
 	if (errors.Is(err, ErrVerify) && c.onPage() || (err == nil && len(b) == 0)) && c.web != nil {
 		b, err = c.pageGet(path, q)
 	}
+	return decodeReply(path, b, err, v)
+}
+
+// pageJSON asks the app's page for path, as getJSONOrPage does once the
+// client is held back.
+func (c *Client) pageJSON(path, q string, v interface{ code() int }) error {
+	b, err := c.pageGet(path, q)
+	return decodeReply(path, b, err, v)
+}
+
+// decodeReply decodes b, the answer to path, into v.
+func decodeReply(path string, b []byte, err error, v interface{ code() int }) error {
 	if err != nil {
 		return err
 	}
@@ -1426,13 +1452,33 @@ const searchPath = "/aweme/v1/web/search/item/"
 const statusSearchNeedsLogin = 2483
 
 func searchQuery(keyword string, offset int) string {
-	return fmt.Sprintf("search_channel=aweme_video_web&keyword=%s&search_source=normal_search&query_correct_type=1&is_filter_search=0&offset=%d&count=10", url.QueryEscape(keyword), offset)
+	return searchQueryBy(keyword, offset, "", "")
+}
+
+// searchQueryBy is searchQuery sorted by sort (1: most liked, 2: newest;
+// "" the default) and kept to lengths of duration (0-1, 1-5 or 5-10000
+// minutes; "" any), as the page's filters ask them.
+func searchQueryBy(keyword string, offset int, sort, duration string) string {
+	if sort == "" && duration == "" {
+		return fmt.Sprintf("search_channel=aweme_video_web&keyword=%s&search_source=normal_search&query_correct_type=1&is_filter_search=0&offset=%d&count=10", url.QueryEscape(keyword), offset)
+	}
+	if sort == "" {
+		sort = "0"
+	}
+	selected, _ := json.Marshal(map[string]string{"sort_type": sort, "publish_time": "0", "filter_duration": duration})
+	return fmt.Sprintf("search_channel=aweme_video_web&keyword=%s&search_source=tab_search&query_correct_type=1&is_filter_search=1&sort_type=%s&publish_time=0&filter_duration=%s&filter_selected=%s&offset=%d&count=10",
+		url.QueryEscape(keyword), sort, url.QueryEscape(duration), url.QueryEscape(string(selected)), offset)
 }
 
 // SearchVerifyPath is Search's first page as the app's page asks it, to pass
 // Douyin's verification on when Search gives ErrVerify.
 func SearchVerifyPath(keyword string) string {
 	return pagePath(searchPath, searchQuery(keyword, 0))
+}
+
+// SearchByVerifyPath is SearchVerifyPath for SearchBy.
+func SearchByVerifyPath(keyword, sort, duration string) string {
+	return pagePath(searchPath, searchQueryBy(keyword, 0, sort, duration))
 }
 
 // RepliesVerifyPath is the path the page asks to pass the check Replies was
@@ -1451,10 +1497,15 @@ func repliesQuery(videoID, commentID string, cursor int) string {
 // verification, it asks the app's page, as Comments does, and is ErrVerify
 // while the page is held back too.
 func (c *Client) Search(keyword string) Pager[Video] {
+	return c.SearchBy(keyword, "", "")
+}
+
+// SearchBy is Search sorted and kept to lengths as searchQueryBy says.
+func (c *Client) SearchBy(keyword, sort, duration string) Pager[Video] {
 	type entry struct {
 		Aweme *aweme `json:"aweme_info"`
 	}
-	return searchPager(c, searchPath, func(offset int) string { return searchQuery(keyword, offset) }, func(es []entry) []Video {
+	return searchPager(c, searchPath, func(offset int) string { return searchQueryBy(keyword, offset, sort, duration) }, func(es []entry) []Video {
 		var list []aweme
 		for _, e := range es {
 			if e.Aweme != nil {
@@ -1501,36 +1552,121 @@ func (c *Client) SearchLive(keyword string) Pager[Video] {
 	})
 }
 
+// generalSearchPath is the web's 综合: the cards Douyin puts atop for a
+// query (an account named it, with their works) among the videos.
+const generalSearchPath = "/aweme/v1/web/general/search/single/"
+
+func generalSearchQuery(keyword string, offset int) string {
+	return fmt.Sprintf("search_channel=aweme_general&enable_history=1&keyword=%s&search_source=normal_search&query_correct_type=1&is_filter_search=0&from_group_id=&offset=%d&count=10&need_filter_settings=1&list_type=single", url.QueryEscape(keyword), offset)
+}
+
+// GeneralVerifyPath is SearchVerifyPath for SearchGeneral.
+func GeneralVerifyPath(keyword string) string {
+	return pagePath(generalSearchPath, generalSearchQuery(keyword, 0))
+}
+
+// TopUser is an account Douyin's 综合 puts atop the videos, as its own
+// ranking picks it for the query: what Douyin verified it as, if anything,
+// and the works it shows with it.
+type TopUser struct {
+	User
+	Note   string
+	Videos []Video
+}
+
+// SearchGeneral pages through Douyin's 综合 for keyword: the videos, as
+// Search's, and, as each page comes, the accounts it puts atop handed to
+// top (on the first page, if any). One read gives both, as the web's page
+// asks it (recorded 2026-12-16: type 4 a user card, 1 a video).
+func (c *Client) SearchGeneral(keyword string, top func([]TopUser)) Pager[Video] {
+	type entry struct {
+		Type  int    `json:"type"`
+		Aweme *aweme `json:"aweme_info"`
+		Users []struct {
+			U struct {
+				profile
+				CustomVerify     string `json:"custom_verify"`
+				EnterpriseVerify string `json:"enterprise_verify_reason"`
+			} `json:"user_info"`
+			Items []aweme `json:"items"`
+		} `json:"user_list"`
+	}
+	return searchPager(c, generalSearchPath, func(offset int) string { return generalSearchQuery(keyword, offset) }, func(es []entry) []Video {
+		var list []aweme
+		var users []TopUser
+		for _, e := range es {
+			if e.Aweme != nil {
+				list = append(list, *e.Aweme)
+			}
+			for _, x := range e.Users {
+				if x.U.SecUID == "" {
+					continue
+				}
+				users = append(users, TopUser{User: x.U.user(), Note: firstNonEmpty(x.U.CustomVerify, x.U.EnterpriseVerify), Videos: videos(x.Items)})
+			}
+		}
+		if len(users) > 0 && top != nil {
+			top(users)
+		}
+		return videos(list)
+	})
+}
+
+// searchReply is a page of a search endpoint's answer.
+type searchReply[T any] struct {
+	status
+	Data    []T
+	HasMore int `json:"has_more"`
+	Cursor  int `json:"cursor"`
+	Extra   struct {
+		LogID string `json:"logid"`
+	}
+	Nil struct {
+		Type string `json:"search_nil_type"`
+	} `json:"search_nil_info"`
+}
+
+// held is err, or ErrVerify where Douyin answered r held back for its
+// verification: status 0 and nothing found, search_nil_type verify_check.
+func (r *searchReply[T]) held(err error) error {
+	if err == nil && r.Nil.Type == "verify_check" {
+		return ErrVerify
+	}
+	return err
+}
+
 // searchPager pages through a search endpoint by the cursor each page gives
 // the next; later pages carry the search_id the first one returned. keep
 // turns a page's entries into what it shows.
 func searchPager[T any](c *Client, path string, query func(offset int) string, keep func([]T) []Video) Pager[Video] {
 	offset, id := 0, ""
 	return pager(func() ([]Video, bool, error) {
-		var r struct {
-			status
-			Data    []T
-			HasMore int `json:"has_more"`
-			Cursor  int `json:"cursor"`
-			Extra   struct {
-				LogID string `json:"logid"`
-			}
-			Nil struct {
-				Type string `json:"search_nil_type"`
-			} `json:"search_nil_info"`
-		}
+		var r searchReply[T]
 		q := query(offset)
 		if id != "" {
 			q += "&search_id=" + url.QueryEscape(id)
 		}
-		if err := c.getJSONOrPage(path, q, &r); err != nil {
+		var err error
+		if c.onPage() && c.web != nil { // on the page since a read was held back: straight to it, as Replies
+			if err = r.held(c.pageJSON(path, q, &r)); err == nil {
+				c.KeepReplyPage()
+			}
+		} else if err = r.held(c.getJSONOrPage(path, q, &r)); errors.Is(err, ErrVerify) && c.web != nil {
+			// Held back for verification, the client asks the app's page, as
+			// Replies does (MyDouyin #256): Douyin gives the page, signed by its
+			// own scripts, what it holds back from Go. Only held back there too
+			// is it ErrVerify, the verification shown. A captcha that comes up in
+			// the hidden page is no harm: pageGet tells it, and the app's
+			// verification asks on a page of its own.
+			c.KeepReplyPage()
+			r = searchReply[T]{}
+			err = r.held(c.pageJSON(path, q, &r))
+		}
+		if err != nil {
 			if r.Code == statusSearchNeedsLogin {
 				return nil, false, ErrNeedLogin
 			}
 			return nil, false, err
-		}
-		if r.Nil.Type == "verify_check" {
-			return nil, false, ErrVerify
 		}
 		more := r.HasMore != 0 && r.Cursor > offset
 		offset = r.Cursor
@@ -1844,8 +1980,8 @@ func (x comment) comment() Comment {
 		ReplyTo: x.ReplyTo, ReplyToID: x.ReplyToSecUID, ReplyToReply: x.ReplyToReply.id(),
 		Likes: x.Likes, Replies: x.Replies, Time: time.Unix(x.Time, 0), Liked: x.Digged != 0, Links: x.links()}
 	for _, im := range x.Images {
-		thumb := firstNonEmpty(im.Medium.first(), im.Thumb.first(), im.Origin.first())
-		origin := firstNonEmpty(im.Origin.first(), thumb)
+		thumb := firstNonEmpty(im.Medium.jpeg(), im.Thumb.jpeg(), im.Origin.jpeg())
+		origin := firstNonEmpty(im.Origin.jpeg(), thumb)
 		if thumb != "" {
 			cm.Pics = append(cm.Pics, CommentPic{Thumb: thumb, Origin: origin})
 		}

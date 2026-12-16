@@ -2,6 +2,8 @@ package app
 
 import (
 	"github.com/egoist/mygo/ui"
+
+	"myvideo/internal/vod"
 )
 
 // settingsSection is a part of 设置, chosen at its left.
@@ -154,12 +156,10 @@ func (a *App) playbackSection(c *ui.Context) {
 			a.savePrefs()
 		}
 	})
-	if a.hasLiveFeeds() {
-		settingRow(c, "setting-live-feed", "推荐里显示直播间", "抖音推荐刷到的直播间显示成卡片，点进去在直播窗口里看；关闭时跳过直播间", func() {
-			on := a.liveInFeeds
-			if ui.Switch(c.Key("setting-live-feed-switch"), &on).Label("推荐里显示直播间").Changed() {
-				a.liveInFeeds = on
-				a.syncLiveFeeds()
+	if a.hasFeedFilter() {
+		settingRow(c, "setting-feed-filter", "推荐过滤", "抖音推荐刷视频时跳过点亮的内容，之后加载的生效；不过滤直播时，直播间显示成卡片，点进去在直播窗口里看", func() {
+			if feedFilterChips(c, "setting-feed-filter", &a.feedFilter) {
+				a.syncFeedFilter()
 				a.savePrefs()
 			}
 		})
@@ -223,6 +223,24 @@ func (a *App) playbackSection(c *ui.Context) {
 			}
 		})
 	}
+}
+
+// feedFilterChips are 推荐过滤's kinds, lit when skipped; it reports a
+// change.
+func feedFilterChips(c *ui.Context, key string, f *vod.FeedFilter) bool {
+	kinds := []struct {
+		name string
+		skip *bool
+	}{{"广告", &f.Ads}, {"直播", &f.Live}, {"图文", &f.Albums}}
+	changed := false
+	ui.Row(c.Key(key)).Gap(6).AlignItems(ui.Center).Children(func() {
+		for _, k := range kinds {
+			if chip(c.Key(key+"-"+k.name), k.name, *k.skip).Tooltip("过滤" + k.name).Clicked() {
+				*k.skip, changed = !*k.skip, true
+			}
+		}
+	})
+	return changed
 }
 
 // settingRow is a row of 设置: name and note at the left, its control at

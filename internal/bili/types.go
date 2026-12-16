@@ -504,6 +504,8 @@ type SearchUser struct {
 	Fans   int64
 	Videos int64
 	Level  int
+	// LiveRoom is their room on live.bilibili.com while on air, else 0.
+	LiveRoom int64
 }
 
 // LiveRoom is one Bilibili live streaming room card or metadata record.

@@ -134,10 +134,6 @@ func (a *App) browserView(c *ui.Context, full *swipePane) {
 	a.browserKeys(c)
 	ui.Column(c).Fill().Children(func() {
 		a.topBar(c, p, left, right)
-		if a.globalShows() {
-			a.globalView(c)
-			return
-		}
 		if p.inMine() {
 			a.mineHeader(c, p)
 		}
@@ -195,22 +191,18 @@ func (a *App) topBar(c *ui.Context, p *platform, left, right float32) {
 	})
 }
 
-// globalShows says whether 全平台搜索 takes the place of the pages.
-func (a *App) globalShows() bool { return a.globalOpen && a.global != nil }
-
 // pageTabs are the pages of a platform whose pages come in no groups, as
-// tabs in the title row: none chosen while a search, or 全平台搜索, shows.
+// tabs in the title row: none chosen while a search shows.
 func (a *App) pageTabs(c *ui.Context, p *platform) {
 	names := p.pageNames()
 	if len(names) < 2 {
 		return
 	}
 	chosen := p.page
-	if chosen >= len(names) || a.globalShows() {
+	if chosen >= len(names) {
 		chosen = -1
 	}
 	if groupTabs(c, "pages-"+p.id, &chosen, names...) {
-		a.globalOpen = false
 		p.page = chosen
 		a.pageShown(p)
 	}
@@ -255,11 +247,7 @@ func (a *App) groupBar(c *ui.Context, p *platform, gs []pageGroup) {
 		names[i] = g.name
 	}
 	chosen := cur
-	if a.globalShows() {
-		chosen = -1
-	}
 	if groupTabs(c, "groups-"+p.id, &chosen, names...) {
-		a.globalOpen = false
 		g := gs[chosen]
 		p.page = g.pages[0]
 		if last, ok := p.lastIn[g.name]; ok {
@@ -271,11 +259,11 @@ func (a *App) groupBar(c *ui.Context, p *platform, gs []pageGroup) {
 
 // subBar is the row under the title row: the pages of the group showing
 // as chips, fading in over those of the group before. It keeps its height
-// with nothing in it, for a group of one page or 全平台搜索.
+// with nothing in it, for a group of one page.
 func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
 	cur, sub := curGroup(p, gs)
 	ui.Box(c.Key("sub-bar")).Height(subBarH).Shrink(0).Clip().Children(func() {
-		if a.globalShows() || cur < 0 || len(gs[cur].pages) < 2 {
+		if cur < 0 || len(gs[cur].pages) < 2 {
 			return
 		}
 		g := gs[cur]

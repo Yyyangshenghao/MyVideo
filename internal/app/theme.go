@@ -227,6 +227,12 @@ func groupTabs(c *ui.Context, key string, chosen *int, labels ...string) bool {
 // in a row, the chosen in ink 700 and the rest faint, brightening under the
 // pointer. It reports a new choice.
 func sortSwitch(c *ui.Context, key string, chosen *int, labels ...string) bool {
+	return wordSwitch(c, key, 13, chosen, labels...)
+}
+
+// wordSwitch is sortSwitch in words size high, as the larger tabs of what
+// a search found.
+func wordSwitch(c *ui.Context, key string, size float32, chosen *int, labels ...string) bool {
 	t := c.Theme()
 	changed := false
 	ui.Row(c.Key(key)).Gap(4).AlignItems(ui.Center).Role(ui.RoleTabList).Label("排序").Children(func() {
@@ -244,12 +250,16 @@ func sortSwitch(c *ui.Context, key string, chosen *int, labels ...string) bool {
 				ink = t.TextMuted
 			}
 			b.Children(func() {
+				// As wide as the word at 700, so choosing one moves none.
+				ui.Text(c, l).FontSize(size).FontWeight(700).SingleLine().Opacity(0).IgnoreInput(true)
 				w := 400
 				if on {
 					w = 700
 				}
-				txt := ui.Text(c, l).FontSize(13).FontWeight(w).SingleLine()
-				txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().IgnoreInput(true).Children(func() {
+					txt := ui.Text(c, l).FontSize(size).FontWeight(w).SingleLine()
+					txt.TextColor(txt.AnimateColor("ink", ink, ui.Animation{Duration: 160 * time.Millisecond}))
+				})
 			})
 			if b.Clicked() && !on {
 				*chosen, changed = i, true

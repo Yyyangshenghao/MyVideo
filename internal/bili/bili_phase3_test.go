@@ -53,7 +53,7 @@ func TestDynamicHistoryFavWatchLaterAndSpace(t *testing.T) {
 		case "/x/web-interface/wbi/search/type":
 			switch r.URL.Query().Get("search_type") {
 			case "bili_user":
-				_, _ = w.Write([]byte(`{"code":0,"data":{"numPages":1,"result":[{"mid":99,"uname":"<em>影视飓风</em>","upic":"//i0.hdslb.com/u.jpg","usign":"无限进步","fans":19000000,"videos":500,"level":6}]}}`))
+				_, _ = w.Write([]byte(`{"code":0,"data":{"numPages":1,"result":[{"mid":99,"uname":"<em>影视飓风</em>","upic":"//i0.hdslb.com/u.jpg","usign":"无限进步","fans":19000000,"videos":500,"level":6,"is_live":1,"room_id":21452505},{"mid":98,"uname":"影视飓风2","is_live":0,"room_id":7}]}}`))
 			case "video":
 				_, _ = w.Write([]byte(`{"code":0,"data":{"numPages":1,"result":[]}}`))
 			}
@@ -109,7 +109,7 @@ func TestDynamicHistoryFavWatchLaterAndSpace(t *testing.T) {
 		t.Fatalf("SpaceTop: %+v err=%v", top, err)
 	}
 	users, _, err := c.SearchUsers(ctx, "影视飓风", 1)
-	if err != nil || len(users) != 1 || users[0].Name != "影视飓风" {
+	if err != nil || len(users) != 2 || users[0].Name != "影视飓风" || users[0].LiveRoom != 21452505 || users[1].LiveRoom != 0 {
 		t.Fatalf("SearchUsers: %+v err=%v", users, err)
 	}
 }

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,39 +12,14 @@ func (a *App) browserKeys(c *ui.Context) {
 		return
 	}
 	find := func() { a.openSearch(a.cur) }
-	c.OnShortcut(ui.Cmd, ui.KeyF, find)
-	c.OnShortcut(ui.Cmd, ui.KeyK, find)
-	c.OnShortcut(ui.Cmd, ui.KeyR, a.refreshPage)
-	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.goBack)
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyF, a.globalFromBox)
-}
-
-// globalFromBox searches what the platform's 搜索 holds on every
-// platform (⌘⇧F); with nothing in it, it opens 搜索 first.
-func (a *App) globalFromBox() {
-	p := a.cur
-	q := ""
-	switch {
-	case p == nil:
-	case p.onLive():
-		q = a.state(p.live).query
-	case p.vod != nil:
-		q = p.vod.query
-	}
-	if q = strings.TrimSpace(q); q == "" {
-		a.openSearch(p)
-		a.toast("输入关键词后按 " + cmdName("⇧F") + " 在全部平台搜索")
-		return
-	}
-	a.startGlobalSearch(q)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyF, find)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyK, find)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyR, a.refreshPage)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyBracketLeft, a.goBack)
 }
 
 // refreshPage reads what the page showing lists anew, from its top.
 func (a *App) refreshPage() {
-	if a.globalOpen && a.global != nil {
-		a.startGlobalSearch(a.global.query)
-		return
-	}
 	p := a.cur
 	if p == nil {
 		return
@@ -61,6 +34,8 @@ func (a *App) refreshPage() {
 	switch {
 	case p.page < nf:
 		p.vod.refreshFeed(p.vod.p.Feeds()[p.page])
+	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil && p.vod.search != nil && searchTabs(p) != nil:
+		a.reloadSearchTab(p)
 	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil:
 		if l := p.vod.search; l != nil {
 			l.reset()
@@ -92,10 +67,6 @@ func (a *App) refreshPage() {
 // uploader's page for the list, an area's rooms for the areas, what a
 // search found for the page before it.
 func (a *App) goBack() {
-	if a.globalOpen {
-		a.globalOpen = false
-		return
-	}
 	p := a.cur
 	if p == nil {
 		return
@@ -105,7 +76,8 @@ func (a *App) goBack() {
 		p.vod.author = nil
 	case p.page >= p.pageCount():
 		if p.live != nil {
-			a.state(p.live).query = ""
+			st := a.state(p.live)
+			st.query = st.searched
 		}
 		p.closeSearch()
 	case p.live != nil && p.page > p.feeds() && p.page != p.followPage() && p.page != p.historyPage():

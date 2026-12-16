@@ -324,7 +324,6 @@ func (a *App) discoverPage(c *ui.Context, p *platform, live bool) {
 					ui.Text(c, p.name+" · "+f.Name).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
 					ui.Spacer(c)
 					if iconPill(c.Key("discover-more-"+p.id), iconEnter, "查看全部"+f.Name, false).Clicked() {
-						a.globalOpen = false
 						p.page = i
 						a.pageShown(p)
 					}

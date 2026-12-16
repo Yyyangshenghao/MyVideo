@@ -111,6 +111,7 @@ func (a *App) searchNow(p *platform, live bool, q string) {
 		delete(a.state(p.live).searches, q)
 	} else {
 		delete(p.vod.searches, q)
+		a.forgetFound(p, q)
 	}
 	a.showSearchOf(p, live, q)
 }
@@ -136,7 +137,8 @@ func (a *App) showSearchOf(p *platform, live bool, q string) {
 		st, vp := p.vod, p.vod.p
 		l := st.searches[q]
 		if l == nil {
-			l = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return vp.Search(ctx, q, cursor) })
+			search := searchVideosOf(vp)
+			l = newVideoList(func(ctx context.Context, cursor string) (vod.Page, error) { return search(ctx, q, cursor) })
 			if st.searches == nil {
 				st.searches = map[string]*videoList{}
 			}
@@ -166,6 +168,7 @@ func (a *App) forgetSearch(p *platform, live bool, q string) {
 		}
 	} else {
 		delete(p.vod.searches, q)
+		delete(p.vod.found, q)
 		shown = &p.vod.searched
 		if p.vod.searched == q {
 			p.vod.search, p.vod.searched = nil, ""
@@ -188,7 +191,7 @@ func (a *App) clearSearches(p *platform, live bool) {
 		st.searches, st.search, st.searched = nil, nil, ""
 		return
 	}
-	p.vod.searches, p.vod.search, p.vod.searched = nil, nil, ""
+	p.vod.searches, p.vod.search, p.vod.searched, p.vod.found = nil, nil, "", nil
 }
 
 // openSearch shows p's 搜索, of what the page showing lists, with the
@@ -197,7 +200,6 @@ func (a *App) openSearch(p *platform) {
 	if p == nil {
 		return
 	}
-	a.globalOpen = false
 	if p.page < p.pageCount() {
 		p.showSearch(p.onLive())
 	}
@@ -266,7 +268,9 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 					a.submitQuery(p, live, *query)
 				}
 			})
-			if p.live != nil && p.vod != nil {
+			if tabs := searchTabs(p); tabs != nil {
+				a.searchTabBar(c, p, tabs)
+			} else if p.live != nil && p.vod != nil {
 				kind := 0
 				if live {
 					kind = 1
@@ -282,9 +286,6 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 					a.playOnClick(iconPill(c.Key("open-rid"), iconEnter, "打开房间 "+searched, true), func() {
 						a.openRoom(s, site.Room{ID: searched, Title: searched, User: searched})
 					})
-				}
-				if iconPill(c.Key("global-"+key), iconGlobe, "在全部平台搜索“"+searched+"”（"+cmdName("⇧F")+"）", false).Clicked() {
-					a.startGlobalSearch(searched)
 				}
 			}
 		})
@@ -325,6 +326,8 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 		emptyState(c, "vod-search-hint", iconEmptySearch, "输入关键词，按回车搜索"+p.name+"视频；粘贴视频或番剧链接会直接打开")
 	case live:
 		a.rooms(c, p.live, a.state(p.live).search)
+	case searchTabs(p) != nil:
+		a.searchTabView(c, p)
 	default:
 		a.videoGrid(c, p.vod, p.vod.search)
 	}

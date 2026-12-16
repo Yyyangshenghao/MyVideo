@@ -491,7 +491,7 @@ func TestLiveInFeed(t *testing.T) {
 	if err != nil || len(pg.Videos) != 1 || pg.Videos[0].ID != "1" {
 		t.Fatalf("rooms off: %+v %v", pg.Videos, err)
 	}
-	p.SetLiveInFeeds(true)
+	p.SetFeedFilter(vod.FeedFilter{Ads: true})
 	pg, _ = p.Feed(ctx, feedRecommend, "")
 	if len(pg.Videos) != 2 {
 		t.Fatalf("rooms on: %+v", pg.Videos)
@@ -502,6 +502,40 @@ func TestLiveInFeed(t *testing.T) {
 	}
 	if pg.Videos[0].LiveRoom != "" {
 		t.Error("a video has a room")
+	}
+}
+
+// 推荐过滤 skips ads, rooms on air and 图文 posts as it says, each on its
+// own; an ad's room goes with the ads.
+func TestFeedFilter(t *testing.T) {
+	album := clip("al")
+	album.Album = &dy.PhotoAlbum{Photos: []dy.Photo{{URL: "a.webp"}}}
+	album.PlayURL = ""
+	ad := clip("ad")
+	ad.Ad = true
+	room := dy.Video{ID: "live:7", Author: "主播", Live: &dy.Live{RoomID: "7", WebRID: "123"}}
+	adRoom := dy.Video{ID: "live:9", Author: "商家", Ad: true, Live: &dy.Live{RoomID: "9", WebRID: "999"}}
+	p := newProvider(&fake{feed: []dy.Video{clip("1"), album, ad, room, adRoom}})
+	for _, tc := range []struct {
+		f    vod.FeedFilter
+		want string
+	}{
+		{vod.DefaultFeedFilter, "1 al"},
+		{vod.FeedFilter{}, "1 al ad live:7 live:9"},
+		{vod.FeedFilter{Ads: true}, "1 al live:7"},
+		{vod.FeedFilter{Live: true}, "1 al ad"},
+		{vod.FeedFilter{Albums: true}, "1 ad live:7 live:9"},
+		{vod.FeedFilter{Ads: true, Live: true, Albums: true}, "1"},
+	} {
+		p.SetFeedFilter(tc.f)
+		pg, err := p.Feed(context.Background(), feedRecommend, "")
+		var ids []string
+		for _, v := range pg.Videos {
+			ids = append(ids, v.ID)
+		}
+		if got := strings.Join(ids, " "); err != nil || got != tc.want {
+			t.Errorf("%+v: %q, want %q (%v)", tc.f, got, tc.want, err)
+		}
 	}
 }
 

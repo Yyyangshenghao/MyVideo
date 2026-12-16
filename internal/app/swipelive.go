@@ -8,7 +8,7 @@ import (
 )
 
 // A room on air a swipe feed brings (vod.Video.LiveRoom, as Douyin's 推荐
-// with 推荐里显示直播间 on) shows as a card in its place: its cover, the
+// with 直播 not skipped by 推荐过滤) shows as a card in its place: its cover, the
 // streamer, how many watch, and a button that opens it in a live window.
 // It does not play in the swipe page: a second player there would hold
 // another decoder, which on Windows the other may need.
@@ -44,20 +44,20 @@ func (vw *videoWindow) enterLive() {
 	vw.app.openRoom(p.live, site.Room{ID: v.LiveRoom, Title: v.Title, Cover: v.Cover, User: v.Author.Name, Avatar: v.Author.Avatar})
 }
 
-// syncLiveFeeds tells the platforms whose feeds bring rooms on air
-// whether to keep them, as 设置 says.
-func (a *App) syncLiveFeeds() {
+// syncFeedFilter tells the platforms whose swipe feeds bring ads, rooms
+// on air and 图文 posts what to skip, as 设置 says.
+func (a *App) syncFeedFilter() {
 	for _, st := range a.vods {
-		if lf, ok := st.p.(vod.LiveFeeder); ok {
-			lf.SetLiveInFeeds(a.liveInFeeds)
+		if ff, ok := st.p.(vod.FeedFilterer); ok {
+			ff.SetFeedFilter(a.feedFilter)
 		}
 	}
 }
 
-// hasLiveFeeds reports whether a platform's feeds may bring rooms on air.
-func (a *App) hasLiveFeeds() bool {
+// hasFeedFilter reports whether a platform's swipe feed can be filtered.
+func (a *App) hasFeedFilter() bool {
 	for _, st := range a.vods {
-		if _, ok := st.p.(vod.LiveFeeder); ok {
+		if _, ok := st.p.(vod.FeedFilterer); ok {
 			return true
 		}
 	}

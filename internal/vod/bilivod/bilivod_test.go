@@ -3,6 +3,7 @@ package bilivod
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -470,5 +471,79 @@ func TestCommentParentID(t *testing.T) {
 	}
 	if got := comment(bili.Comment{RPID: 3}).ParentID; got != "" {
 		t.Errorf("to the comment: parent %q", got)
+	}
+}
+
+// searcher is a fake whose search finds a video, a season and two users,
+// one of them on air; it notes the filter it was asked with.
+type searcher struct {
+	*fake
+	order    string
+	duration int
+}
+
+func (f *searcher) SearchBy(_ context.Context, _ string, page int, order string, duration int) ([]bili.Video, bool, error) {
+	f.order, f.duration = order, duration
+	return []bili.Video{{BVID: "BV1", Title: "视频"}}, page < 2, nil
+}
+
+func (*searcher) SearchPGC(context.Context, string, int) ([]bili.PGCSeason, bool, error) {
+	return []bili.PGCSeason{{SeasonID: 47, Title: "番剧"}}, false, nil
+}
+
+func (*searcher) SearchUsers(_ context.Context, _ string, page int) ([]bili.SearchUser, bool, error) {
+	return []bili.SearchUser{{MID: 9, Name: "UP", Fans: 100, LiveRoom: 21452505}, {MID: 8, Name: "UP2"}}, page < 3, nil
+}
+
+func TestSearchApart(t *testing.T) {
+	f := &searcher{fake: &fake{}}
+	p := newProvider(f)
+	ctx := context.Background()
+	all, _ := p.Search(ctx, "k", "")
+	vs, _ := p.SearchVideos(ctx, "k", "")
+	ss, _ := p.SearchSeasons(ctx, "k", "")
+	if len(all.Videos) != 2 || all.Videos[0].ID != ss.Videos[0].ID || len(vs.Videos) != 1 || vs.Videos[0].ID != "BV1" || len(ss.Videos) != 1 || ss.Next != "" {
+		t.Fatalf("Search %+v, SearchVideos %+v, SearchSeasons %+v", all.Videos, vs.Videos, ss)
+	}
+	us, err := p.SearchUsers(ctx, "k", "")
+	want := []vod.User{
+		{Author: vod.Author{ID: "9", Name: "UP"}, Followers: 100, LiveRoom: "21452505"},
+		{Author: vod.Author{ID: "8", Name: "UP2"}},
+	}
+	if err != nil || fmt.Sprint(us.Users) != fmt.Sprint(want) || us.Next == "" {
+		t.Fatalf("SearchUsers = %+v, %v", us, err)
+	}
+	if _, err := p.SearchFiltered(ctx, "k", vod.SearchFilter{Sort: "pubdate", Duration: "4"}, ""); err != nil || f.order != "pubdate" || f.duration != 4 {
+		t.Fatalf("SearchFiltered asked order %q duration %d, %v", f.order, f.duration, err)
+	}
+	if p.SearchSorts()[0].ID != "" || p.SearchDurations()[0].ID != "" {
+		t.Error("the first option is not the default")
+	}
+}
+
+func (*searcher) SearchAll(context.Context, string) ([]bili.SearchTop, error) {
+	return []bili.SearchTop{
+		{User: &bili.TopUser{SearchUser: bili.SearchUser{MID: 9, Name: "UP", LiveRoom: 7}, Note: "知名UP主", Videos: []bili.Video{{BVID: "BV7"}}}},
+		{Season: &bili.TopSeason{PGCSeason: bili.PGCSeason{SeasonID: 47, Title: "洛基", SeasonType: "电视剧"}, Styles: "科幻", PubText: "敬请期待", Raters: 5}},
+		{Room: &bili.LiveRoom{RoomID: 3, Title: "在播", Online: 99}},
+	}, nil
+}
+
+// 综合's cards keep their order and what their cards say; a season opens
+// as one, a room as a room.
+func TestSearchTop(t *testing.T) {
+	tops, err := newProvider(&searcher{fake: &fake{}}).SearchTop(context.Background(), "k")
+	if err != nil || len(tops) != 3 {
+		t.Fatalf("SearchTop = %+v, %v", tops, err)
+	}
+	u, s, r := tops[0].User, tops[1].Season, tops[2].Room
+	if u == nil || u.ID != "9" || u.LiveRoom != "7" || u.Note != "知名UP主" || len(u.Videos) != 1 || u.Videos[0].ID != "BV7" {
+		t.Errorf("user = %+v", u)
+	}
+	if s == nil || s.ID != seasonVideoID(47) || s.Kind != "电视剧" || s.Aired != "敬请期待" || s.Raters != 5 {
+		t.Errorf("season = %+v", s)
+	}
+	if r == nil || r.LiveRoom != "3" || r.Views != 99 {
+		t.Errorf("room = %+v", r)
 	}
 }

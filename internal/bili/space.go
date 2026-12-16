@@ -742,6 +742,8 @@ func (c *Client) SearchUsers(ctx context.Context, keyword string, page int) ([]S
 			Fans   flexInt64 `json:"fans"`
 			Videos flexInt64 `json:"videos"`
 			Level  flexInt64 `json:"level"`
+			IsLive flexInt64 `json:"is_live"`
+			RoomID flexInt64 `json:"room_id"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
@@ -752,14 +754,19 @@ func (c *Client) SearchUsers(ctx context.Context, keyword string, page int) ([]S
 		if u.MID <= 0 {
 			continue
 		}
+		var room int64
+		if u.IsLive == 1 {
+			room = int64(u.RoomID)
+		}
 		out = append(out, SearchUser{
-			MID:    int64(u.MID),
-			Name:   cleanHTMLText(u.Uname),
-			Avatar: NormalizeImageURL(u.UPic),
-			Sign:   strings.TrimSpace(u.USign),
-			Fans:   int64(u.Fans),
-			Videos: int64(u.Videos),
-			Level:  int(u.Level),
+			LiveRoom: room,
+			MID:      int64(u.MID),
+			Name:     cleanHTMLText(u.Uname),
+			Avatar:   NormalizeImageURL(u.UPic),
+			Sign:     strings.TrimSpace(u.USign),
+			Fans:     int64(u.Fans),
+			Videos:   int64(u.Videos),
+			Level:    int(u.Level),
 		})
 	}
 	return out, len(out) > 0 && (payload.NumPages == 0 || page < int(payload.NumPages)), nil

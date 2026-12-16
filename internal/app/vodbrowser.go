@@ -91,7 +91,10 @@ type vodState struct {
 	query      string
 	search     *videoList
 	searched   string
-	searches   map[string]*videoList // what each query searched in this run found
+	searches   map[string]*videoList   // what each query searched in this run found
+	found      map[string]*searchFound // what each query found beyond its videos
+	tab        searchTab               // 搜索's tab, where it has tabs (直播 is platform.liveSearch)
+	filter     vod.SearchFilter        // 视频's sort and lengths
 	author     *authorPage
 	swipe      *swipePane // the Swipe feed's page, once shown
 	swipeWin   *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open

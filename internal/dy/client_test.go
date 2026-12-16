@@ -5,8 +5,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
-	"myvideo/internal/media"
-	"myvideo/internal/sign"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -14,7 +12,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"io"
 	"math/big"
+	"myvideo/internal/media"
+	"myvideo/internal/sign"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -527,6 +528,22 @@ func TestCommentPics(t *testing.T) {
 	}
 }
 
+// A picture taken on an iPhone comes as HEIC from its .image URLs, which
+// stay blank: its JPEG, last in each list, is the one shown.
+func TestCommentPicsPreferJPEG(t *testing.T) {
+	var x comment
+	err := json.Unmarshal([]byte(`{"cid":"1","image_list":[{
+		"medium_url":{"url_list":["https://p9/a~tplv-x2-q75.image?x-signature=1","https://p9/a~tplv-x2-q75.jpeg?x-signature=2"]},
+		"origin_url":{"url_list":["https://p11/a~tplv-7.image?s=.jpeg","https://p11/a~tplv-7.jpeg?x-signature=3"]}}]}`), &x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CommentPic{{Thumb: "https://p9/a~tplv-x2-q75.jpeg?x-signature=2", Origin: "https://p11/a~tplv-7.jpeg?x-signature=3"}}
+	if got := x.comment().Pics; !slices.Equal(got, want) {
+		t.Fatalf("pics = %+v, want %+v", got, want)
+	}
+}
+
 func TestLiveEmojis(t *testing.T) {
 	if os.Getenv("LIVE") == "" {
 		t.Skip("LIVE not set")
@@ -595,35 +612,45 @@ func TestVerifyHeldBack(t *testing.T) {
 // recorded 2026-11-29: status 0, nothing found, and the verification header.
 const searchHeld = `{"status_code":0,"aweme_list":null,"has_more":0,"cursor":10,"search_nil_info":{"search_nil_type":"verify_check","is_load_more":"first_flush","search_nil_item":"verify_check","text_type":9},"data":[]}`
 
-// A search held back for Douyin's verification is ErrVerify, not a search
-// that found nothing: from the client, without asking the page before it
-// passed (#34), and from the page while it is held back too. Once the page
-// has passed, its results come.
+// A search held back for Douyin's verification is not a search that found
+// nothing: without a page it is ErrVerify; with one, the page is asked first,
+// as Replies does (MyDouyin #256), and only held back there too is it
+// ErrVerify. While the page answers, later searches go through it.
 func TestSearchHeldBack(t *testing.T) {
+	direct := 0
 	c := &Client{http: &http.Client{Transport: funcRT(func(*http.Request) (*http.Response, error) {
+		direct++
 		h := http.Header{"X-Vc-Bdturing-Parameters": {"eyJ0eXBlIjoidmVyaWZ5In0="}}
 		return &http.Response{StatusCode: 200, Status: "200 OK", Header: h, Body: io.NopCloser(strings.NewReader(searchHeld))}, nil
 	})}, signer: sign.New(ua)}
 	c.login.Store(&login{cookie: "sessionid=s"})
 	if _, err := c.Search("猫")(); !errors.Is(err, ErrVerify) {
-		t.Fatalf("client held back: %v", err)
+		t.Fatalf("client held back, no page: %v", err)
 	}
-	w := &fakeWeb{replies: []string{reply(searchHeld),
-		reply(`{"status_code":0,"data":[{"aweme_info":{"aweme_id":"7","desc":"猫","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?7"]}}}}],"has_more":0,"cursor":10}`)}}
+	found := reply(`{"status_code":0,"data":[{"aweme_info":{"aweme_id":"7","desc":"猫","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?7"]}}}}],"has_more":0,"cursor":10}`)
+
+	// The page passes what the client was held back from: no verification shown.
+	w := &fakeWeb{replies: []string{found}}
 	c.SetWeb(w)
-	if _, err := c.Search("猫")(); !errors.Is(err, ErrVerify) || len(w.scripts) != 0 {
-		t.Fatalf("held back, not passed yet: %v, the page asked %d times", err, len(w.scripts))
-	}
-	c.KeepReplyPage() // what the app does once the page passed
-	if _, err := c.Search("猫")(); !errors.Is(err, ErrVerify) {
-		t.Fatalf("page held back: %v", err)
-	}
 	vs, err := c.Search("猫")()
-	if err != nil || len(vs) != 1 || vs[0].ID != "7" {
-		t.Fatalf("page passed: %v %v", vs, err)
+	if err != nil || len(vs) != 1 || vs[0].ID != "7" || len(w.scripts) != 1 {
+		t.Fatalf("page asked after the client was held back: %v %v, page asked %d times", vs, err, len(w.scripts))
 	}
 	if want, _ := json.Marshal(SearchVerifyPath("猫")); !strings.Contains(w.scripts[0], strings.Trim(string(want), `"`)) {
 		t.Fatalf("page asked %q", w.scripts[0])
+	}
+
+	// Held back in the page too: ErrVerify, the page asked once.
+	c.ResetReplyPage()
+	w = &fakeWeb{replies: []string{reply(searchHeld), found}}
+	c.SetWeb(w)
+	if _, err := c.Search("猫")(); !errors.Is(err, ErrVerify) || len(w.scripts) != 1 {
+		t.Fatalf("page held back too: %v, page asked %d times", err, len(w.scripts))
+	}
+	// Still on the page: the next search asks it straight away.
+	before := direct
+	if vs, err := c.Search("猫")(); err != nil || len(vs) != 1 || direct != before {
+		t.Fatalf("on the page: %v %v, client asked %d more", vs, err, direct-before)
 	}
 }
 
@@ -1221,5 +1248,45 @@ func TestCommentReplyToReply(t *testing.T) {
 		if got := x.comment().ReplyToReply; got != want {
 			t.Errorf("%s: answers %q, want %q", raw, got, want)
 		}
+	}
+}
+
+func TestSearchQueryBy(t *testing.T) {
+	if got := searchQueryBy("猫", 10, "", ""); got != searchQuery("猫", 10) || !strings.Contains(got, "is_filter_search=0") {
+		t.Errorf("default = %s", got)
+	}
+	got := searchQueryBy("猫", 0, "2", "0-1")
+	for _, want := range []string{"is_filter_search=1", "sort_type=2", "filter_duration=0-1", "filter_selected=" + url.QueryEscape(`{"filter_duration":"0-1","publish_time":"0","sort_type":"2"}`)} {
+		if !strings.Contains(got, want) {
+			t.Errorf("filtered = %s, lacks %s", got, want)
+		}
+	}
+}
+
+// generalReply is 综合's answer in the shape recorded 2026-12-16 for a
+// creator's name: their card first (type 4, with works), then videos, and
+// a row of related words among them.
+const generalReply = `{"status_code":0,"has_more":1,"cursor":10,"extra":{"logid":"L1"},"data":[
+{"type":4,"card_unique_name":"user","user_list":[{"user_info":{"sec_uid":"sec1","nickname":"徐大虾咯","follower_count":170012,"aweme_count":26,"custom_verify":"美食博主","avatar_thumb":{"url_list":["https://p/a.jpg"]},"room_id_str":"0"},
+ "items":[{"aweme_id":"u1","desc":"作品","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?u1"]}}}]}]},
+{"type":1,"card_unique_name":"video","aweme_info":{"aweme_id":"7","desc":"猫","video":{"play_addr":{"url_list":["https://x/aweme/v1/play/?7"]}}}},
+{"type":6,"card_unique_name":"related_word","related_word_list":[{"related_word":"徐大虾"}]}]}`
+
+// 综合 gives the videos, and hands over the accounts it puts atop with
+// their works; it is asked as the web's page asks it.
+func TestSearchGeneral(t *testing.T) {
+	c, reqs := fakeDouyin(func(*http.Request) string { return generalReply })
+	c.login.Store(&login{cookie: "sessionid=s"})
+	var tops []TopUser
+	vs, err := c.SearchGeneral("徐大虾咯", func(us []TopUser) { tops = us })()
+	if err != nil || len(vs) != 1 || vs[0].ID != "7" {
+		t.Fatalf("videos = %+v, %v", vs, err)
+	}
+	if len(tops) != 1 || tops[0].ID != "sec1" || tops[0].Name != "徐大虾咯" || tops[0].Followers != 170012 || tops[0].Works != 26 ||
+		tops[0].Note != "美食博主" || tops[0].Avatar == "" || len(tops[0].Videos) != 1 || tops[0].Videos[0].ID != "u1" {
+		t.Fatalf("tops = %+v", tops)
+	}
+	if r := (*reqs)[0]; r.URL.Path != generalSearchPath || r.URL.Query().Get("search_channel") != "aweme_general" || r.URL.Query().Get("keyword") != "徐大虾咯" {
+		t.Fatalf("asked %s", r.URL)
 	}
 }

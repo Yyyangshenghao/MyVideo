@@ -38,6 +38,7 @@ type client interface {
 	RemoveWatchLater(ctx context.Context, aid int64) error
 	LikedVideos(ctx context.Context) ([]bili.Video, error)
 	Search(ctx context.Context, keyword string, page int) ([]bili.Video, bool, error)
+	SearchBy(ctx context.Context, keyword string, page int, order string, duration int) ([]bili.Video, bool, error)
 	Related(ctx context.Context, bvid string) ([]bili.Video, error)
 
 	VideoDetail(ctx context.Context, bvid string) (bili.VideoDetail, error)
@@ -54,6 +55,8 @@ type client interface {
 
 	PGCIndex(ctx context.Context, seasonType int, page int) ([]bili.PGCSeason, bool, error)
 	SearchPGC(ctx context.Context, keyword string, page int) ([]bili.PGCSeason, bool, error)
+	SearchUsers(ctx context.Context, keyword string, page int) ([]bili.SearchUser, bool, error)
+	SearchAll(ctx context.Context, keyword string) ([]bili.SearchTop, error)
 	HotSearch(ctx context.Context) ([]bili.HotWord, error)
 	Suggest(ctx context.Context, term string) ([]string, error)
 	PGCSeasonDetail(ctx context.Context, seasonID, epID int64) (bili.PGCSeason, error)
@@ -200,16 +203,88 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 }
 
 func (p *Provider) Search(ctx context.Context, keyword, cursor string) (vod.Page, error) {
-	n := page(cursor)
-	vs, more, err := p.c.Search(ctx, keyword, n)
-	out := p.videos(vs)
-	if n == 1 {
+	pg, err := p.SearchVideos(ctx, keyword, cursor)
+	if page(cursor) == 1 {
 		// Seasons matching the keyword come first, as on the web.
-		if ss, _, serr := p.c.SearchPGC(ctx, keyword, 1); serr == nil {
-			out = append(seasons(ss), out...)
+		if ss, serr := p.SearchSeasons(ctx, keyword, ""); serr == nil {
+			pg.Videos = append(ss.Videos, pg.Videos...)
 		}
 	}
-	return vod.Page{Videos: out, Next: next(n, more)}, err
+	return pg, err
+}
+
+func (p *Provider) SearchVideos(ctx context.Context, keyword, cursor string) (vod.Page, error) {
+	return p.SearchFiltered(ctx, keyword, vod.SearchFilter{}, cursor)
+}
+
+func (p *Provider) SearchSeasons(ctx context.Context, keyword, cursor string) (vod.Page, error) {
+	n := page(cursor)
+	ss, more, err := p.c.SearchPGC(ctx, keyword, n)
+	return vod.Page{Videos: seasons(ss), Next: next(n, more)}, err
+}
+
+func (p *Provider) SearchUsers(ctx context.Context, keyword, cursor string) (vod.UserPage, error) {
+	n := page(cursor)
+	us, more, err := p.c.SearchUsers(ctx, keyword, n)
+	out := vod.UserPage{Users: make([]vod.User, 0, len(us)), Next: next(n, more)}
+	for _, u := range us {
+		out.Users = append(out.Users, searchUser(u))
+	}
+	return out, err
+}
+
+func searchUser(u bili.SearchUser) vod.User {
+	x := vod.User{Author: vod.Author{ID: strconv.FormatInt(u.MID, 10), Name: u.Name, Avatar: u.Avatar}, Followers: u.Fans, Videos: u.Videos, Sign: u.Sign}
+	if u.LiveRoom > 0 {
+		x.LiveRoom = strconv.FormatInt(u.LiveRoom, 10)
+	}
+	return x
+}
+
+func (p *Provider) SearchTop(ctx context.Context, keyword string) ([]vod.Top, error) {
+	tops, err := p.c.SearchAll(ctx, keyword)
+	var out []vod.Top
+	for _, t := range tops {
+		switch {
+		case t.User != nil:
+			u := &vod.TopUser{User: searchUser(t.User.SearchUser), Note: t.User.Note, Videos: p.videos(t.User.Videos)}
+			out = append(out, vod.Top{User: u})
+		case t.Season != nil:
+			s := t.Season
+			v := seasons([]bili.PGCSeason{s.PGCSeason})
+			if len(v) == 0 {
+				continue
+			}
+			aired := s.PubText
+			if !s.PubTime.IsZero() {
+				aired = s.PubTime.Format("2006-01-02")
+			}
+			out = append(out, vod.Top{Season: &vod.TopSeason{Video: v[0], Kind: s.SeasonType, Styles: s.Styles, Aired: aired, Desc: s.Evaluate, Raters: s.Raters}})
+		case t.Room != nil:
+			r := t.Room
+			out = append(out, vod.Top{Room: &vod.Video{
+				ID: "live:" + strconv.FormatInt(r.RoomID, 10), LiveRoom: strconv.FormatInt(r.RoomID, 10), Title: r.Title, Cover: r.Cover,
+				Author: vod.Author{ID: strconv.FormatInt(r.UID, 10), Name: r.UName, Avatar: r.Face}, Views: r.Online, Reason: r.AreaName,
+			}})
+		}
+	}
+	return out, err
+}
+
+// The search page's sorts and lengths, as the web's.
+var (
+	searchSorts     = []vod.SearchOption{{ID: "", Name: "综合排序"}, {ID: "click", Name: "最多播放"}, {ID: "pubdate", Name: "最新发布"}, {ID: "dm", Name: "最多弹幕"}, {ID: "stow", Name: "最多收藏"}}
+	searchDurations = []vod.SearchOption{{ID: "", Name: "全部时长"}, {ID: "1", Name: "10分钟以下"}, {ID: "2", Name: "10-30分钟"}, {ID: "3", Name: "30-60分钟"}, {ID: "4", Name: "60分钟以上"}}
+)
+
+func (p *Provider) SearchSorts() []vod.SearchOption     { return searchSorts }
+func (p *Provider) SearchDurations() []vod.SearchOption { return searchDurations }
+
+func (p *Provider) SearchFiltered(ctx context.Context, keyword string, f vod.SearchFilter, cursor string) (vod.Page, error) {
+	n := page(cursor)
+	d, _ := strconv.Atoi(f.Duration)
+	vs, more, err := p.c.SearchBy(ctx, keyword, n, f.Sort, d)
+	return vod.Page{Videos: p.videos(vs), Next: next(n, more)}, err
 }
 
 func (p *Provider) Related(ctx context.Context, videoID string) ([]vod.Video, error) {

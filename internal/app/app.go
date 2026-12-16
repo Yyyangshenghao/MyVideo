@@ -14,6 +14,7 @@ import (
 
 	"myvideo/internal/site"
 	"myvideo/internal/sites"
+	"myvideo/internal/vod"
 	"myvideo/internal/vod/bilivod"
 	"myvideo/internal/vod/dyvod"
 	"myvideo/internal/webpage"
@@ -59,7 +60,7 @@ type App struct {
 	autoplay        string            // 播完后: one of autoplayChoices
 	inPlace         managed           // what opens now takes the place of this window (autoplay)
 	returnMain      bool              // 关闭播放窗口后打开主窗口: the last player closing brings the browser back
-	liveInFeeds     bool              // 推荐里显示直播间: a swipe feed keeps the rooms on air it brings
+	feedFilter      vod.FeedFilter    // 推荐过滤: what a swipe feed skips
 	trayOn          bool              // 菜单栏图标: the icon shows, and closing the browser keeps the app
 	tray            *mygo.Tray
 	quitting        bool               // a quit is under way: the browser closes for good
@@ -90,10 +91,8 @@ type App struct {
 	historyKind     int        // watchAll…
 	historyPlatform string     // the platform shown, "" all
 
-	searchField ui.Handle     // the search of the platform's 搜索, for ⌘F
-	searchFocus bool          // 搜索's search is to take the focus
-	global      *globalSearch // 全平台搜索's last query and what it found
-	globalOpen  bool          // it shows in place of the platform's page
+	searchField ui.Handle // the search of the platform's 搜索, for ⌘F
+	searchFocus bool      // 搜索's search is to take the focus
 
 	toastMsg string    // what the toast at the bottom of the browser says
 	toastAt  time.Time // since when

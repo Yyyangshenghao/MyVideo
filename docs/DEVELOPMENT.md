@@ -39,7 +39,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 范围 | 文件 |
 |---|---|
 | 入口与存储 | `app.go`（`Run`、窗口生命周期）、磁盘上的设置与记录 `store.go` |
-| 主窗口 | `browser.go`、`vodbrowser.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go`、全平台搜索 `globalsearch.go` |
+| 主窗口 | `browser.go`、`vodbrowser.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go` |
 | 主窗口各页 | 我的 `mine.go`、`minepages.go`，关注 `follows.go`，观看记录 `history.go`、`watchlog.go`，搜索记录 `searches.go`、热搜与联想 `searchaids.go` |
 | 图片 | 封面与头像加载 `covers.go`、`pictures.go`，平台 logo `logos.go` |
 | 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go` |

@@ -46,11 +46,13 @@ func (p *platform) showSearch(live bool) {
 	p.page, p.liveSearch = p.pageCount(), live
 }
 
-// closeSearch goes back to the page shown before 搜索.
+// closeSearch goes back to the page shown before 搜索. What it found
+// stays for coming back, and the search says its query again, not what
+// was typed and left.
 func (p *platform) closeSearch() {
 	p.page = p.before
 	if p.vod != nil {
-		p.vod.query, p.vod.author = "", nil
+		p.vod.query, p.vod.author = p.vod.searched, nil
 	}
 }
 
@@ -287,7 +289,9 @@ type prefs struct {
 	SideW    float32           `json:"sideWidth,omitempty"`         // the player's side panel, as its edge was dragged; 0 its default
 	NoUpdate bool              `json:"noAutoUpdate,omitempty"`      // 自动检查更新 off
 	NoReturn bool              `json:"noShowMainOnClose,omitempty"` // 关闭播放窗口后打开主窗口 off
-	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐里显示直播间
+	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐过滤: 直播 not skipped
+	AdsFeed  bool              `json:"adsInFeeds,omitempty"`        // 推荐过滤: 广告 not skipped
+	NoAlbums bool              `json:"noAlbumsInFeeds,omitempty"`   // 推荐过滤: 图文 skipped
 }
 
 func prefsPath() string {
@@ -327,8 +331,8 @@ func (a *App) applyPrefs(pr prefs) {
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
 	a.returnMain = !pr.NoReturn
-	a.liveInFeeds = pr.LiveFeed
-	a.syncLiveFeeds()
+	a.feedFilter = vod.FeedFilter{Ads: !pr.AdsFeed, Live: !pr.LiveFeed, Albums: pr.NoAlbums}
+	a.syncFeedFilter()
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -367,7 +371,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: a.liveInFeeds}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, AdsFeed: !a.feedFilter.Ads, NoAlbums: a.feedFilter.Albums}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}
@@ -412,7 +416,6 @@ func (a *App) shownPlatforms() []*platform {
 
 func (a *App) switchTo(p *platform) {
 	a.closeOverlay(overlayMenu)
-	a.globalOpen = false
 	a.wake(p)
 	if a.cur != p {
 		a.cur = p
@@ -531,11 +534,11 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		if i >= len(numberKeys) {
 			break
 		}
-		c.OnShortcut(ui.Cmd, numberKeys[i], func() { a.switchTo(p) })
+		c.OnWindowShortcut(ui.Cmd, numberKeys[i], func() { a.switchTo(p) })
 	}
-	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.toggleOverlay(overlayWindows) })
-	c.OnShortcut(ui.Cmd, ui.KeyL, a.openClipboardLink)
-	c.OnShortcut(ui.Cmd, ui.KeyComma, func() {
+	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.toggleOverlay(overlayWindows) })
+	c.OnWindowShortcut(ui.Cmd, ui.KeyL, a.openClipboardLink)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
 		if a.shows(overlaySettings) {
 			a.closeSettings()
 		} else {
@@ -543,7 +546,7 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		}
 	})
 	if (a.shows(overlayMenu) || a.shows(overlaySettings) || a.shows(overlayWindows)) && a.login == nil && a.recording == "" { // the login's own 取消 comes first
-		c.OnShortcut(0, ui.KeyEscape, func() {
+		c.OnWindowShortcut(0, ui.KeyEscape, func() {
 			switch {
 			case a.shows(overlayMenu):
 				a.closeOverlay(overlayMenu)

@@ -73,29 +73,31 @@ type Provider struct {
 	c client
 
 	mu           sync.Mutex
-	videos       map[string]dy.Video    // every video a list brought, by ID: Douyin will not read one by ID signed out
-	order        []string               // videos' IDs, oldest first, to forget the oldest
-	pagers       map[string]any         // cursor → the dy.Pager that reads the next page
-	roomSearches map[string]*roomSearch // SearchRooms' searches, by keyword
+	videos       map[string]dy.Video       // every video a list brought, by ID: Douyin will not read one by ID signed out
+	order        []string                  // videos' IDs, oldest first, to forget the oldest
+	pagers       map[string]any            // cursor → the dy.Pager that reads the next page
+	roomSearches map[string]*roomSearch    // SearchRooms' searches, by keyword
+	generals     map[string]*generalSearch // 综合's reads under way, by keyword
 	nextID       int
 	watched      map[string]bool   // videos told Douyin as watched, once each
 	emoji        map[string]string // Douyin's emoji by name, once read (emojis)
 	emojiTried   time.Time
 
-	page       *webpage.Page // Douyin's own, for the login and writes; nil signed out for good
-	livePage   livePage      // 抖音直播's room page, for danmaku sent to rooms
-	signed     bool          // a login Douyin accepted
-	self       *dy.User      // the account signed in, once read
-	loggingIn  bool          // a login is under way on the page
-	oldSession string        // the session cookie before the login began
-	verifying  bool          // the login asked to verify more than the scan
-	liveInFeed bool          // 推荐 keeps the rooms on air it brings
+	page       *webpage.Page  // Douyin's own, for the login and writes; nil signed out for good
+	livePage   livePage       // 抖音直播's room page, for danmaku sent to rooms
+	signed     bool           // a login Douyin accepted
+	self       *dy.User       // the account signed in, once read
+	loggingIn  bool           // a login is under way on the page
+	oldSession string         // the session cookie before the login began
+	verifying  bool           // the login asked to verify more than the scan
+	filter     vod.FeedFilter // what 推荐 skips
 }
 
 var (
 	_ vod.Provider     = (*Provider)(nil)
 	_ vod.Swiper       = (*Provider)(nil)
 	_ vod.SeriesLoader = (*Provider)(nil)
+	_ vod.TopSearcher  = (*Provider)(nil)
 )
 
 // New is a Provider keeping its device under dir.
@@ -113,7 +115,7 @@ func New(dir string) (*Provider, error) {
 }
 
 func newProvider(c client) *Provider {
-	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}}
+	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}, filter: vod.DefaultFeedFilter}
 }
 
 func (*Provider) ID() string   { return "douyin" }
@@ -167,9 +169,9 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 			return vod.Page{}, wrap(err)
 		}
 		p.mu.Lock()
-		rooms := p.liveInFeed
+		f := p.filter
 		p.mu.Unlock()
-		out := p.keepRooms(vs, rooms)
+		out := p.keepFiltered(vs, f)
 		next := ""
 		if len(vs) > 0 {
 			next = "more"
@@ -256,7 +258,17 @@ func (p *Provider) FolderVideos(ctx context.Context, feedID, folderID, cursor st
 	return p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.CollectFolderVideos(folderID) })
 }
 
+// Search is the videos of Douyin's 综合 where the client reads it: their
+// first page comes of the read SearchTop's cards come of.
 func (p *Provider) Search(ctx context.Context, keyword, cursor string) (vod.Page, error) {
+	if _, ok := p.c.(generalSearcher); ok {
+		if cursor == "" {
+			g := p.general(keyword, func(g *generalSearch) bool { return !g.videosTaken }, func(g *generalSearch) { g.videosTaken = true })
+			return g.wait(ctx, func() (vod.Page, error) { return g.first, g.err })
+		}
+		pg, err := p.videoPage(cursor, nil)
+		return pg, verify(err, dy.GeneralVerifyPath(keyword))
+	}
 	pg, err := p.videoPage(cursor, func() dy.Pager[dy.Video] { return p.c.Search(keyword) })
 	return pg, verify(err, dy.SearchVerifyPath(keyword))
 }
@@ -331,33 +343,34 @@ func nextPage[T any](p *Provider, cursor string, start func() dy.Pager[T]) ([]T,
 	return items, next, nil
 }
 
-var _ vod.LiveFeeder = (*Provider)(nil)
+var _ vod.FeedFilterer = (*Provider)(nil)
 
-// SetLiveInFeeds says whether 推荐 keeps the rooms on air it brings.
-func (p *Provider) SetLiveInFeeds(on bool) {
+// SetFeedFilter says what 推荐 skips of what it brings.
+func (p *Provider) SetFeedFilter(f vod.FeedFilter) {
 	p.mu.Lock()
-	p.liveInFeed = on
+	p.filter = f
 	p.mu.Unlock()
 }
 
 // keep remembers the videos that play, and the 图文 posts, and lists them
 // as vod sees them; live rooms and ads are left out.
-func (p *Provider) keep(vs []dy.Video) []vod.Video { return p.keepRooms(vs, false) }
+func (p *Provider) keep(vs []dy.Video) []vod.Video { return p.keepFiltered(vs, vod.DefaultFeedFilter) }
 
-// keepRooms is keep, and with rooms the rooms on air too, as videos with
-// LiveRoom set that only the live site plays.
-func (p *Provider) keepRooms(vs []dy.Video, rooms bool) []vod.Video {
+// keepFiltered is keep, skipping what f says: ads kept are kept as
+// videos; rooms on air kept are videos with LiveRoom set that only the
+// live site plays.
+func (p *Provider) keepFiltered(vs []dy.Video, f vod.FeedFilter) []vod.Video {
 	out := make([]vod.Video, 0, len(vs))
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, v := range vs {
 		if l := v.Live; l != nil {
-			if rooms && !v.Ad && l.WebRID != "" && !l.Ended {
+			if !f.Live && !(f.Ads && v.Ad) && l.WebRID != "" && !l.Ended {
 				out = append(out, liveVideo(v))
 			}
 			continue
 		}
-		if v.ID == "" || v.Ad || v.PlayURL == "" && !v.IsAlbum() {
+		if v.ID == "" || f.Ads && v.Ad || f.Albums && v.IsAlbum() || v.PlayURL == "" && !v.IsAlbum() {
 			continue
 		}
 		if _, ok := p.videos[v.ID]; !ok {

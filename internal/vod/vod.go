@@ -31,7 +31,7 @@ type Video struct {
 	Score     string // a season's rating, as 9.8
 	Likes     int64  // its likes, for a platform whose covers show them (Douyin's)
 	Pinned    bool   // its author pinned it atop their videos
-	// LiveRoom is, for a room on air a feed brought (LiveFeeder), the
+	// LiveRoom is, for a room on air a feed brought (FeedFilterer), the
 	// room's ID on the platform's live site, where it plays; "" for a video.
 	LiveRoom string
 	// Pictures is, for a 图文 post (Detail.Album), how many pictures it
@@ -242,6 +242,91 @@ type Suggester interface {
 	Suggest(ctx context.Context, prefix string) ([]string, error)
 }
 
+// User is an account a search found: its uploader's face, how many follow
+// it, and LiveRoom, its room on the platform's live site when on air now
+// ("" when not).
+type User struct {
+	Author
+	Followers int64
+	Videos    int64
+	Sign      string
+	LiveRoom  string
+}
+
+// UserPage is one page of the accounts a search found.
+type UserPage struct {
+	Users []User
+	Next  string
+}
+
+// UserSearcher finds accounts (UP主, 主播) by name, as the platform's
+// search's 用户 tab.
+type UserSearcher interface {
+	SearchUsers(ctx context.Context, keyword, cursor string) (UserPage, error)
+}
+
+// SeasonSearcher searches seasons (番剧, 电影…) apart from the videos, for
+// a platform whose Search brings both in one list.
+type SeasonSearcher interface {
+	SearchSeasons(ctx context.Context, keyword, cursor string) (Page, error)
+	// SearchVideos is Search without the seasons.
+	SearchVideos(ctx context.Context, keyword, cursor string) (Page, error)
+}
+
+// Top is one card a platform's 综合 puts atop the videos for a query, as
+// its own ranking picks it — an account with its latest videos, a season,
+// or a room on air (a Video with LiveRoom set). Exactly one is set.
+type Top struct {
+	User   *TopUser
+	Season *TopSeason
+	Room   *Video
+}
+
+// TopUser is an account 综合 puts atop: what the platform verified it as
+// (知名UP主…), and its latest videos.
+type TopUser struct {
+	User
+	Note   string
+	Videos []Video
+}
+
+// TopSeason is a season 综合 puts atop, with what its card says: its kind
+// (电视剧, 番剧…), genres, when it came out, its story, how many rated it.
+type TopSeason struct {
+	Video
+	Kind, Styles, Aired, Desc string
+	Raters                    int64
+}
+
+// TopSearcher is a platform's 综合: the cards its ranking puts atop the
+// videos for keyword, in its order — none when it puts none.
+type TopSearcher interface {
+	SearchTop(ctx context.Context, keyword string) ([]Top, error)
+}
+
+// SearchOption is one choice of a search's filter: ID "" is the
+// platform's own default.
+type SearchOption struct {
+	ID, Name string
+}
+
+// SearchFilter is how videos found are sorted and which lengths are kept,
+// by the IDs of a FilterSearcher's options; the zero value is the
+// platform's default.
+type SearchFilter struct {
+	Sort, Duration string
+}
+
+// FilterSearcher searches videos sorted and filtered by length, as the
+// platform's search page offers.
+type FilterSearcher interface {
+	SearchSorts() []SearchOption
+	SearchDurations() []SearchOption
+	// SearchFiltered is the videos alone, as SearchVideos where there is
+	// one, under f.
+	SearchFiltered(ctx context.Context, keyword string, f SearchFilter, cursor string) (Page, error)
+}
+
 // Picture is a picture a comment carries: Thumb for the list, Full (or
 // Thumb) to look at.
 type Picture struct {
@@ -432,11 +517,20 @@ type DanmakuSender interface {
 	SendDanmaku(ctx context.Context, t Target, at time.Duration, text string) (Danmaku, error)
 }
 
-// LiveFeeder is a platform whose feeds also bring rooms on air, as
-// Douyin's 推荐: it leaves them out unless told to keep them, each a Video
-// with LiveRoom set.
-type LiveFeeder interface {
-	SetLiveInFeeds(on bool)
+// FeedFilter is what a swipe feed skips: ads, rooms on air, 图文 posts.
+type FeedFilter struct {
+	Ads, Live, Albums bool
+}
+
+// DefaultFeedFilter skips ads and rooms on air, and keeps 图文 posts.
+var DefaultFeedFilter = FeedFilter{Ads: true, Live: true}
+
+// FeedFilterer is a platform whose swipe feed brings ads, rooms on air and
+// 图文 posts among its videos, as Douyin's 推荐: it skips what the filter
+// says (DefaultFeedFilter until told). A room kept is a Video with
+// LiveRoom set.
+type FeedFilterer interface {
+	SetFeedFilter(f FeedFilter)
 }
 
 // LinkResolver reads a pasted link or ID, as a BV id or a share link, as a

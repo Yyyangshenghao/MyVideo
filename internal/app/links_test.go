@@ -2,12 +2,13 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"myvideo/internal/sites"
+	"myvideo/internal/vod"
 	"myvideo/internal/vod/bilivod"
 	"myvideo/internal/vod/dyvod"
 )
@@ -81,27 +82,20 @@ func (s *stopAt) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.next.RoundTrip(r)
 }
 
-func TestGlobalSearchRows(t *testing.T) {
-	a := linkApp()
-	a.platforms[2].off = true // douyin
-	a.startGlobalSearch("lol")
-	var got []string
-	for _, r := range a.global.rows {
-		kind := "videos"
-		if r.rooms != nil {
-			kind = "rooms"
+// 搜索 offers no 全平台搜索: no button searches every platform at once.
+func TestNoGlobalSearch(t *testing.T) {
+	a := searchApp(t)
+	bili := a.platforms[1]
+	a.searchNow(bili, false, "lol")
+	st := bili.vod
+	st.query, st.aids.sugAsked = "lol", "lol" // 联想 asked already: none goes out
+	st.search.items, st.search.started = []vod.Video{{ID: "v1", Title: "视频"}}, true
+	settledTop(a, st.topOf("lol", st.foundOf("lol")), nil) // no read goes out
+	tt := searchPageTester(a, bili, 700)
+	tt.Frame()
+	for _, x := range tt.Texts() {
+		if strings.Contains(x, "全部平台") {
+			t.Fatalf("搜索 still offers %q", x)
 		}
-		got = append(got, r.p.id+" "+kind)
-	}
-	want := []string{"huya rooms", "bilibili rooms", "bilibili videos"}
-	if fmt.Sprint(got) != fmt.Sprint(want) || !a.globalOpen {
-		t.Fatalf("rows %v, want %v", got, want)
-	}
-	a.seeAll(a.global.rows[2])
-	if a.globalOpen || a.cur.id != "bilibili" || a.cur.vod.searched != "lol" || a.cur.page != a.cur.pageCount() || a.cur.liveSearch {
-		t.Fatalf("see all: open %v, platform %s, page %d", a.globalOpen, a.cur.id, a.cur.page)
-	}
-	if n, cw := globalCols(1180); n != 4 || cw < cardMin {
-		t.Errorf("globalCols(1180) = %d, %v", n, cw)
 	}
 }
