@@ -46,7 +46,7 @@ func TestLiveRoomInSwipeIsNotAVideo(t *testing.T) {
 }
 
 // 推荐过滤 reaches the platforms as settings.json is read, skips ads and
-// rooms by default, and is saved as it was read.
+// rooms by default — ads whatever it says — and is saved as it was read.
 func TestFeedFilterSetting(t *testing.T) {
 	a := testApp(t)
 	n, f := 0, vod.FeedFilter{}
@@ -58,12 +58,12 @@ func TestFeedFilterSetting(t *testing.T) {
 	if f != vod.DefaultFeedFilter {
 		t.Fatalf("default %+v", f)
 	}
-	pr := prefs{LiveFeed: true, AdsFeed: true, NoAlbums: true}
+	pr := prefs{LiveFeed: true, NoAlbums: true}
 	a.applyPrefs(pr)
-	if want := (vod.FeedFilter{Albums: true}); f != want || a.feedFilter != want {
+	if want := (vod.FeedFilter{Ads: true, Albums: true}); f != want || a.feedFilter != want {
 		t.Fatalf("the setting did not reach the platform: %+v", f)
 	}
-	if got := a.currentPrefs(); got.LiveFeed != pr.LiveFeed || got.AdsFeed != pr.AdsFeed || got.NoAlbums != pr.NoAlbums {
+	if got := a.currentPrefs(); got.LiveFeed != pr.LiveFeed || got.NoAlbums != pr.NoAlbums {
 		t.Fatalf("saved %+v", got)
 	}
 }
@@ -86,12 +86,8 @@ func TestFeedFilterChips(t *testing.T) {
 	if !changed || !f.Albums || !f.Ads || !f.Live {
 		t.Fatalf("after 图文: %+v changed %v", f, changed)
 	}
-	if err := tt.Click("广告"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if f.Ads {
-		t.Fatalf("after 广告: %+v", f)
+	if tt.HasText("广告") {
+		t.Fatal("推荐过滤 offers 广告, which Douyin's web feed hardly brings")
 	}
 }
 

@@ -22,7 +22,7 @@ type platform struct {
 	id, name string
 	live     site.Site // nil for a platform without live rooms
 	vod      *vodState // nil for one without videos
-	off      bool      // left out of the switcher, in 平台与账号
+	off      bool      // left out of the switcher, in its page of 设置
 
 	// start sets going what the platform runs in the background, as
 	// Douyin's hidden page: once, and only while it is wanted.
@@ -290,7 +290,6 @@ type prefs struct {
 	NoUpdate bool              `json:"noAutoUpdate,omitempty"`      // 自动检查更新 off
 	NoReturn bool              `json:"noShowMainOnClose,omitempty"` // 关闭播放窗口后打开主窗口 off
 	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐过滤: 直播 not skipped
-	AdsFeed  bool              `json:"adsInFeeds,omitempty"`        // 推荐过滤: 广告 not skipped
 	NoAlbums bool              `json:"noAlbumsInFeeds,omitempty"`   // 推荐过滤: 图文 skipped
 }
 
@@ -331,7 +330,7 @@ func (a *App) applyPrefs(pr prefs) {
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
 	a.returnMain = !pr.NoReturn
-	a.feedFilter = vod.FeedFilter{Ads: !pr.AdsFeed, Live: !pr.LiveFeed, Albums: pr.NoAlbums}
+	a.feedFilter = vod.FeedFilter{Ads: true, Live: !pr.LiveFeed, Albums: pr.NoAlbums}
 	a.syncFeedFilter()
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
@@ -371,7 +370,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, AdsFeed: !a.feedFilter.Ads, NoAlbums: a.feedFilter.Albums}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}
@@ -542,7 +541,7 @@ func (a *App) platformShortcuts(c *ui.Context) {
 		if a.shows(overlaySettings) {
 			a.closeSettings()
 		} else {
-			a.openSettings(a.settingsTab)
+			a.reopenSettings()
 		}
 	})
 	if (a.shows(overlayMenu) || a.shows(overlaySettings) || a.shows(overlayWindows)) && a.login == nil && a.recording == "" { // the login's own 取消 comes first
@@ -663,68 +662,7 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 			ui.Box(c).Size(16, 16)
 		})
 		if m.Clicked() {
-			a.openSettings(settingsAccounts)
-		}
-	})
-}
-
-// manageSection is 平台与账号 in 设置: each platform, whether the switcher
-// offers it, and its account.
-func (a *App) manageSection(c *ui.Context) {
-	t := c.Theme()
-	last := len(a.shownPlatforms()) == 1
-	for i, p := range a.platforms {
-		if i > 0 {
-			ui.Box(c).Height(1).Margin(0, 8).Background(t.Border)
-		}
-		a.manageRow(c, p, last)
-	}
-}
-
-func (a *App) manageRow(c *ui.Context, p *platform, last bool) {
-	t := c.Theme()
-	auth := p.auth()
-	var acct vod.Account
-	signed := false
-	if auth != nil {
-		acct, signed = auth.Account()
-	}
-	row := ui.Row(c.Key("manage-"+p.id)).Padding(10, 8).Gap(12).Radius(10).AlignItems(ui.Center)
-	if row.Hovered() {
-		row.Background(t.SurfaceHover)
-	}
-	row.Children(func() {
-		platformMark(c, p, acct.Avatar, 40, t.Surface)
-		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
-			name := t.Text
-			if p.off {
-				name = t.TextMuted
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, p.name).FontSize(14).FontWeight(700).TextColor(name).SingleLine()
-				ui.Text(c, p.abilities()).FontSize(12).TextColor(t.TextMuted).SingleLine()
-			})
-			who := "无需账号"
-			switch {
-			case signed:
-				who = "已登录 · " + acct.Name
-			case auth != nil:
-				who = "未登录"
-			}
-			ui.Text(c, who).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-		})
-		if auth != nil {
-			if signed {
-				if iconPill(c.Key("manage-logout-"+p.id), iconLogout, "退出"+p.name, false).Clicked() {
-					a.logout(auth)
-				}
-			} else if iconPill(c.Key("manage-login-"+p.id), iconQR, "扫码登录"+p.name, false).Clicked() {
-				a.loginTo(p)
-			}
-		}
-		on := !p.off
-		if ui.Switch(c.Key("manage-on-"+p.id), &on).Label("启用" + p.name).Disabled(!p.off && last).Changed() {
-			a.setEnabled(p, on)
+			a.openPlatformSettings(a.cur)
 		}
 	})
 }

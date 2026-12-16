@@ -10,7 +10,7 @@ import (
 	"myvideo/internal/vod"
 )
 
-// defaultQualities are the choices of 设置 › 播放 › 默认清晰度; the first is
+// defaultQualities are the choices of 设置 › 平台 › 视频 › 默认清晰度; the first is
 // what a fresh install plays at. "智能" leaves it to the platform.
 var defaultQualities = []string{"1080P", "最高", "720P", "智能"}
 
@@ -102,7 +102,7 @@ func openStreamAt(ctx context.Context, p vod.Provider, videoID, partID string, q
 	return s, nil
 }
 
-// liveQualities are the choices of 设置 › 播放 › 直播默认清晰度: the
+// liveQualities are the choices of 设置 › 平台 › 直播 › 默认清晰度: the
 // platforms name a live stream's qualities their own way (蓝光10M, 原画,
 // 超清…), so the choice is of a tier, the first the finest there is.
 var liveQualities = []string{"最高", "蓝光", "超清", "流畅"}

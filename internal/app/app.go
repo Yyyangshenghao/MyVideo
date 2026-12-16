@@ -46,8 +46,10 @@ type App struct {
 	// 我的, the panels, 设置.
 	overlay overlay
 
-	// 设置: the section showing.
-	settingsTab int
+	// 设置: the section of 通用 showing, or the platform id of the page
+	// showing instead.
+	settingsTab  int
+	settingsPlat string
 
 	frame uint64 // the browser's frames built, for what a frame left out
 

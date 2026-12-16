@@ -128,7 +128,7 @@ func (a *App) minePanel(c *ui.Context, right float32) {
 		}
 		ui.Box(c).Height(1).Margin(4, 6).Background(t.Border)
 		if mineItem(c, "mine-settings", iconSettings, "设置…", settingsName(), false).Clicked() {
-			a.openSettings(settingsAccounts)
+			a.openPlatformSettings(a.cur)
 		}
 		if mineItem(c, "mine-logout", iconLogout, "退出登录", "", false).Clicked() {
 			a.closeOverlay(overlayMine)
