@@ -21,11 +21,35 @@ type videoList struct {
 	fetch    func(ctx context.Context, cursor string) (vod.Page, error)
 	next     string
 	started  bool
-	empty    int          // pages in a row that brought nothing new
-	ranked   bool         // its covers carry their place, as a ranking's
-	poster   bool         // shown as upright posters, as a list of seasons
-	portrait bool         // shown as upright 9:16 covers, as Douyin's lists
-	rows     ui.ListState // where a list of rows (历史, 稍后再看) is scrolled
+	empty    int                  // pages in a row that brought nothing new
+	ranked   bool                 // its covers carry their place, as a ranking's
+	poster   bool                 // shown as upright posters, as a list of seasons
+	portrait bool                 // shown as upright 9:16 covers, as Douyin's lists
+	rows     ui.ListState         // where a list of rows (历史, 稍后再看) is scrolled
+	roomsAt  map[string]time.Time // when each room on air it holds was read
+}
+
+// roomStale is how long a room on air read with a page may wait to be
+// gone to: older, the streamer has likely gone off air meanwhile.
+const roomStale = 5 * time.Minute
+
+// dropStaleRooms lets go of the rooms after the i-th item read longer
+// than roomStale before now, as after a long pause on one video, so that
+// swiping on finds none gone off air (those near enough are read as gone
+// to, and skipped if off air: swipelive.go).
+func (l *videoList) dropStaleRooms(i int, now time.Time) {
+	if i < 0 || i >= len(l.items) {
+		return
+	}
+	kept := l.items[:i+1]
+	for _, v := range l.items[i+1:] {
+		if at, ok := l.roomsAt[v.ID]; ok && now.Sub(at) > roomStale {
+			delete(l.roomsAt, v.ID) // stays in seen: the feed bringing it again does not add it
+			continue
+		}
+		kept = append(kept, v)
+	}
+	l.items = kept
 }
 
 // maxEmptyPages is how many pages in a row may bring nothing new before a
@@ -66,8 +90,15 @@ func loadVideosOn(update func(func()), l *videoList) {
 		}
 		fresh := l.items[len(l.items)-added:]
 		covers := make([]string, len(fresh))
+		now := time.Now()
 		for i, v := range fresh {
 			covers[i] = v.Cover
+			if v.LiveRoom != "" {
+				if l.roomsAt == nil {
+					l.roomsAt = map[string]time.Time{}
+				}
+				l.roomsAt[v.ID] = now
+			}
 		}
 		preloadCovers(covers, len(l.items) > added)
 		l.next = next

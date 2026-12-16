@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,60 @@ func TestRoomChatLetGo(t *testing.T) {
 	sw.drop()
 	if !*closed || vw.room != nil {
 		t.Fatalf("the chat goes on: closed %v", *closed)
+	}
+}
+
+// A room found off air as it is gone to is passed by the way the list was
+// going; one that went off air as it played keeps its card.
+func TestOfflineRoomSkipped(t *testing.T) {
+	rooms := []vod.Video{{ID: "live:1", LiveRoom: "1"}, {ID: "live:2", LiveRoom: "2"}, {ID: "live:3", LiveRoom: "3"}}
+	n, f := 0, vod.FeedFilter{}
+	st := &vodState{p: detailCounter{fakeVOD{id: "douyin"}, &n, &f}}
+	vw := &videoWindow{app: &App{}, st: st, key: "k", video: rooms[1], embed: &swipePane{},
+		swipe: &swipeQueue{list: fixedList(rooms), idx: 1}, ctx: context.Background()}
+	vw.roomOffline(&swipeRoom{id: "live:2"})
+	if vw.swipe.idx != 2 {
+		t.Fatalf("not passed by going down: at %d", vw.swipe.idx)
+	}
+	vw.show(1)
+	vw.roomOffline(&swipeRoom{id: "live:2"})
+	if vw.swipe.idx != 0 {
+		t.Fatalf("not passed by going up: at %d", vw.swipe.idx)
+	}
+	vw.roomOffline(&swipeRoom{id: "live:1", playedAt: time.Now()})
+	if vw.swipe.idx != 0 {
+		t.Fatalf("a room that played was passed by: at %d", vw.swipe.idx)
+	}
+}
+
+// Going on after a long pause, the rooms read with the list long before
+// are let go of; those read lately, the videos and the one gone to stay.
+func TestStaleRoomsDropped(t *testing.T) {
+	now := time.Now()
+	l := fixedList([]vod.Video{{ID: "v0"}, {ID: "live:1", LiveRoom: "1"}, {ID: "v2"}, {ID: "live:3", LiveRoom: "3"}, {ID: "live:4", LiveRoom: "4"}})
+	l.roomsAt = map[string]time.Time{"live:1": now.Add(-time.Hour), "live:3": now.Add(-time.Hour), "live:4": now.Add(-time.Minute)}
+	l.dropStaleRooms(1, now)
+	var ids []string
+	for _, v := range l.items {
+		ids = append(ids, v.ID)
+	}
+	if got := strings.Join(ids, " "); got != "v0 live:1 v2 live:4" {
+		t.Fatalf("left %s", got)
+	}
+	if !l.seen["live:3"] {
+		t.Fatal("a room let go of may come again")
+	}
+}
+
+// A page read notes when its rooms on air were read, not its videos.
+func TestRoomsReadAtNoted(t *testing.T) {
+	l := newVideoList(func(context.Context, string) (vod.Page, error) {
+		return vod.Page{Videos: []vod.Video{{ID: "v1"}, {ID: "live:2", LiveRoom: "2"}}}, nil
+	})
+	done := make(chan struct{})
+	loadVideosOn(func(f func()) { f(); close(done) }, l)
+	<-done
+	if _, ok := l.roomsAt["live:2"]; !ok || len(l.roomsAt) != 1 {
+		t.Fatalf("noted %v", l.roomsAt)
 	}
 }

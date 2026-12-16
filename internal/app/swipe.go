@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 type swipeQueue struct {
 	list  *videoList
 	idx   int
+	dir   int                    // which way it last went: 1 down, -1 up (0: not yet, as down)
 	ready map[string]*readyVideo // the videos about idx opened ahead, by ID
 }
 
@@ -292,7 +294,11 @@ func (vw *videoWindow) show(i int) {
 	}
 	vw.report(true)
 	vw.keep(i)
+	if i != q.idx {
+		q.dir = cmp.Compare(i, q.idx)
+	}
 	q.idx = i
+	q.list.dropStaleRooms(i, time.Now())
 	v := q.list.items[i]
 	vw.video, vw.detail, vw.part, vw.stream = v, nil, 0, vod.Stream{}
 	vw.related, vw.relLoaded, vw.relDone, vw.relErr, vw.relShown, vw.ix = nil, false, false, nil, time.Time{}, interactState{}

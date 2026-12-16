@@ -185,11 +185,22 @@ func (vw *videoWindow) roomFailed(ctx context.Context, rm *swipeRoom, err error)
 		}
 		vw.status = ""
 		if errors.Is(err, site.ErrOffline) {
-			rm.offline = true
+			vw.roomOffline(rm)
 			return
 		}
 		vw.err = err
 	})
+}
+
+// roomOffline is a room found off air. Gone to off air, as a room the feed
+// brought a while ago, it is passed by the way the list was going, as on
+// Douyin's own page; gone off air as it played, it says so, its card
+// staying, as at the list's end.
+func (vw *videoWindow) roomOffline(rm *swipeRoom) {
+	rm.offline = true
+	if q := vw.swipe; q != nil && rm.playedAt.IsZero() {
+		vw.step(cmp.Or(q.dir, 1))
+	}
 }
 
 // roomDropped plays on after the stream stopped, as the live window does
