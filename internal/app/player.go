@@ -44,6 +44,7 @@ type playerWindow struct {
 	seq       int // the order it opened in, for 播放窗口
 	hud       hud
 	hudHeld   bool // the pointer is on the controls
+	side      bool // the side panel, the room's chat as a list, is open
 
 	cancel context.CancelFunc // the load in flight
 
@@ -78,12 +79,12 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		return
 	}
 	old := a.windowToReplace()
-	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: a.volume(), muted: a.sound.Muted, status: "正在进入直播间…", chat: newLiveDanmaku(&a.danmaku)}
+	pw := &playerWindow{app: a, key: key, site: s, room: room, volume: a.volume(), muted: a.sound.Muted, status: "正在进入直播间…", chat: newLiveDanmaku(&a.danmaku), side: true}
 	a.players[key] = pw
 	pw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           pw.title(),
-		Width:           960,
-		Height:          600,
+		Width:           1240, // the picture and the chat beside it
+		Height:          720,
 		MinWidth:        480,
 		MinHeight:       300,
 		BackgroundColor: "#000000",
@@ -327,13 +328,20 @@ func (pw *playerWindow) view(c *ui.Context) {
 	pw.surface.background(c, colSidebar)
 	// The root is clear for the picture's layer; the widgets in it, their
 	// menus and tooltips, take appTheme as ever.
-	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() { pw.stage(c) })
+	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			pw.stage(c)
+			if pw.side {
+				pw.sideView(c)
+			}
+		})
+	})
 	pw.keys(c)
 }
 
 // stage is the picture with the title and the controls over it.
 func (pw *playerWindow) stage(c *ui.Context) {
-	stage := ui.Box(c.Key("stage")).Fill().Center().Clip()
+	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).MinWidth(0).Center().Clip()
 	shown := pw.hud.show(c, stage, pw.player == nil || pw.hudHeld)
 	trafficLights(pw.win, shown)
 	if !shown {
@@ -344,7 +352,12 @@ func (pw *playerWindow) stage(c *ui.Context) {
 		if pw.player != nil {
 			pw.chat.view(c, dmHost{pw.app, pw.say})
 		}
-		buttons := hudTop(c, shown, pw.win, true, func() {
+		// With the side panel open, the window's buttons are at its top.
+		var win *mygo.Window
+		if !pw.side {
+			win = pw.win
+		}
+		buttons := hudTop(c, shown, win, true, func() {
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				avatar := pw.room.Avatar
 				if pw.detail != nil && pw.detail.Avatar != "" {
@@ -434,7 +447,7 @@ func (pw *playerWindow) controls(c *ui.Context) {
 	pw.typing = false
 	barRow(c, b, func() {
 		// Always: play, the state, the volume, reload, full screen.
-		fit := newBarFit(b, 38+8+96+34*3+4*6)
+		fit := newBarFit(b, 38+8+96+34*4+4*7)
 		showDm := canDm && fit.take(38)
 		showDmSet := showDm && fit.take(38)
 		showQuality := len(pw.qualities) > 1 && fit.take(84)
@@ -494,6 +507,9 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		barVolume(c, b, &pw.muted, &pw.volume, pw.setSound)
 		if iconButton(c.Key("reload"), iconReload, "重新读取直播流", nil).Clicked() {
 			pw.load(-1)
+		}
+		if iconButton(c.Key("sidebar"), iconSidebar, "侧栏：直播弹幕", &pw.side).Clicked() {
+			pw.side = !pw.side
 		}
 		if iconButton(c.Key("full"), iconFullScreen, "全屏（F）", nil).Clicked() {
 			pw.win.ToggleFullScreen()

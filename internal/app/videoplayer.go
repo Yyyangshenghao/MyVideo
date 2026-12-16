@@ -62,6 +62,7 @@ type videoWindow struct {
 	capOpen     string      // the swiped video whose caption is unfolded
 	viewer      picViewer   // a comment's pictures, opened over the window
 	album       *albumShow  // a 图文 post showing in place of a stream (album.go); nil for a video
+	room        *swipeRoom  // the room on air showing, its stream in player (swipelive.go); nil for a video
 	seq         int         // the order it opened in, for 播放窗口
 	hud         hud
 	refocus     bool    // give the focus back to the picture, which a side tab took, for ↑ ↓
@@ -143,6 +144,7 @@ func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipe
 		a.untrack(vw)
 		vw.report(true)
 		vw.stop()
+		vw.closeRoom()
 		if vw.swipe != nil {
 			vw.swipe.closeWarm()
 		}
@@ -194,10 +196,11 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 	if !sameStream {
 		vw.status = "正在读取视频…"
 	}
-	if vw.video.LiveRoom != "" { // a room on air: its card shows (swipelive.go)
-		vw.status = ""
+	if vw.video.LiveRoom != "" { // a room on air plays in its place (swipelive.go)
+		vw.loadRoom(ctx, cand, sameStream)
 		return
 	}
+	vw.closeRoom()
 	p, videoID, detail, stream := vw.st.p, vw.video.ID, vw.detail, vw.stream
 	auto, pref := quality == 0, vw.app.qualityFor(vw.st.p.ID())
 	if !auto {
@@ -460,7 +463,7 @@ func (vw *videoWindow) keys(c *ui.Context) {
 			vw.fwdHeld = true
 			return
 		}
-		if vw.fwdHeld && !vw.boost && vw.player != nil && !vw.player.Paused() && !vw.player.Ended() {
+		if vw.fwdHeld && !vw.boost && vw.room == nil && vw.player != nil && !vw.player.Paused() && !vw.player.Ended() {
 			vw.startBoost()
 		}
 	})
@@ -495,6 +498,9 @@ func (vw *videoWindow) keys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeyD, vw.toggleDanmaku)
 	if vw.embed == nil { // the browser's swipe page is no window to shrink
 		pipKeys(c, vw)
+	}
+	if vw.room != nil {
+		return // a room plays live, at its own speed
 	}
 	c.OnWindowShortcut(0, ui.KeyBracketLeft, func() { vw.stepSpeed(-1) })
 	c.OnWindowShortcut(0, ui.KeyBracketRight, func() { vw.stepSpeed(1) })
@@ -566,7 +572,12 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			}
 		})
 		overlay := false // the pointer on the caption or the rail keeps them, as on the controls
-		if vw.swipe != nil && (vw.player != nil || vw.album != nil) {
+		switch {
+		case vw.room != nil && vw.player != nil:
+			overlay = vw.roomCaption(c, shown)
+			overlay = vw.roomRail(c, shown, stage.Bounds().H) || overlay
+		case vw.video.LiveRoom != "": // its card says who streams
+		case vw.swipe != nil && (vw.player != nil || vw.album != nil):
 			overlay = vw.swipeCaption(c, shown)
 			overlay = vw.actionRail(c, shown, stage.Bounds().H) || overlay
 		}
@@ -575,7 +586,10 @@ func (vw *videoWindow) stage(c *ui.Context) {
 		if visible { // faded out, its clock would redraw the window for nothing
 			bottom.Children(func() { vw.controls(c) })
 		}
-		if vw.danmaku != nil {
+		switch {
+		case vw.room != nil:
+			vw.room.chat.hov.avoid(buttons, hudControls(bottom, shown))
+		case vw.danmaku != nil:
 			vw.danmaku.hov.avoid(buttons, hudControls(bottom, shown))
 		}
 		vw.bar.flashView(c)
@@ -591,8 +605,8 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		vw.albumView(c)
 		return
 	}
-	if pl == nil && vw.video.LiveRoom != "" {
-		vw.liveCard(c)
+	if vw.video.LiveRoom != "" {
+		vw.roomPicture(c)
 		return
 	}
 	if pl == nil {
@@ -680,10 +694,10 @@ func (vw *videoWindow) togglePlay() {
 		pl.Play()
 		vw.bar.say(iconPlay, "")
 	case pl.Paused():
-		pl.Play()
+		vw.playOn()
 		vw.bar.say(iconPlay, "")
 	default:
-		pl.Pause()
+		vw.pausePlayer()
 		vw.report(true)
 		vw.bar.say(iconPause, "")
 	}
@@ -699,13 +713,8 @@ func (vw *videoWindow) controls(c *ui.Context) {
 		vw.albumControls(c)
 		return
 	}
-	if vw.video.LiveRoom != "" { // a room's card: nothing plays here
-		vw.typing = false
-		barRow(c, b, func() {
-			vw.swipeButtons(c)
-			ui.Spacer(c)
-			vw.barTail(c)
-		})
+	if vw.video.LiveRoom != "" {
+		vw.roomControls(c)
 		return
 	}
 	var pos, dur time.Duration
@@ -826,6 +835,11 @@ func (vw *videoWindow) setSound(muted bool, volume float64) {
 }
 
 func (vw *videoWindow) toggleDanmaku() {
+	if rm := vw.room; rm != nil {
+		rm.chat.on = !rm.chat.on
+		vw.bar.sayDanmaku(rm.chat.on)
+		return
+	}
 	if vw.danmaku == nil {
 		return
 	}
@@ -843,7 +857,7 @@ func (vw *videoWindow) nudge(d time.Duration) {
 		return
 	}
 	vw.hud.poke(time.Now())
-	if pl := vw.player; pl != nil {
+	if pl := vw.player; pl != nil && vw.room == nil { // a room plays live: nowhere to seek to
 		pl.Seek(max(0, pl.Position()+d))
 		if d > 0 {
 			vw.bar.say(iconSeekFwd, fmt.Sprintf("+%d 秒", int(d/time.Second)))

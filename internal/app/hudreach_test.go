@@ -114,11 +114,50 @@ func liveCardScenario(t *testing.T) hudScenario {
 	l := &videoList{}
 	l.items = []vod.Video{{ID: "v1"}, room, {ID: "v2"}}
 	vw := &videoWindow{app: a, st: &vodState{p: p}, key: "k", video: room, volume: 1, speed: 1, ctx: context.Background(),
-		swipe: &swipeQueue{list: l, idx: 1, ready: map[string]*readyVideo{}}}
+		swipe: &swipeQueue{list: l, idx: 1, ready: map[string]*readyVideo{}}, err: errors.New("所有线路都连不上")}
 	return hudScenario{name: "抖音刷视频·直播间", w: hudTestW, h: 720, view: func(c *ui.Context) {
 		c.SetTheme(appTheme)
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
 	}}
+}
+
+// roomScenario is the swipe page playing a room on air of 推荐, its chat
+// flying over it, and listed beside it if side.
+func roomScenario(t *testing.T, side bool) hudScenario {
+	vw, _ := roomWindow()
+	vw.app.vods = []*vodState{{p: chatVOD{hudVOD{id: "douyin"}}}}
+	vw.sidebar = side
+	name := "抖音刷视频·直播"
+	if side {
+		name += "·侧栏"
+	}
+	return hudScenario{name: name, w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			vw.stage(c)
+			if side {
+				vw.side_(c)
+			}
+		})
+	}, after: func(tt *ui.Tester) {
+		now := time.Now()
+		for i := range 30 {
+			vw.room.chat.add(site.Danmaku{User: "路人", Text: strings.Repeat("弹幕", 8), Color: 0xFFFFFF}, now.Add(-time.Duration(i)*150*time.Millisecond))
+		}
+	}}
+}
+
+// chatVOD is a platform whose account reads its rooms' chat, as Douyin's.
+type chatVOD struct{ hudVOD }
+
+func (chatVOD) LiveChatReader() site.DanmakuReader { return quietChat{} }
+
+// quietChat is a room's chat that says nothing.
+type quietChat struct{}
+
+func (quietChat) ReadDanmaku(ctx context.Context, _ *site.Detail, _ func(site.Danmaku)) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 // albumScenario is a 图文 post in the swipe page, at its second picture.
@@ -174,6 +213,25 @@ func liveScenario(t *testing.T) hudScenario {
 	}}
 }
 
+// liveSideScenario is the live window with its chat listed beside it.
+func liveSideScenario(t *testing.T) hudScenario {
+	a := &App{vods: []*vodState{{p: chatVOD{hudVOD{id: "huya"}}}}}
+	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
+		volume: 1, player: fakePlayer(false), chat: newLiveDanmaku(&a.danmaku), side: true}
+	return hudScenario{name: "直播窗口·侧栏", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { // as its view lays them
+			pw.stage(c)
+			pw.sideView(c)
+		})
+	}, after: func(tt *ui.Tester) {
+		now := time.Now()
+		for i := range 30 {
+			pw.chat.add(site.Danmaku{User: "路人", Text: strings.Repeat("弹幕", 8), Color: 0xFFFFFF}, now.Add(-time.Duration(i)*150*time.Millisecond))
+		}
+	}}
+}
+
 // controlRoles are the roles of what takes a click.
 var controlRoles = map[ui.Role]bool{
 	ui.RoleButton: true, ui.RoleLink: true, ui.RoleCheckBox: true, ui.RoleSwitch: true,
@@ -217,7 +275,10 @@ func TestHUDControlsReachable(t *testing.T) {
 		videoScenario(t, "B 站视频·弹幕", false, false, true),
 		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
 		liveScenario(t),
+		liveSideScenario(t),
 		liveCardScenario(t),
+		roomScenario(t, false),
+		roomScenario(t, true),
 		albumScenario(t),
 		authorScenario(t),
 	}
@@ -228,7 +289,10 @@ func TestHUDControlsReachable(t *testing.T) {
 		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
 		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
 		"直播窗口":        {"回到主窗口"},
-		"抖音刷视频·直播间":   {"进入直播间", "上一条（↑）", "下一条（↓）"},
+		"直播窗口·侧栏":     {"回到主窗口", "关闭侧栏", "侧栏：直播弹幕", "关闭弹幕（D）"},
+		"抖音刷视频·直播·侧栏": {"暂停", "下一条（↓）", "进入直播间", "关闭侧栏", "侧栏"},
+		"抖音刷视频·直播间":   {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},
+		"抖音刷视频·直播":    {"暂停", "上一条（↑）", "下一条（↓）", "关闭弹幕（D）", "进入直播间", "主播", "清晰度", "回到主窗口"},
 		"抖音刷视频·作者主页":  {"播放", "下一条（↓）", "返回", "关注", "完整主页", "作品排序", "置顶的", "第三个"},
 		"抖音刷视频·图文":    {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
 	}

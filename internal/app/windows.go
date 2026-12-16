@@ -583,9 +583,9 @@ func (vw *videoWindow) setPlaying(on bool) {
 		pl.Seek(0)
 		pl.Play()
 	case on && pl.Paused():
-		pl.Play()
+		vw.playOn()
 	case !on && !pl.Paused():
-		pl.Pause()
+		vw.pausePlayer()
 		vw.report(true)
 	}
 	vw.win.Invalidate()

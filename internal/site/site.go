@@ -80,10 +80,27 @@ var ErrOffline = errors.New("site: the room is not live")
 
 // Danmaku is one message in a room's live chat (弹幕).
 type Danmaku struct {
-	User  string
-	Text  string
-	Color uint32 // 0xRRGGBB
+	User   string
+	Text   string
+	Color  uint32  // 0xRRGGBB
+	Badges []Badge // what the room shows of who said it, in the order it does
 }
+
+// Badge is one mark a room's chat shows beside who said a danmaku.
+type Badge struct {
+	Kind  BadgeKind
+	Name  string // a fan medal's or a rank's name; "" for a level
+	Level int
+}
+
+// BadgeKind is what a Badge says of its wearer.
+type BadgeKind uint8
+
+const (
+	BadgeLevel BadgeKind = iota + 1 // their level on the platform: 虎牙用户等级, 抖音荣誉等级, B 站荣耀等级
+	BadgeFans                       // the fan medal of a streamer they wear: Name and Level
+	BadgeNoble                      // a paid rank, Name: 虎牙贵族, B 站大航海
+)
 
 // DanmakuReader is a Site whose rooms' live chat can be read. The UI asks
 // with a type assertion and shows danmaku only for a site that has it.

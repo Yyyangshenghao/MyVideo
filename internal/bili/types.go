@@ -578,6 +578,12 @@ type LiveEvent struct {
 	PriceCNY   float64
 	Color      uint32
 	Popularity uint32
+	// Of a danmaku's sender: the fan medal they wear, their 大航海 rank
+	// (1 总督, 2 提督, 3 舰长; 0 none) and their 荣耀等级.
+	MedalName   string
+	MedalLevel  int
+	Guard       int
+	WealthLevel int
 }
 
 // PGCCategories lists the Bilibili PGC index tabs (番剧/国创/纪录片/电影/电视剧).

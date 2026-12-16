@@ -44,7 +44,7 @@ func (r chatReader) ReadDanmaku(ctx context.Context, d *live.Detail, on func(liv
 		}
 		for _, m := range msgs {
 			if m.Text != "" && m.GiftCount == 0 {
-				on(live.Danmaku{User: m.User, Text: m.Text, Color: 0xFFFFFF})
+				on(live.Danmaku{User: m.User, Text: m.Text, Color: 0xFFFFFF, Badges: chatBadges(m.Badges)})
 			}
 		}
 		select {
@@ -53,6 +53,22 @@ func (r chatReader) ReadDanmaku(ctx context.Context, d *live.Detail, on func(liv
 		case <-time.After(wait):
 		}
 	}
+}
+
+// chatBadges are the honor level and the fan club of a message's sender,
+// as Douyin's chat shows them.
+func chatBadges(bs []dy.LiveBadge) []live.Badge {
+	var out []live.Badge
+	for _, b := range bs {
+		switch {
+		case b.Level == 0:
+		case b.Kind == 1:
+			out = append(out, live.Badge{Kind: live.BadgeLevel, Level: int(b.Level)})
+		case b.Kind == 7:
+			out = append(out, live.Badge{Kind: live.BadgeFans, Name: b.Name, Level: int(b.Level)})
+		}
+	}
+	return out
 }
 
 // livePage is a hidden page of 抖音直播 (a webpage.Page of LivePageOptions)

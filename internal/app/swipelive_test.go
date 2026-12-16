@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"myvideo/internal/site"
 	"myvideo/internal/vod"
 )
 
@@ -107,5 +110,96 @@ func TestLiveRoomSidePanelReadsNothing(t *testing.T) {
 		if vw.comments.started || vw.comments.searchAsked || vw.relLoaded {
 			t.Fatalf("tab %d read the room as a video", side)
 		}
+	}
+}
+
+// roomSite is a live site with one room, whose streams are read as asked.
+type roomSite struct {
+	site.Site
+	offline bool
+	asked   *string // the room and quality last read
+}
+
+func (roomSite) ID() string { return "douyin" }
+func (s roomSite) Detail(_ context.Context, id string) (*site.Detail, error) {
+	*s.asked = id
+	return &site.Detail{ID: id, Title: "唱歌", User: "主播"}, nil
+}
+func (roomSite) Qualities(context.Context, *site.Detail) ([]site.Quality, error) {
+	return []site.Quality{{Name: "原画"}, {Name: "超清"}, {Name: "标清"}}, nil
+}
+func (s roomSite) Stream(_ context.Context, d *site.Detail, q site.Quality) (site.Stream, error) {
+	if s.offline {
+		return site.Stream{}, site.ErrOffline
+	}
+	*s.asked = d.ID + "/" + q.Name
+	return site.Stream{URLs: []string{"https://a/" + q.Name, "https://b/" + q.Name}}, nil
+}
+
+// A room of the feed is read from the live site by its address on it, at
+// the quality 设置 prefers; one chosen in the bar stays; off air says so.
+func TestRoomStream(t *testing.T) {
+	asked := ""
+	s := roomSite{asked: &asked}
+	d, qs, q, st, err := roomStream(context.Background(), s, "123", nil, nil, "", "超清")
+	if err != nil || d.ID != "123" || len(qs) != 3 || q != "超清" || asked != "123/超清" || len(st.URLs) != 2 {
+		t.Fatalf("read %v %v %q %v %v (asked %q)", d, qs, q, st, err, asked)
+	}
+	if _, _, q, _, _ = roomStream(context.Background(), s, "123", d, qs, "标清", "超清"); q != "标清" || asked != "123/标清" {
+		t.Fatalf("chosen 标清, read %q (asked %q)", q, asked)
+	}
+	s.offline = true
+	if _, _, _, _, err := roomStream(context.Background(), s, "123", d, qs, "标清", ""); !errors.Is(err, site.ErrOffline) {
+		t.Fatalf("off air: %v", err)
+	}
+}
+
+// roomWindow is a swipe page at a room on air, playing.
+func roomWindow() (*videoWindow, *bool) {
+	room := vod.Video{ID: "live:7", Title: "唱歌", Author: vod.Author{Name: "主播"}, Reason: "1.2万人在看", LiveRoom: "123"}
+	a := &App{}
+	closed := false
+	rm := &swipeRoom{id: room.ID, site: roomSite{}, chat: newLiveDanmaku(&a.danmaku), chatCancel: func() { closed = true },
+		qualities: []site.Quality{{Name: "原画"}, {Name: "标清"}}, quality: "原画", stream: site.Stream{URLs: []string{"x"}}}
+	pl := fakePlayer(false)
+	pl.paused = false
+	l := fixedList([]vod.Video{{ID: "v1"}, room}) // none after it to open ahead
+	vw := &videoWindow{app: a, st: &vodState{p: hudVOD{id: "douyin"}}, key: "k", video: room, volume: 1, speed: 1,
+		ctx: context.Background(), player: pl, room: rm, swipe: &swipeQueue{list: l, idx: 1, ready: map[string]*readyVideo{}}}
+	return vw, &closed
+}
+
+// A room plays live: D turns its chat on and off, ← → do not seek, and
+// paused a while it plays on at the live edge, not where it stopped.
+func TestRoomPlaysLive(t *testing.T) {
+	vw, _ := roomWindow()
+	on := vw.room.chat.on
+	vw.toggleDanmaku()
+	if vw.room.chat.on == on {
+		t.Fatal("D left the room's chat as it was")
+	}
+	at := vw.player.Position()
+	vw.nudge(5 * time.Second)
+	if vw.player.Position() != at {
+		t.Fatal("→ sought in a live stream")
+	}
+	vw.togglePlay()
+	if !vw.player.Paused() || vw.room.pausedAt.IsZero() {
+		t.Fatal("pausing did not note when")
+	}
+	vw.togglePlay() // just paused: plays on where it is
+	if vw.player.Paused() || !vw.room.pausedAt.IsZero() {
+		t.Fatal("did not play on")
+	}
+}
+
+// Going on from the room, or letting go of the page, lets go of its chat.
+func TestRoomChatLetGo(t *testing.T) {
+	vw, closed := roomWindow()
+	sw := &swipePane{vw: vw}
+	vw.embed = sw
+	sw.drop()
+	if !*closed || vw.room != nil {
+		t.Fatalf("the chat goes on: closed %v", *closed)
 	}
 }

@@ -70,7 +70,50 @@ func parseDanmaku(frame []byte) (site.Danmaku, bool) {
 	if c := msg.sub(6).int(0); c > 0 { // tBulletFormat.iFontColor, -1 for none
 		color = uint32(c) & 0xFFFFFF
 	}
-	return site.Danmaku{User: msg.sub(0).str(2), Text: text, Color: color}, true
+	return site.Danmaku{User: msg.sub(0).str(2), Text: text, Color: color, Badges: badges(msg)}, true
+}
+
+// Decorations of a MessageNotice (vDecorationPrefix), by their iAppId.
+const (
+	decoBadge     = 10400 // BadgeInfo: the fan medal, sBadgeName and iBadgeLevel
+	decoUserLevel = 11200 // the sender's user level, at 1
+)
+
+// nobles are Huya's noble ranks, by SenderInfo.iNobleLevel.
+var nobles = []string{1: "剑士", 2: "骑士", 3: "领主", 4: "公爵", 5: "君王", 6: "帝皇", 7: "超神"}
+
+// badges reads what Huya's chat shows beside the sender: their level, the
+// fan medal they wear and their noble rank, in the order it shows them.
+func badges(msg tarsStruct) []site.Badge {
+	var level, fans *site.Badge
+	decos, _ := msg[8].([]tarsValue)
+	for _, v := range decos {
+		d, _ := v.(tarsStruct)
+		data, err := decodeTars(d.bytes(2))
+		if err != nil {
+			continue
+		}
+		switch d.int(0) {
+		case decoUserLevel:
+			if n := data.int(1); n > 0 {
+				level = &site.Badge{Kind: site.BadgeLevel, Level: int(n)}
+			}
+		case decoBadge:
+			if name, n := data.str(3), data.int(4); name != "" && n > 0 {
+				fans = &site.Badge{Kind: site.BadgeFans, Name: name, Level: int(n)}
+			}
+		}
+	}
+	var out []site.Badge
+	for _, b := range []*site.Badge{level, fans} {
+		if b != nil {
+			out = append(out, *b)
+		}
+	}
+	if n := msg.sub(0).int(5); n > 0 && int(n) < len(nobles) {
+		out = append(out, site.Badge{Kind: site.BadgeNoble, Name: nobles[n], Level: int(n)})
+	}
+	return out
 }
 
 func (s *Site) ReadDanmaku(ctx context.Context, d *site.Detail, on func(site.Danmaku)) error {

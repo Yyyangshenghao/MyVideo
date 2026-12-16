@@ -195,9 +195,9 @@ func (vw *videoWindow) side_(c *ui.Context) {
 				case vw.author != nil:
 					vw.authorSide(c, vw.author)
 				case vw.video.LiveRoom != "":
-					// A room's card: its comments and related are not a video's,
-					// and the platform reads none by its ID.
-					emptyState(c, "side-live", iconEmptyLive, "直播间的弹幕和推荐在直播窗口里看")
+					// A room: its chat, not a video's comments or related, which
+					// the platform reads none of by its ID.
+					vw.roomSide(c)
 				default:
 					vw.sideTabsRow(c)
 					// The tab chosen comes in from the side of it the one
@@ -361,7 +361,11 @@ func sideClose(c *ui.Context) ui.Element {
 // reports whether it is pressed, as the panel then follows the pointer
 // rather than slides.
 func (vw *videoWindow) sideResizer(c *ui.Context, panelW float32) bool {
-	a := vw.app
+	return resizeSide(c, vw.app, panelW)
+}
+
+// resizeSide is sideResizer's strip, for any window's side panel.
+func resizeSide(c *ui.Context, a *App, panelW float32) bool {
 	strip := ui.Box(c.Key("side-resizer")).Absolute().Left(0).Top(0).Bottom(0).Width(8).ZIndex(10).
 		Cursor(ui.CursorResizeEW).Label("侧栏宽度分隔条")
 	if strip.DoubleClicked() {

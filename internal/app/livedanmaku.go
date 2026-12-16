@@ -31,6 +31,8 @@ type liveDanmaku struct {
 	texts dmTexts  // the text of those flying, shaped
 	block []string // the block words blocked was worked out for
 	slots []scrollSlot
+
+	list chatList // what the room said, for the side panel (livechat.go)
 }
 
 type flyingDanmaku struct {
@@ -57,7 +59,11 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 			return
 		}
 	}
-	if d.style.blocked(dm.Text, dm.User) || d.style.hidden(1, dm.Color) {
+	if d.style.blocked(dm.Text, dm.User) {
+		return
+	}
+	d.list.note(dm, false, now)
+	if d.style.hidden(1, dm.Color) {
 		return
 	}
 	if d.style.Merge {
@@ -79,6 +85,7 @@ func (d *liveDanmaku) addMine(text string, now time.Time) {
 		d.echo = map[string]time.Time{}
 	}
 	d.echo[text] = now
+	d.list.note(site.Danmaku{Text: text, Color: 0xFFFFFF}, true, now)
 	d.push(flyingDanmaku{Danmaku: site.Danmaku{Text: text, Color: 0xFFFFFF}, at: now, mine: true})
 }
 
@@ -199,11 +206,15 @@ func (d *liveDanmaku) place(flying []flyingDanmaku, lanes int, width float32, sc
 
 // chatReader is what reads the room's chat: the site, or the platform's
 // account where the site cannot alone (抖音); nil for none.
-func (pw *playerWindow) chatReader() site.DanmakuReader {
-	if r, ok := pw.site.(site.DanmakuReader); ok {
+func (pw *playerWindow) chatReader() site.DanmakuReader { return pw.app.chatReader(pw.site) }
+
+// chatReader is what reads the chat of s's rooms: s, or the platform's
+// account where s cannot alone (抖音); nil for none.
+func (a *App) chatReader(s site.Site) site.DanmakuReader {
+	if r, ok := s.(site.DanmakuReader); ok {
 		return r
 	}
-	if st := pw.app.vodFor(pw.site.ID()); st != nil {
+	if st := a.vodFor(s.ID()); st != nil {
 		if r, ok := st.p.(site.LiveChatReader); ok {
 			return r.LiveChatReader()
 		}
@@ -236,19 +247,25 @@ func (pw *playerWindow) startChat(d *site.Detail) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.chatCancel = cancel
+	readChat(ctx, r, d, pw.key, func(dm site.Danmaku) {
+		pw.win.Update(func() { pw.chat.add(dm, time.Now()) })
+	})
+}
+
+// readChat reads the chat of room d with r, handing each danmaku to add,
+// until ctx ends, connecting again, later each time, when it drops.
+func readChat(ctx context.Context, r site.DanmakuReader, d *site.Detail, key string, add func(site.Danmaku)) {
 	go func() {
 		devAdd(devChats, 1)
 		defer devAdd(devChats, -1)
 		wait := 3 * time.Second
 		for ctx.Err() == nil {
 			began := time.Now()
-			err := r.ReadDanmaku(ctx, d, func(dm site.Danmaku) {
-				pw.win.Update(func() { pw.chat.add(dm, time.Now()) })
-			})
+			err := r.ReadDanmaku(ctx, d, add)
 			if ctx.Err() != nil {
 				return
 			}
-			log.Printf("%s chat: %v", pw.key, err)
+			log.Printf("%s chat: %v", key, err)
 			if time.Since(began) > time.Minute {
 				wait = 3 * time.Second // it held a while: try again soon
 			}

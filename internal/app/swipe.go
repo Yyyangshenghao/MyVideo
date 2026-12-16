@@ -387,6 +387,7 @@ func (sw *swipePane) drop() {
 		sw.vw.swipe.closeWarm()
 		sw.vw.report(true)
 		sw.vw.stop()
+		sw.vw.closeRoom()
 		sw.vw = nil
 	}
 	sw.scroll.Y = 0
@@ -436,7 +437,7 @@ func (sw *swipePane) hide(resume bool) {
 		return
 	}
 	if !vw.player.Paused() {
-		vw.player.Pause()
+		vw.pausePlayer()
 		vw.report(true)
 		sw.resume = sw.resume || resume
 	}
@@ -483,6 +484,7 @@ func (a *App) swipesOutOfSight() {
 				sw.vw.swipe.closeWarm()
 				sw.vw.report(true)
 				sw.vw.stop()
+				sw.vw.closeRoom()
 				sw.released = true
 			})
 		})
@@ -565,9 +567,7 @@ func (sw *swipePane) body(c *ui.Context) {
 		vw.load(vw.part, 0, -1)
 	case sw.resume:
 		sw.resume = false
-		if vw.player != nil {
-			vw.player.Play()
-		}
+		vw.playOn()
 		if vw.album != nil {
 			vw.album.play(vw.album.now())
 		}

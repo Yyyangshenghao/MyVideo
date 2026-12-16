@@ -1,6 +1,11 @@
 package huya
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"myvideo/internal/site"
+)
 
 // pushFrame builds a WebSocketCommand pushing a MessageNotice, as Huya does.
 func pushFrame(uri int64, nick, text string, color int64) []byte {
@@ -108,4 +113,42 @@ func tupFrame(key string, fields []byte) []byte {
 	p.int(3, 1)
 	p.bytes(buf.Bytes(), 7)
 	return append([]byte{0, 0, 0, 0}, p.Bytes()...)
+}
+
+// A message's decorations and sender say who sent it, as captured from a
+// room's chat (2026-12): the user level (11200), the fan medal (10400)
+// and the noble rank; others are passed over.
+func TestParseDanmakuBadges(t *testing.T) {
+	deco := func(w *tarsWriter, app int64, data func(*tarsWriter)) {
+		var d tarsWriter
+		data(&d)
+		w.structure(0, func(w *tarsWriter) {
+			w.int(app, 0)
+			w.bytes(d.Bytes(), 2)
+		})
+	}
+	var msg tarsWriter
+	msg.structure(0, func(w *tarsWriter) {
+		w.int(1, 0)
+		w.string("观众", 2)
+		w.int(3, 5) // iNobleLevel: 领主
+	})
+	msg.string("主播好", 3)
+	msg.head(tList, 8)
+	msg.int(3, 0)
+	deco(&msg, 10400, func(w *tarsWriter) { w.int(294636272, 1); w.string("楚河", 3); w.int(26, 4) })
+	deco(&msg, 5000, func(w *tarsWriter) { w.int(207, 0) })
+	deco(&msg, 11200, func(w *tarsWriter) { w.int(1, 0); w.int(13, 1) })
+	var push tarsWriter
+	push.int(0, 0)
+	push.int(uriMessageNotice, 1)
+	push.bytes(msg.Bytes(), 2)
+	dm, ok := parseDanmaku(wsCommand(wsCmdMsgPush, push.Bytes()))
+	want := []site.Badge{{Kind: site.BadgeLevel, Level: 13}, {Kind: site.BadgeFans, Name: "楚河", Level: 26}, {Kind: site.BadgeNoble, Name: "领主", Level: 3}}
+	if !ok || !slices.Equal(dm.Badges, want) {
+		t.Fatalf("got %+v", dm.Badges)
+	}
+	if dm, _ := parseDanmaku(pushFrame(uriMessageNotice, "a", "b", 0)); dm.Badges != nil {
+		t.Fatalf("none worn: %+v", dm.Badges)
+	}
 }

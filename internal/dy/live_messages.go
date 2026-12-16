@@ -27,6 +27,8 @@ type LiveMessage struct {
 type LiveBadge struct {
 	Kind  uint64
 	Label string
+	Name  string // a fan club's name (Kind 7)
+	Level uint64 // the honor's or the fan club's level
 }
 
 // LiveMessages decodes a binary push from the live page's WebSocket.
@@ -170,6 +172,7 @@ func decodeLiveBadge(data []byte) LiveBadge {
 	content, _ := fields(protoField(fs, 8).raw)
 	level := protoField(content, 3).v
 	label := strings.TrimSpace(string(protoField(content, 4).raw))
+	var name string
 	switch kind {
 	case 1:
 		if level > 0 {
@@ -178,7 +181,7 @@ func decodeLiveBadge(data []byte) LiveBadge {
 	case 7, 51:
 		kind = 7
 		if level > 0 {
-			name := strings.TrimSpace(string(protoField(content, 1).raw))
+			name = strings.TrimSpace(string(protoField(content, 1).raw))
 			if name == "" || !utf8.ValidString(name) {
 				name = "粉丝团"
 			}
@@ -192,7 +195,7 @@ func decodeLiveBadge(data []byte) LiveBadge {
 	if len(runes) > 16 {
 		label = string(runes[:15]) + "…"
 	}
-	return LiveBadge{Kind: kind, Label: label}
+	return LiveBadge{Kind: kind, Label: label, Name: name, Level: level}
 }
 
 func protoField(fs []field, number int) field {

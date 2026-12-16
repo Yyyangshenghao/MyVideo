@@ -200,6 +200,27 @@ func TestPGCAndLiveAPIs(t *testing.T) {
 	}
 }
 
+// A DANMU_MSG says what the chat shows of its sender: the fan medal
+// (info[3]), the 大航海 rank (info[7]) and the 荣耀等级 (info[16]).
+func TestLiveDanmakuBadges(t *testing.T) {
+	raw, _ := json.Marshal(map[string]any{
+		"cmd": "DANMU_MSG",
+		"info": []any{
+			[]any{0, 1, 25, 0xFFFFFF}, "上舰了", []any{1, "观众"},
+			[]any{21, "小电视", "主播", 1001, 0x1a544b}, []any{30, 0}, "", 0, 3, nil, nil, 0, 0, nil, nil, 0, 0,
+			[]any{27},
+		},
+	})
+	ev, ok := parseLiveCommand(raw)
+	if !ok || ev.MedalName != "小电视" || ev.MedalLevel != 21 || ev.Guard != 3 || ev.WealthLevel != 27 {
+		t.Fatalf("got %+v", ev)
+	}
+	raw, _ = json.Marshal(map[string]any{"cmd": "DANMU_MSG", "info": []any{[]any{0, 1, 25, 0}, "hi", []any{1, "u"}, []any{}}})
+	if ev, ok := parseLiveCommand(raw); !ok || ev.MedalName != "" || ev.Guard != 0 || ev.WealthLevel != 0 {
+		t.Fatalf("none worn: %+v", ev)
+	}
+}
+
 func TestLiveWSBinaryProtocolZlibAndBrotli(t *testing.T) {
 	dmJSON, _ := json.Marshal(map[string]any{
 		"cmd": "DANMU_MSG:4:0:2:2:2:0",

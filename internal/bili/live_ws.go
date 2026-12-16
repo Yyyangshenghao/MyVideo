@@ -147,12 +147,14 @@ func parseLiveCommand(body []byte) (LiveEvent, bool) {
 				color = c & 0xFFFFFF
 			}
 		}
-		return LiveEvent{
+		ev := LiveEvent{
 			Kind:  LiveEventDanmaku,
 			User:  strings.TrimSpace(user),
 			Text:  text,
 			Color: color,
-		}, true
+		}
+		danmakuBadges(head.Info, &ev)
+		return ev, true
 
 	case "SEND_GIFT":
 		var d struct {
@@ -353,4 +355,28 @@ func (c *Client) liveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 	}()
 
 	return stop, done, nil
+}
+
+// danmakuBadges reads, from a DANMU_MSG's info, what the chat shows of its
+// sender: info[3] the fan medal worn, [level, name, …]; info[7] the
+// 大航海 rank; info[16] the 荣耀等级, [level]. Each may be missing.
+func danmakuBadges(info []json.RawMessage, ev *LiveEvent) {
+	at := func(i int) []json.RawMessage {
+		var a []json.RawMessage
+		if i < len(info) {
+			_ = json.Unmarshal(info[i], &a)
+		}
+		return a
+	}
+	if medal := at(3); len(medal) >= 2 {
+		_ = json.Unmarshal(medal[0], &ev.MedalLevel)
+		_ = json.Unmarshal(medal[1], &ev.MedalName)
+		ev.MedalName = strings.TrimSpace(ev.MedalName)
+	}
+	if 7 < len(info) {
+		_ = json.Unmarshal(info[7], &ev.Guard)
+	}
+	if wealth := at(16); len(wealth) >= 1 {
+		_ = json.Unmarshal(wealth[0], &ev.WealthLevel)
+	}
 }
