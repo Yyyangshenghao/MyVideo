@@ -1,7 +1,7 @@
 {
   "name": "MyVideo",
   "identifier": "dev.myvideo.app",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "out": "build.noindex",
   "windows": {
     "installerInclude": "packaging/installer.nsh"
