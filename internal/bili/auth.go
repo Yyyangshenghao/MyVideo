@@ -308,8 +308,9 @@ func extractSessionCookies(cookies []*http.Cookie, callbackURL string) Session {
 func (c *Client) NavAccount(ctx context.Context) (Account, bool, error) {
 	cookie := c.cookieHeader(ctx)
 	var resp struct {
-		Code int `json:"code"`
-		Data struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
 			IsLogin   bool      `json:"isLogin"`
 			MID       flexInt64 `json:"mid"`
 			Uname     string    `json:"uname"`
@@ -349,6 +350,12 @@ func (c *Client) NavAccount(ctx context.Context) (Account, bool, error) {
 		}
 	}
 
+	// Only -101, or a plain answer of "not logged in", says the session is
+	// gone; a risk check (-352, -412) or a passing fault must not log the
+	// user out and delete what they scanned in with.
+	if resp.Code != 0 && resp.Code != -101 {
+		return Account{}, false, &apiError{Code: resp.Code, Message: strings.TrimSpace(resp.Message)}
+	}
 	if resp.Code != 0 || !resp.Data.IsLogin || resp.Data.MID <= 0 {
 		if c.LoggedIn() {
 			c.clearSession()

@@ -242,7 +242,7 @@ func (pw *playerWindow) chatSender() (site.DanmakuSender, vod.Auth) {
 // connecting again when it drops. It runs once, for a site that has a chat.
 func (pw *playerWindow) startChat(d *site.Detail) {
 	r := pw.chatReader()
-	if r == nil || pw.chatCancel != nil {
+	if r == nil || pw.chatCancel != nil || pw.closed { // closed: OnClosed would never cancel it
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())

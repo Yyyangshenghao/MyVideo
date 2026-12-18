@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -655,6 +656,19 @@ func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) {
 	})
 }
 
+// errNoCategories is a site's areas read with none in them: shown as an
+// error with 重试, as a nil st.cats with no error would be read again at
+// once, frame after frame.
+var errNoCategories = errors.New("暂时没有分区")
+
+// catsRead keeps what reading the site's areas gave.
+func (st *siteState) catsRead(cats []site.Category, err error) {
+	if err == nil && len(cats) == 0 {
+		cats, err = nil, errNoCategories
+	}
+	st.cats, st.catsErr, st.catsBusy = cats, err, false
+}
+
 func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 	t := c.Theme()
 	if st.cats == nil {
@@ -674,7 +688,7 @@ func (a *App) areas(c *ui.Context, s site.Site, st *siteState) {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
 					cats, err := s.Categories(ctx)
-					a.win.Update(func() { st.cats, st.catsErr, st.catsBusy = cats, err, false })
+					a.win.Update(func() { st.catsRead(cats, err) })
 				}()
 			}
 		})

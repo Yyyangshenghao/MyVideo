@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,6 +76,51 @@ type hudSite struct{ site.Site }
 func (hudSite) ID() string   { return "huya" }
 func (hudSite) Name() string { return "虎牙" }
 
+// mainQueue stands for a window's Update in a test: what a goroutine hands
+// it runs later on the test's own goroutine (wait, run), as on the window's
+// main thread, never on the goroutine beside a frame being built.
+// Running it at once there, as func(f func()) { f() } does, races.
+type mainQueue struct {
+	mu sync.Mutex
+	fs []func()
+	ch chan struct{}
+}
+
+func (q *mainQueue) update(f func()) {
+	q.mu.Lock()
+	q.fs = append(q.fs, f)
+	if q.ch != nil {
+		close(q.ch)
+		q.ch = nil
+	}
+	q.mu.Unlock()
+}
+
+// run runs what was handed so far.
+func (q *mainQueue) run() {
+	q.mu.Lock()
+	fs := q.fs
+	q.fs = nil
+	q.mu.Unlock()
+	for _, f := range fs {
+		f()
+	}
+}
+
+// wait waits for something to be handed, then runs what was.
+func (q *mainQueue) wait() {
+	q.mu.Lock()
+	if len(q.fs) == 0 {
+		ch := make(chan struct{})
+		q.ch = ch
+		q.mu.Unlock()
+		<-ch
+	} else {
+		q.mu.Unlock()
+	}
+	q.run()
+}
+
 // hudScenario is a player window's stage, built as its window builds it.
 type hudScenario struct {
 	name  string
@@ -97,10 +143,14 @@ func videoScenario(t *testing.T, name string, swipe, sidebar, danmaku bool) hudS
 		l.items = []vod.Video{v, {ID: "v2"}}
 		vw.swipe = &swipeQueue{list: l, ready: map[string]*readyVideo{}}
 	}
+	var main mainQueue
 	if danmaku {
-		vw.danmaku = newDanmakuLayer(context.Background(), p, "p1", &a.danmaku, func(f func()) { f() })
+		vw.danmaku = newDanmakuLayer(context.Background(), p, "p1", &a.danmaku, main.update)
+		vw.danmaku.want(0)
+		main.wait() // the first segment read before the window shows, as it flies from the start
 	}
 	return hudScenario{name: name, w: hudTestW, h: 720, view: func(c *ui.Context) {
+		main.run()
 		c.SetTheme(appTheme)
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
 	}}

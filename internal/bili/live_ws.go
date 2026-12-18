@@ -329,32 +329,48 @@ func (c *Client) liveConnect(ctx context.Context, roomID int64, onEvent func(Liv
 			}
 		}()
 
-		for {
-			_, data, err := conn.Read(wsCtx)
-			if err != nil {
-				return
-			}
-			frames, err := decodeLiveFrames(data)
-			if err != nil {
-				continue
-			}
-			for _, f := range frames {
-				switch f.op {
-				case liveOpHeartbeatReply:
-					if len(f.body) >= 4 && onEvent != nil {
-						pop := binary.BigEndian.Uint32(f.body[:4])
-						onEvent(LiveEvent{Kind: LiveEventPopularity, Popularity: pop})
-					}
-				case liveOpCommand:
-					if ev, ok := parseLiveCommand(f.body); ok && onEvent != nil {
-						onEvent(ev)
-					}
-				}
-			}
-		}
+		readLive(wsCtx, conn, liveReadIdle, onEvent)
 	}()
 
 	return stop, done, nil
+}
+
+// liveReadIdle is how long the connection may stay silent before it is taken
+// for dead: the server answers each heartbeat (every liveHeartbeatInterval),
+// so this is two and a half of them missed. A half-open connection (the
+// network changed, a NAT forgot it) takes heartbeats into the kernel's
+// buffer without error and is otherwise never read from again.
+const liveReadIdle = liveHeartbeatInterval * 5 / 2
+
+// readLive hands conn's events to onEvent until it fails, ctx ends, or
+// nothing comes for idle; returning, the caller closes it and its listener
+// connects again.
+func readLive(ctx context.Context, conn *websocket.Conn, idle time.Duration, onEvent func(LiveEvent)) {
+	for {
+		rctx, cancel := context.WithTimeout(ctx, idle)
+		_, data, err := conn.Read(rctx)
+		cancel()
+		if err != nil {
+			return
+		}
+		frames, err := decodeLiveFrames(data)
+		if err != nil {
+			continue
+		}
+		for _, f := range frames {
+			switch f.op {
+			case liveOpHeartbeatReply:
+				if len(f.body) >= 4 && onEvent != nil {
+					pop := binary.BigEndian.Uint32(f.body[:4])
+					onEvent(LiveEvent{Kind: LiveEventPopularity, Popularity: pop})
+				}
+			case liveOpCommand:
+				if ev, ok := parseLiveCommand(f.body); ok && onEvent != nil {
+					onEvent(ev)
+				}
+			}
+		}
+	}
 }
 
 // danmakuBadges reads, from a DANMU_MSG's info, what the chat shows of its

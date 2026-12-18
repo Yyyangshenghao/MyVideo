@@ -75,6 +75,12 @@ func (vw *videoWindow) stageInput(ev ui.InputEvent, w, h float32) bool {
 		if !d.on {
 			return false
 		}
+		if ev.Button < 0 {
+			// No button is down: the press went to a control on the stage,
+			// whose release the stage never had. It is over.
+			vw.stageInput(ui.InputEvent{Kind: ui.InputPointerUp, Canceled: true}, w, h)
+			return false
+		}
 		d.dx, d.dy = ev.X-d.x0, ev.Y-d.y0
 		if sw := vw.embed; sw != nil {
 			d.dy -= sw.lastY - d.scroll0 // the page moved up under the pointer by as much

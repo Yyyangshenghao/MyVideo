@@ -1427,11 +1427,16 @@ func (c *Client) Feed() ([]Video, error) {
 // are dropped and can make up a whole page.
 type Pager[T any] func() ([]T, error)
 
+// maxEmptyFetches is how many pages in a row may come empty, each saying
+// more follow, before a Pager takes the list to be at its end: a list whose
+// cursor stops moving would otherwise be asked again for ever.
+const maxEmptyFetches = 8
+
 // pager makes a Pager of fetch, which returns a page and whether more follow.
 func pager[T any](fetch func() ([]T, bool, error)) Pager[T] {
 	done := false
 	return func() ([]T, error) {
-		for !done {
+		for empty := 0; !done; {
 			page, more, err := fetch()
 			if err != nil {
 				return nil, err
@@ -1439,6 +1444,9 @@ func pager[T any](fetch func() ([]T, bool, error)) Pager[T] {
 			done = !more
 			if len(page) > 0 {
 				return page, nil
+			}
+			if empty++; empty >= maxEmptyFetches {
+				done = true
 			}
 		}
 		return nil, nil
@@ -1832,8 +1840,9 @@ func (c *Client) posts(secUID, strategy string) Pager[Video] {
 		if err := c.getJSON("/aweme/v1/web/aweme/post/", q, &r); err != nil {
 			return nil, false, err
 		}
+		more := r.HasMore != 0 && r.Cursor != cursor // a cursor that stays is the end, as in Liked
 		cursor = r.Cursor
-		return videos(r.List), r.HasMore != 0, nil
+		return videos(r.List), more, nil
 	})
 }
 
@@ -2198,7 +2207,7 @@ var Tabs = []Tab{{0, "全部"}, {100000, "公开课"}, {300205, "游戏"}, {3002
 
 // Picks pages through 精选's videos of the tab with the given ID, 0 for all.
 func (c *Client) Picks(tab int) Pager[Video] {
-	n := 0
+	n, empty := 0, 0
 	return pager(func() ([]Video, bool, error) {
 		n++
 		q := fmt.Sprintf("module_id=3003101&count=20&refresh_index=%d&refer_type=10&pull_type=%d&awemePcRecRawData=%%7B%%22is_client%%22%%3Afalse%%7D", n, min(n-1, 1)*2)
@@ -2212,7 +2221,13 @@ func (c *Client) Picks(tab int) Pager[Video] {
 		if err := c.callJSON("POST", "/aweme/v2/web/module/feed/", q, "", &r); err != nil {
 			return nil, false, err
 		}
-		return videos(r.List), r.HasMore != 0, nil
+		// It says more come nearly always: a few empty answers in a row is the end.
+		if len(r.List) == 0 {
+			empty++
+		} else {
+			empty = 0
+		}
+		return videos(r.List), r.HasMore != 0 && empty < 3, nil
 	})
 }
 

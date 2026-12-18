@@ -148,3 +148,26 @@ func TestStageDoubleClick(t *testing.T) {
 	}
 	_ = vw
 }
+
+// A click on a control over the stage, whose release the stage does not
+// get, leaves no drag behind: the pointer moving after it, no button
+// down, moves nothing.
+func TestStageClickOnControlLeavesNoDrag(t *testing.T) {
+	vw, sw, tt := dragPage(t)
+	tt.Move(600, 400) // the HUD shows
+	tt.Frame()
+	r, ok := tt.Find("播放（空格）")
+	if !ok {
+		t.Fatal("no play button on the stage")
+	}
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	tt.ClickAt(x, y)
+	tt.Frame()
+	for k := float32(1); k <= 4; k++ {
+		tt.Move(x, y-80*k)
+		tt.Frame()
+	}
+	if vw.drag.on || sw.dragging || sw.scroll.Y != 0 {
+		t.Fatalf("no button down, yet a drag: on %v, page dragging %v at %v", vw.drag.on, sw.dragging, sw.scroll.Y)
+	}
+}

@@ -95,12 +95,10 @@ func (f *coverFeed) run(preload func(...string), sleep func(time.Duration)) {
 	}
 }
 
-// preloadCovers has the covers of a page just read downloaded to disk
-// before the grid scrolls to them, so that they show at once rather than
-// fade in late; of a first page (later false), those after the first
-// screen, which load as they show anyway. They are sized as the cards
-// show them, at coverSide, so that the cards find them.
-func preloadCovers(list []string, later bool) {
+// coversToPreload is what preloadCovers has downloaded of list. As each
+// call takes the place of what waits from the one before, a page's covers
+// are to be handed in one call, never one at a time.
+func coversToPreload(list []string, later bool) []string {
 	if !later {
 		list = list[min(firstScreen, len(list)):]
 	}
@@ -110,6 +108,16 @@ func preloadCovers(list []string, later bool) {
 			urls = append(urls, sized(u, coverSide))
 		}
 	}
+	return urls
+}
+
+// preloadCovers has the covers of a page just read downloaded to disk
+// before the grid scrolls to them, so that they show at once rather than
+// fade in late; of a first page (later false), those after the first
+// screen, which load as they show anyway. They are sized as the cards
+// show them, at coverSide, so that the cards find them.
+func preloadCovers(list []string, later bool) {
+	urls := coversToPreload(list, later)
 	startCovers.Do(func() {
 		go coverQueue.run(netimage.Preload, time.Sleep)
 	})

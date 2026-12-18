@@ -65,6 +65,7 @@ type playerWindow struct {
 
 	chat       *liveDanmaku
 	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
+	closed     bool               // the window is closed: nothing may start for it now
 	dmDraft    string             // the danmaku being typed
 	sending    bool
 	typing     bool
@@ -93,6 +94,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 	watchFrame(pw.win)
 	pw.seq = a.track(pw)
 	pw.win.OnClosed(func() {
+		pw.closed = true
 		if pw.saveTimer != nil {
 			pw.saveTimer.Stop()
 		}
@@ -147,27 +149,23 @@ func (pw *playerWindow) load(line int) {
 		line = 0
 	}
 	go func() {
-		var err error
 		if detail == nil {
 			pw.setStatus("正在读取直播间…")
-			if detail, err = pw.site.Detail(ctx, pw.room.ID); err != nil {
-				pw.fail(ctx, err)
-				return
-			}
-			if qualities, err = pw.site.Qualities(ctx, detail); err != nil {
-				pw.win.Update(func() { pw.detail = detail; pw.win.SetTitle(pw.title()); pw.startChat(detail) })
-				pw.fail(ctx, err)
-				return
-			}
-			if !hasQuality(qualities, quality) { // the first read, or what was chosen is gone
-				quality = pickLiveQuality(qualities, pref)
-			}
 		}
-		q := qualities[0]
-		for _, c := range qualities {
-			if c.Name == quality {
-				q = c
+		var q site.Quality
+		var err error
+		if detail, qualities, quality, q, err = readRoom(ctx, pw.site, pw.room.ID, detail, qualities, quality, pref); err != nil {
+			if d := detail; d != nil {
+				pw.win.Update(func() {
+					if ctx.Err() == nil {
+						pw.detail = d
+						pw.win.SetTitle(pw.title())
+						pw.startChat(d)
+					}
+				})
 			}
+			pw.fail(ctx, err)
+			return
 		}
 		if len(stream.URLs) == 0 {
 			if stream, err = pw.site.Stream(ctx, detail, q); err != nil {
@@ -176,6 +174,9 @@ func (pw *playerWindow) load(line int) {
 			}
 		}
 		pw.win.Update(func() {
+			if ctx.Err() != nil { // closed, or loaded anew
+				return
+			}
 			pw.detail, pw.qualities, pw.quality, pw.stream = detail, qualities, quality, stream
 			pw.win.SetTitle(pw.title())
 			pw.startChat(detail)
@@ -213,6 +214,41 @@ func (pw *playerWindow) load(line int) {
 	}()
 }
 
+// errNoQualities is a room read with no quality to play.
+var errNoQualities = errors.New("直播间没有可播放的清晰度")
+
+// readRoom reads what a load lacks of room id: its detail, then its
+// qualities, and picks the quality to play, quality if there is one so
+// named, else by pref. A load after a failed one has the detail but no
+// qualities, and reads them. On an error it still gives the detail read,
+// for the window's title and chat.
+func readRoom(ctx context.Context, s site.Site, id string, detail *site.Detail, qualities []site.Quality, quality, pref string) (*site.Detail, []site.Quality, string, site.Quality, error) {
+	var err error
+	if detail == nil {
+		if detail, err = s.Detail(ctx, id); err != nil {
+			return nil, nil, quality, site.Quality{}, err
+		}
+	}
+	if len(qualities) == 0 {
+		if qualities, err = s.Qualities(ctx, detail); err != nil {
+			return detail, nil, quality, site.Quality{}, err
+		}
+		if len(qualities) == 0 {
+			return detail, nil, quality, site.Quality{}, errNoQualities
+		}
+	}
+	if !hasQuality(qualities, quality) { // the first read, or what was chosen is gone
+		quality = pickLiveQuality(qualities, pref)
+	}
+	q := qualities[0]
+	for _, c := range qualities {
+		if c.Name == quality {
+			q = c
+		}
+	}
+	return detail, qualities, quality, q, nil
+}
+
 // noteWatched puts the room in 观看记录.
 func (pw *playerWindow) noteWatched() {
 	d, r := pw.detail, pw.room
@@ -242,7 +278,11 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 		go pw.waitLive(ctx)
 		return
 	}
-	pw.win.Update(func() { pw.err, pw.status = err, "" })
+	pw.win.Update(func() {
+		if ctx.Err() == nil { // not a load since stopped, over the one now
+			pw.err, pw.status = err, ""
+		}
+	})
 }
 
 // offlinePoll is how often a window whose streamer is off air asks whether

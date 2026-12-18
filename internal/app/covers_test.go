@@ -1,9 +1,12 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
+
+	"myvideo/internal/vod"
 )
 
 func TestCoverFeedPacesNearestFirst(t *testing.T) {
@@ -41,5 +44,19 @@ func TestCoverFeedNewPageReplacesAndWaits(t *testing.T) {
 	}
 	if !slices.Equal(slept, []time.Duration{coverHeadStart, coverPace, coverHeadStart, coverPace}) {
 		t.Fatalf("slept %v", slept)
+	}
+}
+
+// A shelf's folder covers past the first screen are preloaded, handed as
+// one page: handed one at a time, each was taken for a first page of one,
+// so none was, and each emptied the queue of the page before.
+func TestShelfCoversPreloaded(t *testing.T) {
+	var fs []vod.Folder
+	for i := range firstScreen + 5 {
+		fs = append(fs, vod.Folder{Cover: fmt.Sprintf("https://i0.hdslb.com/f%d.jpg", i)})
+	}
+	fs = append(fs, vod.Folder{}) // one with no cover
+	if got := coversToPreload(shelfCovers(fs), false); len(got) != 5 {
+		t.Fatalf("preloads %d covers of %d folders, want the 5 past the first screen: %v", len(got), len(fs), got)
 	}
 }

@@ -664,6 +664,17 @@ func (a *App) listTail(c *ui.Context, st *vodState, l *videoList, end string) {
 
 // ---- 收藏: a shelf of folders ----
 
+// shelfCovers are the covers of a shelf's folders, a page's to preload:
+// handed one at a time, each left none (the first screen's are not
+// preloaded) and took the place of the covers the page before waited on.
+func shelfCovers(fs []vod.Folder) []string {
+	covers := make([]string, 0, len(fs))
+	for _, f := range fs {
+		covers = append(covers, f.Cover)
+	}
+	return covers
+}
+
 // loadShelf reads the folders of feed f, once.
 func (a *App) loadShelf(st *vodState, f vod.Feed, fb vod.FolderBrowser, sh *shelfState) {
 	if sh.loaded || sh.loading {
@@ -680,11 +691,7 @@ func (a *App) loadShelf(st *vodState, f vod.Feed, fb vod.FolderBrowser, sh *shel
 				return
 			}
 			sh.loading, sh.loaded, sh.folders, sh.err = false, err == nil, fs, err
-			for _, f := range fs {
-				if f.Cover != "" {
-					preloadCovers([]string{f.Cover}, false)
-				}
-			}
+			preloadCovers(shelfCovers(fs), false)
 		})
 	}()
 }
