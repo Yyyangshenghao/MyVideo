@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -59,6 +60,8 @@ type App struct {
 	quality         map[string]string // 默认清晰度 by platform id: one of defaultQualities
 	liveQuality     map[string]string // 直播默认清晰度 by platform id: one of liveQualities
 	saver           bool              // live rooms behind the one in front play at their least quality
+	timeshift       bool              // 直播回看: live rooms record what they play (timeshift.go)
+	shiftDir        string            // where they record; "" the cache folder's, tests' own
 	autoplay        string            // 播完后: one of autoplayChoices
 	inPlace         managed           // what opens now takes the place of this window (autoplay)
 	returnMain      bool              // 关闭播放窗口后打开主窗口: the last player closing brings the browser back
@@ -103,6 +106,9 @@ type App struct {
 	follow followWatch
 
 	upd updates // checking for new versions and installing them (update.go)
+
+	// replayOpener opens a 直播回看 replay in tests; nil opens it for real.
+	replayOpener func(ctx context.Context, u string) (*streamPlayer, error)
 }
 
 // overlay is what floats over the browser: the switcher's menu, 我的, a
@@ -194,6 +200,7 @@ func Run() error {
 		return nil
 	}
 	startLog(logDir()) // after the lock: a second instance would rotate the first's log
+	clearTimeshifts()  // after the lock too: what a run before left recorded
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		mygo.App.Focus()
@@ -300,5 +307,7 @@ func Run() error {
 			a.watchLog.flush()
 		})
 	})
-	return mygo.App.Run()
+	err = mygo.App.Run()
+	clearTimeshifts() // the windows deleted theirs as they closed; whatever is left
+	return err
 }

@@ -16,7 +16,7 @@ go run .                       # 不经 MyGo CLI 直接跑
 go run . <链接>                # 启动后直接打开直播间 / 视频链接
 ```
 
-数据文件夹是 `os.UserConfigDir()/MyVideo/`（macOS 为 `~/Library/Application Support/MyVideo/`），里面有各平台的登录、`settings.json`、日志 `logs/`（`app.log`、崩溃时的 `crash.log`，开发监控的报告在 `logs/dev/`）。
+数据文件夹是 `os.UserConfigDir()/MyVideo/`（macOS 为 `~/Library/Application Support/MyVideo/`），里面有各平台的登录、`settings.json`、日志 `logs/`（`app.log`、崩溃时的 `crash.log`，开发监控的报告在 `logs/dev/`）。开启「直播回看」后，直播录制写在 `os.UserCacheDir()/MyVideo/timeshift/`（每个直播间一个子文件夹；最多回看 30 分钟，所有直播间合计上限 7 GB，磁盘至少留 2 GB 空闲，不够时删最旧的、再不够就停录；等待写盘的内存上限 64 MB）。关窗、退出、下次启动都会删，且只删 `room-*` 文件夹里的 `*.seg` 和删空的文件夹，别的文件一律不动；Windows 卸载器按同样规则删（`packaging/installer.nsh`，由 `mygo.json` 的 `windows.installerInclude` 引入）。
 
 ## 目录与分层
 
@@ -42,7 +42,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 主窗口 | `browser.go`、`vodbrowser.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go` |
 | 主窗口各页 | 我的 `mine.go`、`minepages.go`，关注 `follows.go`，观看记录 `history.go`、`watchlog.go`，搜索记录 `searches.go`、热搜与联想 `searchaids.go` |
 | 图片 | 封面与头像加载 `covers.go`、`pictures.go`，平台 logo `logos.go` |
-| 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go` |
+| 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go`、直播回看 `timeshift.go`（录制与回放在 `internal/media/timeshift.go`） |
 | 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`、红绿灯 `lights_*.go` |
 | 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、`comments.go`、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
 | 抖音刷视频 | `swipe.go`、右侧按钮列 `actionrail.go`、左下文案 `caption.go` |

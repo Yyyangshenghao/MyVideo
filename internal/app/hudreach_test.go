@@ -263,6 +263,30 @@ func liveScenario(t *testing.T) hudScenario {
 	}}
 }
 
+// liveReplayScenario is the live window playing 直播回看 15 s behind, its
+// way back to the room among the controls.
+func liveReplayScenario(t *testing.T) hudScenario {
+	a := &App{}
+	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
+		volume: 1, player: fakePlayer(false), chat: newLiveDanmaku(&a.danmaku), behind: 15 * time.Second,
+		shift: &fakeRecording{span: time.Minute}}
+	return hudScenario{name: "直播窗口·回看", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		pw.stage(c)
+	}}
+}
+
+// livePausedScenario is the live window paused, its picture stopped.
+func livePausedScenario(t *testing.T) hudScenario {
+	a := &App{}
+	pw := &playerWindow{app: a, key: "huya/1", site: hudSite{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
+		volume: 1, paused: true, still: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 16, 9))), chat: newLiveDanmaku(&a.danmaku)}
+	return hudScenario{name: "直播窗口·暂停", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		pw.stage(c)
+	}}
+}
+
 // liveSideScenario is the live window with its chat listed beside it.
 func liveSideScenario(t *testing.T) hudScenario {
 	a := &App{vods: []*vodState{{p: chatVOD{hudVOD{id: "huya"}}}}}
@@ -326,6 +350,8 @@ func TestHUDControlsReachable(t *testing.T) {
 		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
 		liveScenario(t),
 		liveSideScenario(t),
+		liveReplayScenario(t),
+		livePausedScenario(t),
 		liveCardScenario(t),
 		roomScenario(t, false),
 		roomScenario(t, true),
@@ -339,6 +365,8 @@ func TestHUDControlsReachable(t *testing.T) {
 		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
 		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
 		"直播窗口":        {"回到主窗口"},
+		"直播窗口·暂停":     {"继续播放", "播放（空格）", "回到主窗口"},
+		"直播窗口·回看":     {"进度", "回到直播", "回到主窗口"},
 		"直播窗口·侧栏":     {"回到主窗口", "关闭侧栏", "侧栏：直播弹幕", "关闭弹幕（D）"},
 		"抖音刷视频·直播·侧栏": {"暂停", "下一条（↓）", "进入直播间", "关闭侧栏", "侧栏"},
 		"抖音刷视频·直播间":   {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},

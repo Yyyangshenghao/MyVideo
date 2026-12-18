@@ -294,6 +294,11 @@ func toggleMute(b *barState, muted *bool, volume *float64, set func(muted bool, 
 // pointer on it and a knob at the position, and the time under the pointer
 // above it. A press or a drag moves the video there, seek on the release.
 func seekBar(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool, seek func(time.Duration)) {
+	seekBarTip(c, b, pos, dur, enabled, clock, seek)
+}
+
+// seekBarTip is seekBar whose time under the pointer tip tells.
+func seekBarTip(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool, tip func(time.Duration) string, seek func(time.Duration)) {
 	bar := ui.Box(c.Key("bar-seek")).Height(16).Cursor(ui.CursorPointer).Label("进度")
 	w := bar.Bounds().W
 	frac := func(x float32) float32 {
@@ -356,7 +361,7 @@ func seekBar(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool, s
 			x := max(0, min(w-tipW, w*pointer-tipW/2))
 			ui.Box(c.Key("tip")).Absolute().Bottom(18).Left(x).Width(tipW).Height(22).Radius(6).Center().
 				Background(ui.RGBA(0, 0, 0, 0.72)).PassThrough().Children(func() {
-				ui.Text(c, clock(time.Duration(float64(dur)*float64(pointer)))).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia)
+				ui.Text(c, tip(time.Duration(float64(dur)*float64(pointer)))).FontSize(12).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia)
 			})
 		})
 	}

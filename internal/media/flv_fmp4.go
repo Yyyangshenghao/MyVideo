@@ -274,6 +274,11 @@ func (p *flvPlan) addFrag(s flvSeg) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.segs = append(p.segs, s)
+	if p.started || p.caught {
+		// Not the GOP cache a CDN sends on connecting: the seconds before
+		// it, which a reconnect would record twice.
+		p.recordLocked(s)
+	}
 	drop := len(p.segs) - fragWindow
 	if !p.started {
 		start := p.startSeq

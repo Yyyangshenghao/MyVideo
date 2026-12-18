@@ -41,18 +41,26 @@ func (pw *playerWindow) saveSoon() {
 		}
 		pw.win.Update(func() {
 			pw.saveTimer = nil
-			a := pw.app
-			if !a.saver || a.lastPlayer == managed(pw) || pw.saving || pw.player == nil || len(pw.qualities) < 2 {
-				return
-			}
-			least := pw.qualities[len(pw.qualities)-1].Name
-			if least == pw.quality {
+			least, ok := pw.saveTo()
+			if !ok {
 				return
 			}
 			pw.chosenQuality, pw.quality, pw.saving = pw.quality, least, true
 			pw.load(-1)
 		})
 	})
+}
+
+// saveTo is the quality pw is to save at now, its least; false for none:
+// 后台直播省流 off, in front, not playing, a replay (直播回看, which is not
+// taken back to the room to save), or at its least already.
+func (pw *playerWindow) saveTo() (string, bool) {
+	a := pw.app
+	if !a.saver || a.lastPlayer == managed(pw) || pw.saving || pw.player == nil || pw.behind > 0 || len(pw.qualities) < 2 {
+		return "", false
+	}
+	least := pw.qualities[len(pw.qualities)-1].Name
+	return least, least != pw.quality
 }
 
 // unsave has pw play at the quality it played at before it saved, and
@@ -68,7 +76,7 @@ func (pw *playerWindow) unsave() {
 	pw.saving = false
 	if pw.chosenQuality != "" && pw.chosenQuality != pw.quality {
 		pw.quality = pw.chosenQuality
-		if !pw.paused {
+		if !pw.paused && pw.behind == 0 { // a replay plays on; the room comes back at it
 			pw.load(-1)
 		}
 	}

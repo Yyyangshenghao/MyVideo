@@ -279,6 +279,7 @@ type prefs struct {
 	Live     map[string]string `json:"liveQualities,omitempty"`     // 直播默认清晰度 by platform; none 最高
 	Sound    soundPrefs        `json:"sound,omitzero"`              // the volume, muted and speed the last player was left at
 	Saver    bool              `json:"backgroundSaver,omitempty"`   // 后台直播省流
+	Shift    bool              `json:"liveTimeshift,omitempty"`     // 直播回看
 	Autoplay string            `json:"autoplay,omitempty"`          // 播完后
 	Tray     bool              `json:"tray,omitempty"`              // 菜单栏图标
 	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`            // 弹幕, for every platform
@@ -327,6 +328,7 @@ func (a *App) applyPrefs(pr prefs) {
 		a.liveQuality = map[string]string{}
 	}
 	a.sound, a.saver, a.autoplay, a.trayOn = pr.Sound, pr.Saver, pr.Autoplay, pr.Tray
+	a.timeshift = pr.Shift
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
 	a.returnMain = !pr.NoReturn
@@ -370,7 +372,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

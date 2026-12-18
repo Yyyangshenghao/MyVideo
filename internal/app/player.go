@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
 
 	"myvideo/internal/site"
 )
@@ -48,6 +50,11 @@ type playerWindow struct {
 
 	cancel context.CancelFunc // the load in flight
 
+	// The picture a pause stopped at: the player paused until its
+	// snapshot is taken (frozen), then the snapshot (still).
+	frozen *streamPlayer
+	still  *ui.Bitmap
+
 	// Dropping streams: drops in a row back off (reconnectWait), and a
 	// streamer gone off air is waited for.
 	drops    int       // the stream's drops since it last played a while
@@ -59,6 +66,18 @@ type playerWindow struct {
 	saving        bool        // it plays at its least quality, being behind
 	chosenQuality string      // the quality it played at before it saved
 	saveTimer     *time.Timer // the save waiting saverAfter
+
+	// 直播回看 (timeshift.go): the recording, nil with it off; how far
+	// behind the room what plays is, 0 for the room itself; when it was
+	// paused, zero unless a pause is to play on from where it paused; the
+	// keys pressed in a row, waiting to play.
+	shift        recording
+	behind       time.Duration
+	pausedAt     time.Time
+	shiftTarget  time.Duration
+	shiftPending bool
+	shiftTimer   *time.Timer
+	post         func(func()) // runs on the main thread: the window's Update, a test's queue
 
 	surface nativeSurface // where its picture's layer shows
 	pip     pipState      // 小窗: what it was before
@@ -100,6 +119,7 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		}
 		a.untrack(pw)
 		pw.stop()
+		pw.dropRecording()
 		if pw.chatCancel != nil {
 			pw.chatCancel()
 		}
@@ -131,6 +151,11 @@ func (pw *playerWindow) stop() {
 		pw.player.Close()
 		pw.player = nil
 	}
+	if pw.frozen != nil {
+		pw.frozen.Close()
+		pw.frozen = nil
+	}
+	pw.still = nil
 }
 
 // load (re)starts playback: the room's detail and qualities the first time,
@@ -141,6 +166,8 @@ func (pw *playerWindow) load(line int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.cancel = cancel
 	pw.err, pw.paused, pw.offline = nil, false, false
+	pw.behind, pw.pausedAt = 0, time.Time{}
+	shift := pw.recorder()
 	detail, qualities, quality := pw.detail, pw.qualities, pw.quality
 	pref := pw.app.liveQualityFor(pw.site.ID())
 	stream := pw.stream
@@ -184,7 +211,7 @@ func (pw *playerWindow) load(line int) {
 		for i := line; i < len(stream.URLs); i++ {
 			pw.setStatus(fmt.Sprintf("正在连接线路 %d/%d…", i+1, len(stream.URLs)))
 			lctx, lcancel := context.WithTimeout(ctx, lineTimeout)
-			p, err := openStream(lctx, stream.URLs[i], stream.Headers, true)
+			p, err := openLive(lctx, stream.URLs[i], stream.Headers, shift)
 			lcancel()
 			if ctx.Err() != nil {
 				if p != nil {
@@ -450,10 +477,19 @@ func (pw *playerWindow) picture(c *ui.Context) {
 			pw.win.ToggleFullScreen()
 		}
 		if err := p.Err(); err != nil {
+			if pw.behind > 0 { // the replay stopped: the recording did, or went
+				log.Printf("%s replay: %v", pw.key, err)
+				pw.goLive()
+				return
+			}
 			// The line stopped: try the next one, then from the first.
 			log.Printf("%s line %d: %v", pw.key, pw.line+1, err)
 			pw.dropped()
 		}
+		return
+	}
+	if pw.paused && (pw.frozen != nil || pw.still != nil) {
+		pw.stillView(c)
 		return
 	}
 	stageWait(c, pw.room.Cover, func() {
@@ -485,9 +521,23 @@ func (pw *playerWindow) controls(c *ui.Context) {
 	b := &pw.bar
 	canDm := pw.chatReader() != nil
 	pw.typing = false
+	if pos, dur, ok := pw.shiftBar(); ok { // 直播回看: full at the room
+		seekBarTip(c, b, pos, dur, true, func(at time.Duration) string {
+			if dur-at < shiftNear {
+				return "直播"
+			}
+			return "-" + clock(dur-at)
+		}, func(at time.Duration) { pw.shiftTo(dur - at) })
+	}
 	barRow(c, b, func() {
-		// Always: play, the state, the volume, reload, full screen.
-		fit := newBarFit(b, 38+8+96+34*4+4*7)
+		// Always: play, the state, the volume, reload, full screen; and
+		// back to the room while a replay shows.
+		base := float32(38 + 8 + 96 + 34*4 + 4*7)
+		shifted := pw.shifted()
+		if shifted {
+			base += 34 + 7
+		}
+		fit := newBarFit(b, base)
 		showDm := canDm && fit.take(38)
 		showDmSet := showDm && fit.take(38)
 		showQuality := len(pw.qualities) > 1 && fit.take(84)
@@ -500,13 +550,23 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		barGap(c)
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 			switch {
+			case pw.player != nil && pw.behind > 0:
+				ui.Text(c, "回看 -"+clock(pw.behind)).FontSize(12).FontWeight(700).TextColor(colOnMedia).SingleLine()
 			case pw.player != nil:
 				ui.Box(c).Size(7, 7).Radius(4).Background(colLive)
 				ui.Text(c, "直播中").FontSize(12).FontWeight(700).TextColor(colOnMedia).SingleLine()
+			case pw.paused && shifted:
+				ui.Text(c, "已暂停 -"+clock(pw.behindNow())).FontSize(12).FontWeight(700).TextColor(colOnMediaMuted).SingleLine()
 			case pw.paused:
 				ui.Text(c, "已暂停").FontSize(12).FontWeight(700).TextColor(colOnMediaMuted).SingleLine()
 			}
 		})
+		if shifted {
+			if iconButton(c.Key("golive"), iconNext, "回到直播", nil).Clicked() {
+				pw.dropPending()
+				pw.goLive()
+			}
+		}
 		if showLine {
 			n := len(pw.stream.URLs)
 			names := make([]string, n)
@@ -557,6 +617,70 @@ func (pw *playerWindow) controls(c *ui.Context) {
 	})
 }
 
+// stillView is the picture a pause stopped at, the way on over it.
+func (pw *playerWindow) stillView(c *ui.Context) {
+	var pic ui.Element
+	if pw.frozen != nil {
+		pic = pw.surface.picture(c, pw.frozen, true)
+	} else {
+		pic = ui.Image(c.Key("still"), pw.still).Fit(ui.Contain).Fill()
+	}
+	if pic.DoubleClicked() {
+		pw.win.ToggleFullScreen()
+	}
+	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
+		if iconPill(c.Key("resume"), iconPlay, "继续播放", true).Clicked() {
+			pw.setPlaying(true)
+		}
+	})
+}
+
+// pauseHere pauses the room at the picture it shows: the player stops, a
+// snapshot of it taken off the main thread stands for it, and the stream
+// is let go of, as 直播回看 records on.
+func (pw *playerWindow) pauseHere() {
+	p := pw.player
+	pw.player = nil // the stop below lets go of the rest, not of it
+	pw.stop()
+	if p == nil {
+		return
+	}
+	p.Pause()
+	pw.frozen = p
+	go func() {
+		img, err := p.live.Snapshot()
+		if err == nil && img != nil {
+			img = stillSize(img)
+		}
+		pw.update(func() {
+			if pw.frozen != p { // played on, or closed, meanwhile
+				return
+			}
+			pw.frozen = nil
+			p.Close()
+			if err == nil && img != nil {
+				pw.still = ui.NewBitmap(img)
+			}
+		})
+	}()
+}
+
+// stillMax is the widest a paused picture is kept: a 4K one would hold
+// 33 MB a paused window, 8 MB at this.
+const stillMax = 1920
+
+// stillSize is img no wider than stillMax.
+func stillSize(img *image.RGBA) *image.RGBA {
+	b := img.Bounds()
+	if b.Dx() <= stillMax {
+		return img
+	}
+	h := b.Dy() * stillMax / b.Dx()
+	out := image.NewRGBA(image.Rect(0, 0, stillMax, max(h, 1)))
+	xdraw.ApproxBiLinear.Scale(out, out.Bounds(), img, b, xdraw.Src, nil)
+	return out
+}
+
 // setSound plays the stream muted or not, at volume.
 func (pw *playerWindow) setSound(muted bool, volume float64) {
 	pw.app.rememberSound(muted, volume)
@@ -574,7 +698,11 @@ func (pw *playerWindow) togglePlay() {
 	}
 	if pw.playing() {
 		pw.setPlaying(false)
-		pw.bar.say(iconPause, "已暂停")
+		if pw.shifted() { // 直播回看: it plays on from here
+			pw.bar.say(iconPause, "已暂停，继续时接着看")
+		} else {
+			pw.bar.say(iconPause, "已暂停")
+		}
 	} else {
 		pw.setPlaying(true)
 		pw.bar.say(iconPlay, "")
@@ -602,6 +730,8 @@ func (pw *playerWindow) keys(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeySpace, pw.togglePlay)
 	c.OnWindowShortcut(0, ui.KeyM, func() { toggleMute(b, &pw.muted, &pw.volume, pw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyF, pw.win.ToggleFullScreen)
+	c.OnWindowShortcut(0, ui.KeyLeft, func() { pw.hud.poke(time.Now()); pw.shiftBy(shiftStep) })
+	c.OnWindowShortcut(0, ui.KeyRight, func() { pw.hud.poke(time.Now()); pw.shiftBy(-shiftStep) })
 	pipKeys(c, pw)
 	if pw.chatReader() != nil {
 		c.OnWindowShortcut(0, ui.KeyD, pw.toggleDanmaku)

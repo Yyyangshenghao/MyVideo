@@ -1,8 +1,12 @@
 package app
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
+	"myvideo/internal/media"
 	"myvideo/internal/vod"
 )
 
@@ -185,6 +189,15 @@ func (a *App) playbackSection(c *ui.Context) {
 				a.saver = on
 				a.savePrefs()
 				a.economize()
+			}
+		})
+		note := fmt.Sprintf("开启后边看边把直播录到磁盘缓存，按 ← 倒退、→ 前进，暂停后从暂停处接着看；每个直播间最多回看 %d 分钟，关闭窗口即删除", int(media.ShiftMaxAge/time.Minute))
+		settingRow(c, "setting-timeshift", "直播回看", note, func() {
+			on := a.timeshift
+			if ui.Switch(c.Key("setting-timeshift-switch"), &on).Label("直播回看").Changed() {
+				a.timeshift = on
+				a.savePrefs()
+				a.syncTimeshift()
 			}
 		})
 	})

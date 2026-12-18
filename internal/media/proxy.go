@@ -63,6 +63,10 @@ type StreamOptions struct {
 	SplitMP4Audio bool
 	// SourceReader uses the Windows file decoder for a VOD that Media Engine rejects.
 	SourceReader bool
+	// Timeshift records a live stream the proxy cuts into HLS (FLV, MPEG-TS)
+	// for it to be played again behind the room (timeshift.go); a stream
+	// the player fetches as it is, a live HLS, is not recorded.
+	Timeshift *Timeshift
 
 	// Loudness is what the service says of the stream's loudness; with
 	// LoudnessNorm the player levels the stream toward LoudnessTargetLUFS.
@@ -109,6 +113,7 @@ type proxyRoute struct {
 	sabr        *sabrPlan
 	mkvPlan     *mkvPlan
 	flv         *flvPlan
+	shift       *shiftView // a Timeshift's playlist behind the room
 	ctx         context.Context
 	cancel      context.CancelFunc
 
@@ -536,6 +541,11 @@ func (p *streamProxy) registerOptions(ctx context.Context, source string, opts S
 // proxy as host (an IP the player reaches it at) instead of its listen
 // address; "" keeps the listen address.
 func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts StreamOptions, vod bool) (string, func(), error) {
+	if token, ok := p.shiftRoute(source); ok && host == "" {
+		// A Timeshift's playlist is served already: the player plays it as
+		// it is, and lets go of it as it would of its route.
+		return source, func() { p.dropRoute(token) }, nil
+	}
 	if len(opts.DecryptKey) != 0 && len(opts.DecryptKey) != 16 {
 		return "", nil, errors.New("media: decrypt key must be 16 bytes")
 	}
@@ -907,6 +917,23 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 	if ext != ".m3u8" || route.flv != nil || route.mkvPlan != nil || route.plan != nil {
 		route.split = nil
 	}
+	// The route's stream goes on while its player or a Timeshift recording
+	// it holds it.
+	var holds atomic.Int32
+	holds.Store(1)
+	letGo := func() {
+		if holds.Add(-1) == 0 {
+			routeCancel()
+		}
+	}
+	switch {
+	case opts.Timeshift == nil || vod:
+	case route.flv != nil && route.flv.live:
+		holds.Add(1)
+		opts.Timeshift.attach(route.flv, letGo)
+	default: // a line it cannot record: the one it recorded is let go of
+		opts.Timeshift.Detach()
+	}
 	p.mu.Lock()
 	p.routes[token] = route
 	p.mu.Unlock()
@@ -917,7 +944,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 			p.mu.Lock()
 			delete(p.routes, token)
 			p.mu.Unlock()
-			routeCancel()
+			letGo()
 		})
 	}
 	return fmt.Sprintf("http://%s/s/%s/stream%s", addr, token, ext), release, nil
@@ -975,6 +1002,10 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		stop := context.AfterFunc(route.ctx, cancel)
 		defer stop()
 		route.mkvPlan.serve(reqCtx, w, r, leaf)
+		return
+	}
+	if route.shift != nil {
+		route.shift.serve(w, r, leaf)
 		return
 	}
 	if route.flv != nil {

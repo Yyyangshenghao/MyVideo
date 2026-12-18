@@ -78,6 +78,22 @@ func openStream(ctx context.Context, rawURL string, headers map[string]string, n
 	return openMedia(ctx, rawURL, media.StreamOptions{Headers: headers}, false, native)
 }
 
+// openLive opens a live room's stream for a layer as openStream does,
+// recording it into shift, if not nil (直播回看).
+// A line that fails is not recorded on, its stream let go of.
+func openLive(ctx context.Context, rawURL string, headers map[string]string, shift *media.Timeshift) (*streamPlayer, error) {
+	p, err := liveOpener(ctx, rawURL, media.StreamOptions{Headers: headers, Timeshift: shift})
+	if err != nil && shift != nil {
+		shift.Detach()
+	}
+	return p, err
+}
+
+// liveOpener opens a live room's stream for openLive; tests stand in for it.
+var liveOpener = func(ctx context.Context, rawURL string, opts media.StreamOptions) (*streamPlayer, error) {
+	return openMedia(ctx, rawURL, opts, false, true)
+}
+
 // openMedia opens rawURL, a video on demand when vod, and waits for its
 // first picture; native opens it without pixels, for a layer to show,
 // where nativeVideo.

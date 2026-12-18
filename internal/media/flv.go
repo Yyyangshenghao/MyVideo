@@ -595,6 +595,8 @@ type flvPlan struct {
 	inits            [][]byte
 	started, caught  bool
 	keySeq, startSeq int
+
+	shift *Timeshift // records the live segments, if any (timeshift.go)
 }
 
 // newFLVPlan reads the start of the FLV in resp's body, as long as ctx lets
@@ -945,14 +947,30 @@ func (p *flvPlan) addLiveSeg(ch *flvChunk, disc bool) error {
 		seg.data = avcRecoveryFragment(ch, seg.seq)
 	}
 	p.segs = append(p.segs, seg)
+	p.recordLocked(seg)
 	p.dropLocked(len(p.segs) - flvLiveWindow)
 	p.grewLocked()
 	return nil
 }
 
+// recordLocked hands seg, just cut, to the Timeshift recording the plan.
+func (p *flvPlan) recordLocked(seg flvSeg) {
+	if p.shift == nil {
+		return
+	}
+	var init []byte
+	if (p.frag || p.avcRecovery) && seg.init < len(p.inits) {
+		init = p.inits[seg.init]
+	}
+	p.shift.push(p, seg, init)
+}
+
 func (p *flvPlan) finish(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.shift != nil && p.live {
+		go p.shift.ended(p) // it takes p.mu: not under it
+	}
 	p.complete, p.err = true, err
 	p.grewLocked()
 }

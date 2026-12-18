@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -479,6 +480,8 @@ func (pw *playerWindow) state() string {
 		s = "已暂停"
 	case pw.offline:
 		s = "未开播，开播后自动播放"
+	case pw.player != nil && pw.behind > 0:
+		s = "回看 -" + clock(pw.behind)
 	case pw.player != nil && pw.saving:
 		s = "直播中（后台省流）"
 	case pw.player != nil:
@@ -492,12 +495,23 @@ func (pw *playerWindow) state() string {
 func (pw *playerWindow) setPlaying(on bool) {
 	switch {
 	case on && pw.paused:
-		pw.load(-1)
+		if behind, ok := pw.resumeAt(); ok {
+			pw.playBehind(behind)
+		} else {
+			pw.load(-1)
+		}
 	case !on && pw.player != nil:
-		pw.stop()
+		pw.dropPending()
+		recording := pw.canShift()
+		pw.pauseHere()
 		pw.paused, pw.status = true, ""
+		if recording { // the recording goes on: play on from here
+			pw.pausedAt = time.Now()
+		}
 	}
-	pw.win.Invalidate()
+	if pw.win != nil { // none in tests
+		pw.win.Invalidate()
+	}
 }
 
 func (pw *playerWindow) setMute(m bool) {
