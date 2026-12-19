@@ -409,8 +409,9 @@ const (
 	cardPadTop = 8
 	cardFade   = 14
 
-	roomText  = 46 // a room card's title and owner, under its cover
-	videoText = 64 // a video card's two lines of title and its byline
+	roomText     = 50 // a room card's title and owner, under its cover, roomCoverGap below it
+	roomCoverGap = 10
+	videoText    = 64 // a video card's two lines of title and its byline
 
 	posterMin  = 156 // a season's upright poster, at 3:4
 	posterText = 46  // its title and episodes

@@ -655,17 +655,28 @@ func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) ui.
 	t := c.Theme()
 	card, hovered := coverCard(c, r.Title)
 	a.playOnClick(card, func() { a.openRoom(s, r) }).Children(func() {
-		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
+		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(roomCoverGap).Children(func() {
 			cover(c, r.Cover, hovered)
 			if r.Offline {
 				ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(colOfflineDim).IgnoreInput(true)
-				offlineBadge(c).Absolute().Left(6).Bottom(6)
-			} else {
-				liveBadge(c, count(r.Online)).Absolute().Left(6).Bottom(6)
 			}
-			if r.Area != "" && (l == nil || !l.oneArea) {
-				badge(c, r.Area).SingleLine().Ellipsis("…").MaxWidth(150).Absolute().Left(6).Top(6)
-			}
+			// Over the cover's shade, as a video's counts: its heat after the
+			// red dot (未开播 off air) and its area, no chips on the picture.
+			coverShade(c)
+			ui.Row(c).Absolute().Left(8).Right(8).Bottom(6).Gap(10).AlignItems(ui.Center).IgnoreInput(true).Children(func() {
+				if r.Offline {
+					coverText(c, "未开播").FontWeight(700)
+				} else {
+					ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
+						ui.Box(c).Size(6, 6).Radius(3).Background(colLive)
+						coverText(c, count(r.Online)).FontWeight(700)
+					})
+				}
+				ui.Box(c).Grow(1)
+				if r.Area != "" && (l == nil || !l.oneArea) {
+					coverText(c, r.Area).Shrink(1).Ellipsis("…")
+				}
+			})
 			switch a.followMark(s.ID(), r.ID) {
 			case markSpecial:
 				followBadge(c, true).Absolute().Right(6).Top(6)
