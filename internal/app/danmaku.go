@@ -108,6 +108,7 @@ type danmakuLayer struct {
 	late    time.Duration           // the most any flying set off after it came, held a while maybe
 	mine    map[vod.Danmaku]bool    // those sent from here, framed and never left out
 	hov     dmHover
+	paused  bool // as last painted: the video stood still, and so do its danmaku, on whole pixels
 
 	texts dmTexts         // the text of those showing, shaped
 	filt  dmFilter        // what shown was worked out for
@@ -155,13 +156,35 @@ func (d *danmakuLayer) want(i int) {
 	}()
 }
 
-// dmFrameRate is how often flying danmaku are drawn: as smooth to the eye
-// as the display's 120 a second, at half the work.
-const dmFrameRate = 60
+// frameAsker is what asks for the next frame of a drawing that moves: a
+// *ui.Painter.
+type frameAsker interface {
+	AnimationFrame()
+	AnimationFrameRate(fps float32)
+	Accelerated() bool
+}
+
+// dmMemoryFrameRate is how often danmaku are drawn where the frame draws in
+// memory, without a GPU, where each frame costs the CPU.
+const dmMemoryFrameRate = 60
+
+// askDanmakuFrame asks for the frame after this one while danmaku fly: at
+// each of the display's refreshes, 120 a second on ProMotion and most
+// high-refresh displays, as browsers and danmaku engines draw theirs. Text
+// the eye follows across the picture judders at fewer (60 a second moved
+// them some 6 pixels a frame, which tires the eyes), and on a GPU a frame
+// of them costs little. Drawn in memory, at dmMemoryFrameRate.
+func askDanmakuFrame(p frameAsker) {
+	if p.Accelerated() {
+		p.AnimationFrame()
+	} else {
+		p.AnimationFrameRate(dmMemoryFrameRate)
+	}
+}
 
 // view draws the comments due at the playing position over the whole of
 // its parent; the one under the pointer stops, with its bar (dmHover).
-// Only the layer is painted again as they fly, at dmFrameRate, reading
+// Only the layer is painted again as they fly (askDanmakuFrame), reading
 // pos and playing as it paints: the window's view is not built again for
 // them, so what it was built with may be out of date.
 func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing func() bool, host dmHost) {
@@ -180,11 +203,12 @@ func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing fun
 		}
 	}
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
+		d.paused = !playing()
 		wait := d.paint(p, r, pos())
 		switch {
 		case !playing():
 		case wait < 100*time.Millisecond:
-			p.AnimationFrameRate(dmFrameRate)
+			askDanmakuFrame(p)
 		default:
 			// None flying: painted again as the next comes, a quarter of
 			// the wait on (it is the video's time, which may run at 3×), or
@@ -372,7 +396,8 @@ func (d *danmakuLayer) paint(p *ui.Painter, r ui.Rect, pos time.Duration) time.D
 			}
 			y = r.Y + 4 + float32(sl.lane%lanes)*laneH
 		}
-		drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key))
+		moving := !isStill(dm) && !held(key) && !d.paused
+		drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key), moving)
 		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, key, dm.Text, "")
 	}
 	if len(due) > 0 {

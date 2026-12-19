@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	liveDanmakuMax = 120              // comments on screen at once; a busier chat drops the oldest
+	liveDanmakuMax = 120              // comments in flight at once; a busier chat leaves out what comes last (push)
 	liveEchoWithin = 20 * time.Second // how long the room may take to echo one sent from here
 )
 
@@ -89,18 +89,34 @@ func (d *liveDanmaku) addMine(text string, now time.Time) {
 	d.push(flyingDanmaku{Danmaku: site.Danmaku{Text: text, Color: 0xFFFFFF}, at: now, mine: true})
 }
 
+// push adds f to those in flight. Past liveDanmakuMax it makes room by
+// letting go of the oldest not yet given a lane (come since the last
+// frame), or else leaves f out: one given a lane, crossing the picture or
+// about to, is never cut off, so a flood drops what comes last. One's own
+// always flies, in place of the oldest other but the one held.
 func (d *liveDanmaku) push(f flyingDanmaku) {
+	if len(d.flying) >= liveDanmakuMax {
+		i := slices.IndexFunc(d.flying, func(dm flyingDanmaku) bool { return dm.lane < 0 && !dm.mine })
+		if i < 0 && f.mine {
+			held := func(dm flyingDanmaku) bool { return d.hov.on && d.hov.held == stillKey{-1, dm.id} }
+			i = slices.IndexFunc(d.flying, func(dm flyingDanmaku) bool { return !dm.mine && !held(dm) })
+			if i < 0 { // all one's own, but the one held: the oldest of one's own
+				i = max(0, slices.IndexFunc(d.flying, func(dm flyingDanmaku) bool { return !held(dm) }))
+			}
+		}
+		if i < 0 {
+			return
+		}
+		d.flying = slices.Delete(d.flying, i, i+1)
+	}
 	d.nextID++
 	f.id, f.lane = d.nextID, laneUnset
 	d.flying = append(d.flying, f)
-	if n := len(d.flying) - liveDanmakuMax; n > 0 {
-		d.flying = append(d.flying[:0], d.flying[n:]...)
-	}
 }
 
 // view draws the comments in flight over the whole of its parent; the one
 // under the pointer stops, with its bar (dmHover). Only the layer is
-// painted again as they fly, at dmFrameRate: the window's view is not
+// painted again as they fly (askDanmakuFrame): the window's view is not
 // built again for them.
 func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	d.prune(time.Now())
@@ -122,18 +138,19 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	}
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
 		if d.paint(p, r, p.Now()) {
-			p.AnimationFrameRate(dmFrameRate)
+			askDanmakuFrame(p)
 		}
 	})
 	d.hov.barView(c, host) // over the layer, which paints over what it holds
 }
 
-// prune lets go of those gone by now, but the one held.
+// prune lets go of those gone by now, and those dropped for want of a
+// lane, but the one held.
 func (d *liveDanmaku) prune(now time.Time) {
 	scroll := d.style.scroll()
 	left := d.flying[:0]
 	for _, dm := range d.flying {
-		gone := now.Sub(dm.at) >= scroll+danmakuWait(scroll)
+		gone := dm.lane == laneDropped || now.Sub(dm.at) >= scroll+danmakuWait(scroll)
 		if dm.lane >= 0 {
 			gone = now.Sub(dm.at)-dm.wait >= scroll
 		}
@@ -181,7 +198,7 @@ func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 			x = r.X + r.W - f*(r.W+t.w)
 		}
 		y := r.Y + 4 + float32(dm.lane%lanes)*laneH
-		drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id))
+		drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id), !held(dm.id))
 		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, stillKey{-1, dm.id}, dm.Text, dm.User)
 	}
 	return len(d.flying) > 0

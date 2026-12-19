@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,5 +79,109 @@ func TestLiveDanmakuCap(t *testing.T) {
 	}
 	if len(d.flying) != liveDanmakuMax {
 		t.Fatalf("%d in flight, want %d", len(d.flying), liveDanmakuMax)
+	}
+}
+
+// A busy room past liveDanmakuMax must not cut off those already crossing
+// the picture halfway: the newcomer, or one not yet on screen, gives way.
+func TestLiveDanmakuCapKeepsThoseOnScreen(t *testing.T) {
+	d := newLiveDanmaku(&danmakuPrefs{})
+	now := time.Now()
+	for i := range liveDanmakuMax {
+		d.add(site.Danmaku{Text: fmt.Sprint("on screen ", i)}, now)
+		d.flying[i].lane = i // as paint placed it, crossing now
+	}
+	first := d.flying[0].id
+	d.add(site.Danmaku{Text: "late"}, now.Add(time.Second))
+	if d.flying[0].id != first || len(d.flying) != liveDanmakuMax {
+		t.Fatalf("one on screen was cut off for a newcomer")
+	}
+	d.flying[5].lane = laneUnset // not yet on screen: it gives way
+	d.add(site.Danmaku{Text: "later"}, now.Add(time.Second))
+	if d.flying[0].id != first || d.flying[len(d.flying)-1].Text != "later" {
+		t.Fatalf("the one not yet on screen did not give way")
+	}
+	d.addMine("mine", now.Add(time.Second)) // one's own always flies
+	if d.flying[len(d.flying)-1].Text != "mine" || len(d.flying) != liveDanmakuMax {
+		t.Fatalf("one's own was left out")
+	}
+}
+
+// One dropped for want of a lane is let go of at once, not kept taking up
+// room in flight until its time is up.
+func TestLiveDanmakuPrunesDropped(t *testing.T) {
+	d := newLiveDanmaku(&danmakuPrefs{})
+	now := time.Now()
+	d.add(site.Danmaku{Text: "x"}, now)
+	d.flying[0].lane = laneDropped
+	d.prune(now)
+	if len(d.flying) != 0 {
+		t.Fatalf("a dropped one is still in flight")
+	}
+}
+
+type frameAsks struct {
+	gpu     bool
+	display bool
+	rate    float32
+}
+
+func (f *frameAsks) AnimationFrame()                { f.display = true }
+func (f *frameAsks) AnimationFrameRate(fps float32) { f.rate = fps }
+func (f *frameAsks) Accelerated() bool              { return f.gpu }
+
+// On a GPU, flying danmaku are drawn at each of the display's refreshes,
+// not capped at 60 a second, at which they judder across a 120 Hz display;
+// drawn in memory, where each frame costs the CPU, at 60.
+func TestDanmakuDrawnAtDisplayRate(t *testing.T) {
+	gpu := frameAsks{gpu: true}
+	askDanmakuFrame(&gpu)
+	if !gpu.display || gpu.rate != 0 {
+		t.Fatalf("on a GPU, asked for frames at %v a second, want the display's", gpu.rate)
+	}
+	var mem frameAsks
+	askDanmakuFrame(&mem)
+	if mem.display || mem.rate != dmMemoryFrameRate {
+		t.Fatalf("in memory, asked for the display's frames %v, at %v a second; want %v", mem.display, mem.rate, dmMemoryFrameRate)
+	}
+}
+
+// One's own, sent past liveDanmakuMax, takes the place of the oldest but
+// the one held under the pointer, which stays, its bar still on it.
+func TestLiveDanmakuMineKeepsHeld(t *testing.T) {
+	d := newLiveDanmaku(&danmakuPrefs{})
+	now := time.Now()
+	for i := range liveDanmakuMax {
+		d.add(site.Danmaku{Text: fmt.Sprint("on screen ", i)}, now)
+		d.flying[i].lane = i
+	}
+	held, next := d.flying[0].id, d.flying[1].id
+	d.hov.on, d.hov.held = true, stillKey{-1, held}
+	d.addMine("mine", now)
+	if d.flying[0].id != held {
+		t.Fatal("the one held was let go of for one's own")
+	}
+	if slices.ContainsFunc(d.flying, func(f flyingDanmaku) bool { return f.id == next }) {
+		t.Fatal("the oldest but the one held stayed: nothing made room")
+	}
+}
+
+// Even when all in flight are one's own but the one held, the one held
+// stays: the oldest of one's own makes room.
+func TestLiveDanmakuMineKeepsHeldAmongMine(t *testing.T) {
+	d := newLiveDanmaku(&danmakuPrefs{})
+	now := time.Now()
+	d.add(site.Danmaku{Text: "held"}, now)
+	for i := range liveDanmakuMax - 1 {
+		d.addMine(fmt.Sprint("mine ", i), now)
+	}
+	for i := range d.flying {
+		d.flying[i].lane = i
+	}
+	held := d.flying[0].id
+	d.hov.on, d.hov.held = true, stillKey{-1, held}
+	d.addMine("one more", now)
+	if d.flying[0].id != held || len(d.flying) != liveDanmakuMax || d.flying[len(d.flying)-1].Text != "one more" {
+		t.Fatal("the one held was let go of, or one's own left out")
 	}
 }

@@ -117,8 +117,8 @@ func TestDanmakuEdges(t *testing.T) {
 			for i := range styles {
 				y := 20 + float32(i)*50
 				texts[i].begin(&styles[i], 25, 0.9)
-				drawDanmaku(p, 20, y, texts[i].get("白色弹幕 Hello 666", 0xFFFFFF), 0.9, false, false)
-				drawDanmaku(p, 300, y, texts[i].get("黄色弹幕 太秀了", 0xFFE040), 0.9, false, false)
+				drawDanmaku(p, 20, y, texts[i].get("白色弹幕 Hello 666", 0xFFFFFF), 0.9, false, false, false)
+				drawDanmaku(p, 300, y, texts[i].get("黄色弹幕 太秀了", 0xFFE040), 0.9, false, false, false)
 			}
 		})
 	}, 560, 170)

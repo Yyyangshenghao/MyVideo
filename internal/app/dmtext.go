@@ -5,6 +5,13 @@ package app
 // glyphs only placed (Painter.TextLayout), rather than looked up and
 // matched as Painter.RichText does each time, whose cache a busy room
 // overflows.
+//
+// A flying one is placed at its exact x, between pixels, as open danmaku
+// engines place theirs (B 站's DanmakuFlameMaster, weizhenye/Danmaku draw
+// at a float x): text drawn at x lands on a whole pixel (on macOS, at this
+// size), so moving some 3 pixels a frame it stepped 2 and 3 by turns and
+// juddered; drawn under a translation to x, its glyphs are sampled where
+// they fall, and it glides (drawDanmaku).
 
 import (
 	"cmp"
@@ -102,13 +109,36 @@ func danmakuSpan(s string, st *dmTextStyle, color uint32) ui.Span {
 }
 
 // drawDanmaku draws t at (x, y), at alpha. One sent from here is framed,
-// as B 站 frames one's own; the one held is lit (dmHover).
-func drawDanmaku(p *ui.Painter, x, y float32, t *dmText, alpha float32, mine, held bool) {
-	if held {
-		drawHeld(p, x, y, t.w, t.h)
+// as B 站 frames one's own; the one held is lit (dmHover). One moving, as
+// it flies, is placed at its exact x, between pixels, where the frame draws
+// on a GPU (dmGlides), its frame and all; one standing still, held, paused
+// or at the top or bottom, on whole pixels as any text, crisp.
+func drawDanmaku(p *ui.Painter, x, y float32, t *dmText, alpha float32, mine, held, moving bool) {
+	draw := func(x float32) {
+		if held {
+			drawHeld(p, x, y, t.w, t.h)
+		}
+		p.TextLayout(t.layout, x, y, ui.Color{})
+		if mine {
+			p.Stroke(ui.Rect{X: x - 5, Y: y - 2, W: t.w + 10, H: t.h + 4}, ui.RGBA(255, 255, 255, max(alpha, 0.6)), 4, 1.5)
+		}
 	}
-	p.TextLayout(t.layout, x, y, ui.Color{})
-	if mine {
-		p.Stroke(ui.Rect{X: x - 5, Y: y - 2, W: t.w + 10, H: t.h + 4}, ui.RGBA(255, 255, 255, max(alpha, 0.6)), 4, 1.5)
+	if !moving || !dmGlides(p) {
+		draw(x)
+		return
 	}
+	// Moved along x only: y stays on the whole pixel text puts it on. A
+	// translation by whole pixels is folded away (scene.TranslationFolder),
+	// drawing as text at x does.
+	p.Transform(ui.Translation(x, 0), 0, 0, func() { draw(0) })
 }
+
+// dmGlidesAlways has dmGlides report true where the frame draws in memory,
+// for tests, which do.
+var dmGlidesAlways bool
+
+// dmGlides reports whether danmaku glide between pixels, which costs
+// nothing much on a GPU and, sampling each pixel of their glyphs, some 30
+// times what text costs where the frame draws in memory (without a GPU,
+// MYGO_GPU=0): there they step whole pixels, as all text does.
+func dmGlides(p interface{ Accelerated() bool }) bool { return dmGlidesAlways || p.Accelerated() }
