@@ -25,6 +25,17 @@ type roomList struct {
 	oneArea  bool         // one area's rooms: their area goes without saying
 	followed bool         // the account's followed: they need no mark of it
 	rows     ui.ListState // the sections' scroll
+
+	// Kept fresh (keepFresh): read again once stale old (0 for never on
+	// its own), and swapped in wherever it is scrolled if anywhere, else
+	// with its first room in view.
+	stale        time.Duration
+	anywhere     bool
+	readAt       time.Time   // when its first page was read last
+	due          bool        // to be read again as it next shows (expire)
+	revalidating bool        // read again in the background now
+	fresh        *freshRooms // read again, waiting to be swapped in
+	topInView    bool        // its first room showed in the last frame
 }
 
 func newRoomList(fetch func(ctx context.Context, page int) (site.RoomPage, error)) *roomList {
@@ -56,6 +67,7 @@ func (a *App) state(s site.Site) *siteState {
 	st := a.sites[s.ID()]
 	if st == nil {
 		st = &siteState{recommend: newRoomList(s.Recommend)}
+		st.recommend.stale = recommendPageFresh
 		a.sites[s.ID()] = st
 	}
 	return st
@@ -77,6 +89,9 @@ func (a *App) more(l *roomList) {
 			return
 		}
 		l.page = page
+		if page == 1 {
+			l.readAt = time.Now()
+		}
 		preloadCovers(roomCovers(l.items[len(l.items)-added:]), page > 1)
 		// A page of only rooms already shown would load forever.
 		l.more = hasMore && added > 0
@@ -91,9 +106,16 @@ func roomCovers(rs []site.Room) []string {
 	return out
 }
 
+// settled reports whether l was read, as far as it shows, rooms or none:
+// not being read, nor failed.
+func (l *roomList) settled() bool {
+	return l.err == nil && !l.loading && (len(l.items) > 0 || !l.more)
+}
+
 func (l *roomList) reset() {
 	l.pager.reset()
 	l.page, l.more = 0, true
+	l.fresh, l.due = nil, false // what was read again before is older than what comes now
 }
 
 func (a *App) view(c *ui.Context) {
@@ -280,17 +302,30 @@ func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
 
 // pageShown readies the page of p just chosen: a feed shows its list
 // rather than an uploader opened from it, and followed rooms and rooms
-// watched are read anew, as they will have changed since.
+// watched are read again, as they will have changed since, shown as they
+// were meanwhile (keepFresh).
 func (a *App) pageShown(p *platform) {
 	if p.vod != nil {
 		p.vod.author = nil
 	}
+	st := a.state(p.live)
 	switch p.page {
 	case p.followPage():
-		a.state(p.live).followed = nil
+		st.followed = expireOrDrop(st.followed)
 	case p.historyPage():
-		a.state(p.live).watched = nil
+		st.watched = expireOrDrop(st.watched)
 	}
+}
+
+// expireOrDrop has l read again as it next shows, what it shows kept
+// meanwhile; one whose read failed is dropped, read anew as it shows, as
+// its error says nothing worth keeping.
+func expireOrDrop(l *roomList) *roomList {
+	if l == nil || l.err != nil {
+		return nil
+	}
+	l.expire()
+	return l
 }
 
 // refreshable is the list of videos the page of p shows, when it is a
@@ -401,6 +436,7 @@ func (a *App) followView(c *ui.Context, p *platform) {
 		st.followed, st.followAs = newRoomList(f.Followed), acct.ID
 		st.followed.empty = "还没有关注的主播"
 		st.followed.sections, st.followed.followed = true, true
+		st.followed.stale, st.followed.anywhere = followPageFresh, true
 	}
 	a.rooms(c, p.live, st.followed)
 }
@@ -427,7 +463,7 @@ func (a *App) historyView(c *ui.Context, p *platform) {
 	if st.watched == nil || st.watchedAs != acct.ID {
 		st.watched, st.watchedAs = newRoomList(p.histories().History), acct.ID
 		st.watched.empty = "还没有看过的直播间"
-		st.watched.sections = true
+		st.watched.sections, st.watched.anywhere = true, true
 	}
 	a.rooms(c, p.live, st.watched)
 }
@@ -451,6 +487,9 @@ func navItem(c *ui.Context, key, label string, chosen bool) ui.Element {
 
 // rooms shows l as a grid of covers, loading pages as it scrolls.
 func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
+	if l.settled() {
+		a.keepFresh(c, l)
+	}
 	if len(l.items) == 0 && l.err == nil && (l.loading || l.more) {
 		a.more(l)
 		skeletonGrid(c, fmt.Sprintf("skel-%p", l), roomText)
@@ -480,6 +519,7 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 		a.roomSections(c, s, l)
 		return
 	}
+	l.topInView = false // till its first room is built, below
 	n := len(l.items)
 	tail := l.more || l.err != nil
 	if tail {
@@ -497,7 +537,9 @@ func (a *App) rooms(c *ui.Context, s site.Site, l *roomList) {
 				a.roomsTail(c, l)
 				return
 			}
-			a.roomCard(c, s, l, l.items[i])
+			if card := a.roomCard(c, s, l, l.items[i]); i == 0 {
+				l.topInView = card.InViewAmount(1) // all of it: at the top, not a sliver at the edge
+			}
 		})
 	})
 }
@@ -609,7 +651,7 @@ func (a *App) roomSections(c *ui.Context, s site.Site, l *roomList) {
 // roomCard is a room of l (nil when of no list) as a card: its area in
 // the cover's top left, whether the account follows the streamer in the
 // top right, and its heat, or a darkened cover and 未开播 when off air.
-func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) {
+func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) ui.Element {
 	t := c.Theme()
 	card, hovered := coverCard(c, r.Title)
 	a.playOnClick(card, func() { a.openRoom(s, r) }).Children(func() {
@@ -654,6 +696,7 @@ func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) {
 			ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(info)
 		})
 	})
+	return card
 }
 
 // errNoCategories is a site's areas read with none in them: shown as an
