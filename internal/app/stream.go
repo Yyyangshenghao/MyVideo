@@ -151,7 +151,7 @@ func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live,
 			}
 			return nil, err
 		}
-		return &streamPlayer{live: live, native: true, vod: vod, width: w, height: h, waitFrom: time.Now()}, nil
+		return newNativePlayer(live, vod, w, h), nil
 	}
 	f, err := live.Next()
 	if err != nil {
@@ -162,6 +162,12 @@ func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live,
 		return nil, err
 	}
 	return &streamPlayer{live: live, bitmap: ui.NewBitmap(f.Image), vod: vod, waitFrom: time.Now()}, nil
+}
+
+// newNativePlayer is a player of live, opened for a layer to show its
+// w×h picture, read off the main thread (clockedLive).
+func newNativePlayer(live liveSource, vod bool, w, h int) *streamPlayer {
+	return &streamPlayer{live: newClockedLive(live), native: true, vod: vod, width: w, height: h, waitFrom: time.Now()}
 }
 
 func (p *streamPlayer) Position() time.Duration { return p.live.Position() }
