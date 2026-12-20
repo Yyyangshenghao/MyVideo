@@ -115,10 +115,10 @@ go build ./... && go test -short ./...
 本地打包：
 
 ```bash
-go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
+go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
 ```
 
-产物在 `build.noindex/<平台>/`：macOS 是 .app 和 .dmg（ad hoc 签名，未公证），Windows 是 `MyVideo.exe` 和 NSIS 安装包 `myvideo-setup-<版本>-amd64.exe`，Linux 是 tar.gz、deb、rpm。图标改 `resources/icon.png` 后跑 `go run scripts/icon.go`。
+产物在 `build.noindex/<平台>/`：macOS 是 .app 和 .dmg（ad hoc 签名，未公证），Windows 是 `MyVideo.exe` 和 NSIS 安装包 `myvideo-setup-<版本>-<架构>.exe`，Linux 是 tar.gz、deb、rpm。图标改 `resources/icon.png` 后跑 `go run scripts/icon.go`。
 
 发版流程：
 
@@ -127,7 +127,7 @@ go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
    ```bash
    git tag -a v0.2.3 -F notes.md && git push origin master v0.2.3
    ```
-3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，在 macOS runner 上打三个平台，把 .dmg、安装包、deb、rpm、tar.gz 和 SHA256SUMS 发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑。
+3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，在 macOS runner 上打 macOS（arm64、amd64）、Windows（amd64、arm64）、Linux（amd64、arm64）的包，把 .dmg、安装包、deb、rpm、tar.gz 和 SHA256SUMS 发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑。
 
 ## 更新检查与杀软误报
 

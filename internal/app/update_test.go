@@ -67,7 +67,9 @@ func TestLatestRelease(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"tag_name":"v0.3.0","body":"- 新功能","html_url":"https://github.com/o/r/releases/tag/v0.3.0","assets":[
 			{"name":"myvideo-setup-0.3.0-amd64.exe","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-amd64.exe"},
-			{"name":"myvideo-0.3.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-arm64.dmg"}]}`))
+			{"name":"myvideo-setup-0.3.0-arm64.exe","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-arm64.exe"},
+			{"name":"myvideo-0.3.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-arm64.dmg"},
+			{"name":"myvideo-0.3.0-amd64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-amd64.dmg"}]}`))
 	}))
 	defer srv.Close()
 	ctx := context.Background()
@@ -75,7 +77,10 @@ func TestLatestRelease(t *testing.T) {
 		{"0.2.2", "windows", "amd64", "https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-amd64.exe"},
 		{"0.2.2", "darwin", "arm64", "https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-arm64.dmg"},
 		{"0.2.2", "linux", "amd64", "https://github.com/o/r/releases/tag/v0.3.0"},
-		{"0.2.2", "windows", "arm64", "https://github.com/o/r/releases/tag/v0.3.0"},
+		{"0.2.2", "darwin", "amd64", "https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-amd64.dmg"},
+		{"0.2.2", "windows", "arm64", "https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-arm64.exe"},
+		{"0.2.2", "linux", "arm64", "https://github.com/o/r/releases/tag/v0.3.0"},
+		{"0.2.2", "windows", "386", "https://github.com/o/r/releases/tag/v0.3.0"},
 		{"0.3.0", "windows", "amd64", ""},
 		{"0.10.0", "windows", "amd64", ""},
 	} {

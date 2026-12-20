@@ -30,8 +30,9 @@
 | 平台 | 文件 |
 |---|---|
 | macOS（Apple 芯片） | `myvideo-<版本>-arm64.dmg` |
-| Windows（x64） | `myvideo-setup-<版本>-amd64.exe` |
-| Linux（x64） | `.deb` / `.rpm` / `.tar.gz` |
+| macOS（Intel） | `myvideo-<版本>-amd64.dmg` |
+| Windows（x64 / ARM64） | `myvideo-setup-<版本>-amd64.exe` / `-arm64.exe` |
+| Linux（x64 / ARM64） | `.deb` / `.rpm` / `.tar.gz` |
 
 > [!NOTE]
 > macOS 包未经公证，首次打开时需在「系统设置 › 隐私与安全性」里允许。Windows 安装包未签名，SmartScreen 可能提示，选「仍要运行」。
@@ -105,7 +106,7 @@ go tool mygo dev -sign - .  # 开发模式（带开发监控）
 
 ```bash
 go vet ./... && go test -short ./...
-go tool mygo build -platform darwin/arm64,windows/amd64,linux/amd64
+go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
 ```
 
 目录结构、环境变量、CI、发版流程见 [开发手册](docs/DEVELOPMENT.md)；界面规范见 [DESIGN.md](DESIGN.md)；从 MyDouyin 复制的代码见 [VENDORED.md](VENDORED.md)。
