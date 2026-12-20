@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -46,7 +47,24 @@ func (e *envelope[T]) err(what string) error {
 	if e.Code == 0 {
 		return nil
 	}
-	return fmt.Errorf("bilibili: %s: %d %s%s", what, e.Code, e.Message, e.Msg)
+	return &apiError{what: what, code: e.Code, msg: e.Message + e.Msg}
+}
+
+// apiError is an API's answer of a code other than 0.
+type apiError struct {
+	what string
+	code int
+	msg  string
+}
+
+func (e *apiError) Error() string { return fmt.Sprintf("bilibili: %s: %d %s", e.what, e.code, e.msg) }
+
+// riskBlocked is the code of a read Bilibili's risk control held back.
+const riskBlocked = -352
+
+func isRiskBlocked(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && e.code == riskBlocked
 }
 
 func (s *Site) headers(ctx context.Context) map[string]string {
@@ -140,10 +158,35 @@ func (s *Site) CategoryRooms(ctx context.Context, sub site.SubCategory, page int
 		List    []listRoom `json:"list"`
 	}]
 	if err := s.get(ctx, "area rooms", "https://api.live.bilibili.com/xlive/web-interface/v1/second/getList", q, &r); err != nil {
+		if isRiskBlocked(err) {
+			// Signed out, the web's list is held back (-352, seen 2026-12-20):
+			// the older list, unsigned, still answers.
+			return s.areaRoomsV3(ctx, sub, page)
+		}
 		return site.RoomPage{}, err
 	}
 	return site.RoomPage{Rooms: rooms(r.Data.List), HasMore: r.Data.HasMore == 1}, nil
 }
+
+// areaRoomsPageSize is how many rooms a page of areaRoomsV3 asks for.
+const areaRoomsPageSize = 30
+
+// areaRoomsV3 is an area's rooms, the most watched first, as the older
+// room/v3 API lists them.
+func (s *Site) areaRoomsV3(ctx context.Context, sub site.SubCategory, page int) (site.RoomPage, error) {
+	q := url.Values{"platform": {"web"}, "parent_area_id": {sub.ParentID}, "area_id": {sub.ID}, "sort_type": {"online"},
+		"page": {strconv.Itoa(page)}, "page_size": {strconv.Itoa(areaRoomsPageSize)}}
+	var r envelope[struct {
+		Count int        `json:"count"`
+		List  []listRoom `json:"list"`
+	}]
+	if err := s.get(ctx, "area rooms", areaRoomsV3URL, q, &r); err != nil {
+		return site.RoomPage{}, err
+	}
+	return site.RoomPage{Rooms: rooms(r.Data.List), HasMore: len(r.Data.List) > 0 && page*areaRoomsPageSize < r.Data.Count}, nil
+}
+
+var areaRoomsV3URL = "https://api.live.bilibili.com/room/v3/area/getRoomList"
 
 func (s *Site) Recommend(ctx context.Context, page int) (site.RoomPage, error) {
 	q := url.Values{"platform": {"web"}, "sort": {"online"}, "page_size": {"30"}, "page": {strconv.Itoa(page)}}
