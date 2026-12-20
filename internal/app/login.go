@@ -168,6 +168,14 @@ func (a *App) signedIn() {
 	a.readFollows(true) // who is followed, as the account now signed in has it
 }
 
+// sessionLost is a platform's session gone while the app ran: its avatar
+// gives way to the sign-in, the feeds read signed out, and the toast says
+// why, rather than the avatar staying over an account no longer signed in.
+func (a *App) sessionLost(name string) {
+	a.signedIn()
+	a.toast(name + "登录已失效，请重新扫码登录")
+}
+
 func (a *App) logout(auth vod.Auth) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

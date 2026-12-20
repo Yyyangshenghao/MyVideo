@@ -151,6 +151,91 @@ func (p *Provider) Start(done func()) {
 			}
 		}
 	}()
+	p.watchOnce.Do(func() { go p.watchSession() })
+}
+
+// OnSessionLost has fn told, off the main thread, when Douyin lets the
+// session signed in go while the app runs: the account is signed out by
+// then, and its avatar should give way to the sign-in.
+func (p *Provider) OnSessionLost(fn func()) {
+	p.mu.Lock()
+	p.onLost = fn
+	p.mu.Unlock()
+}
+
+// sessionEvery is how often a session signed in is checked: Douyin may let
+// it go (another device's login, its own risk control) with nothing read
+// refused, as the feeds read on signed out.
+const sessionEvery = 10 * time.Minute
+
+// watchSession checks the session signed in every sessionEvery, as Start
+// does: Go asks first, and only when it is turned away is the page asked,
+// whose word alone signs out.
+func (p *Provider) watchSession() {
+	for range time.Tick(sessionEvery) {
+		p.mu.Lock()
+		on := p.signed && !p.loggingIn
+		p.mu.Unlock()
+		if !on {
+			continue
+		}
+		cs, err := cookies()
+		switch {
+		case err != nil:
+		case !dy.LoggedIn(cs):
+			p.sessionLost()
+		default:
+			if ok, err := p.c.CheckLogin(cs); err != nil || !ok {
+				p.sessionDoubt()
+			}
+		}
+	}
+}
+
+// sessionDoubt has the page asked, once at a time, whether the session
+// signed in still holds, after Douyin refused a read or write for want of
+// a login: a read from Go is turned away now and then, so only the page
+// saying it is gone signs out.
+func (p *Provider) sessionDoubt() {
+	p.mu.Lock()
+	if !p.signed || p.loggingIn || p.rechecking {
+		p.mu.Unlock()
+		return
+	}
+	p.rechecking = true
+	check := p.check
+	p.mu.Unlock()
+	if check == nil {
+		check = p.pageCheck
+	}
+	go func() {
+		gone := check(30*time.Second) == checkInvalid
+		p.mu.Lock()
+		p.rechecking = false
+		p.mu.Unlock()
+		if gone {
+			p.sessionLost()
+		}
+	}()
+}
+
+// sessionLost signs out a session Douyin let go, as Start does one found
+// gone, and tells the app.
+func (p *Provider) sessionLost() {
+	p.mu.Lock()
+	was := p.signed && !p.loggingIn
+	if was {
+		p.signed, p.self = false, nil
+	}
+	fn := p.onLost
+	p.mu.Unlock()
+	if !was {
+		return
+	}
+	p.c.Logout()
+	if fn != nil {
+		fn()
+	}
 }
 
 type loginCheck string

@@ -58,3 +58,22 @@ func TestSwipeResizeKeepsPage(t *testing.T) {
 		t.Fatalf("shrunk: Y %v, want 1500", sw.scroll.Y)
 	}
 }
+
+// A Swiper's video (Douyin's) plays in the platform's one swiping window,
+// but a ⌘-click or multiWindow opens it in a window of its own.
+func TestSwipeKeyOwnWindow(t *testing.T) {
+	a := &App{videos: map[string]*videoWindow{"douyin/swipe": {}}}
+	if k := a.swipeKey("douyin"); k != "douyin/swipe" {
+		t.Fatalf("a click: %q, want the one window", k)
+	}
+	a.forceNew = true
+	k := a.swipeKey("douyin")
+	if a.videos[k] != nil {
+		t.Fatalf("⌘-click: %q is taken", k)
+	}
+	a.videos[k] = &videoWindow{}
+	a.forceNew, a.multiWindow = false, true
+	if k2 := a.swipeKey("douyin"); a.videos[k2] != nil {
+		t.Fatalf("multiWindow: %q is taken", k2)
+	}
+}

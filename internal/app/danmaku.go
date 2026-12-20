@@ -16,7 +16,11 @@ const (
 	danmakuStill  = 4 * time.Second // how long a top or bottom one stays
 	danmakuSize   = 22
 	danmakuLane   = 30
-	danmakuGap    = 16 // room left behind a scrolling comment before the next one in its lane
+	// danmakuTop is the band along the top of the picture left clear, where
+	// the HUD's title and buttons sit (hudTop), so a click meant for them
+	// does not catch a comment instead.
+	danmakuTop = 56
+	danmakuGap = 16 // room left behind a scrolling comment before the next one in its lane
 )
 
 // danmakuPrefs is 设置's 弹幕, shared by every platform's live and video
@@ -88,8 +92,15 @@ func (s *danmakuPrefs) scroll() time.Duration {
 	return time.Duration(float64(danmakuScroll) / orDefault(s.Speed, 1))
 }
 
-// lanes is how many lanes of lane height fit in area of h.
-func (s *danmakuPrefs) lanes(h float32) int { return max(1, int(h*s.area()/s.lane())) }
+// lanes is how many lanes of lane height fit in area of h below danmakuTop.
+func (s *danmakuPrefs) lanes(h float32) int {
+	return max(1, int(max(0, h-danmakuTop)*s.area()/s.lane()))
+}
+
+// laneY is where lane of lanes starts in r: below danmakuTop.
+func (s *danmakuPrefs) laneY(r ui.Rect, lane, lanes int) float32 {
+	return r.Y + danmakuTop + float32(lane%lanes)*s.lane()
+}
 
 // danmakuLayer flies a part's danmaku over the picture, reading its
 // segments as playback reaches them.
@@ -378,7 +389,7 @@ func (d *danmakuLayer) paint(p *ui.Painter, r ui.Rect, pos time.Duration) time.D
 		var x, y float32
 		switch dm.Mode {
 		case 5: // top
-			x, y = r.X+(r.W-w)/2, r.Y+4+float32(stillLane[n]%lanes)*laneH
+			x, y = r.X+(r.W-w)/2, st.laneY(r, stillLane[n], lanes)
 		case 4: // bottom
 			x, y = r.X+(r.W-w)/2, r.Y+r.H-laneH-4-float32(stillLane[n]%lanes)*laneH
 		default:
@@ -394,7 +405,7 @@ func (d *danmakuLayer) paint(p *ui.Painter, r ui.Rect, pos time.Duration) time.D
 			default:
 				x = r.X + r.W - f*(r.W+w)
 			}
-			y = r.Y + 4 + float32(sl.lane%lanes)*laneH
+			y = st.laneY(r, sl.lane, lanes)
 		}
 		moving := !isStill(dm) && !held(key) && !d.paused
 		drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key), moving)

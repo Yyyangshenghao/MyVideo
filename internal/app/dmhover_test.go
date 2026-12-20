@@ -173,12 +173,14 @@ func TestDanmakuNoSelect(t *testing.T) {
 	}
 }
 
-// A danmaku under the overlays' shade is still held and copied, and the
-// overlays' buttons over it still take their clicks.
+// The top lane starts below the overlays' title and buttons, so a click
+// meant for them never lands on a danmaku; one under the shade is still
+// held and copied, and the buttons still take their clicks.
 func TestDanmakuUnderHUD(t *testing.T) {
 	a := &App{}
 	d := newLiveDanmaku(&a.danmaku)
 	said, pressed, copied := "", false, ""
+	var bar ui.Rect
 	host := dmHost{a, func(s string) { said = s }}
 	defer func(f func(string)) { copyText = f }(copyText)
 	copyText = func(s string) { copied = s }
@@ -192,13 +194,14 @@ func TestDanmakuUnderHUD(t *testing.T) {
 				}
 			})
 			d.hov.avoid(buttons)
+			bar = buttons
 		})
 	}, 640, 360)
 	d.add(site.Danmaku{User: "路人甲", Text: "这条在 HUD 下面", Color: 0xFFFFFF}, time.Now().Add(-3*time.Second))
 	tt.Frame()
 	tt.Frame()
-	if len(d.hov.hits) != 1 || d.hov.hits[0].r.Y > 40 {
-		t.Fatalf("hits %+v, want one in the top lane", d.hov.hits)
+	if len(d.hov.hits) != 1 || bar.H == 0 || d.hov.hits[0].r.Y < bar.Y+bar.H {
+		t.Fatalf("hits %+v, want one in the top lane, below the HUD's buttons %+v", d.hov.hits, bar)
 	}
 	h := d.hov.hits[0]
 	tt.Move(h.r.X+h.r.W/2, h.r.Y+h.r.H/2)

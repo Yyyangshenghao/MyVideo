@@ -9,9 +9,9 @@ import (
 	"github.com/egoist/mygo/ui/netimage"
 )
 
-// The look of every window, after DESIGN.md: an achromatic charcoal ladder
-// where the covers are the only color, a near-white pill for the main
-// action, and red only on the dot of a room that is live.
+// The look of every window, after DESIGN.md: a charcoal ladder that leaves
+// the color to the covers and to the platform being watched, whose brand
+// color is the accent (themeFor), and red on the dot of a room that is live.
 var (
 	colSidebar      = ui.Hex("#000000")
 	colLive         = ui.Hex("#FF4D5E")
@@ -51,6 +51,35 @@ var appTheme = &ui.Theme{
 	Radius:          8,
 	Spacing:         4,
 	FontSize:        13,
+}
+
+// brandColors are each platform's own color, the accent of what it shows:
+// the main action, what is chosen, the played part of the progress. A
+// platform without one keeps appTheme's near white.
+var brandColors = map[string]struct{ accent, hover, pressed, text ui.Color }{
+	"bilibili": {ui.Hex("#FB7299"), ui.Hex("#FC8BAB"), ui.Hex("#E3628A"), ui.Hex("#FFFFFF")},
+	"douyin":   {ui.Hex("#FE2C55"), ui.Hex("#FF4D6F"), ui.Hex("#E0244A"), ui.Hex("#FFFFFF")},
+	"huya":     {ui.Hex("#FF9600"), ui.Hex("#FFAA33"), ui.Hex("#E68600"), ui.Hex("#121212")},
+}
+
+// brandThemes holds themeFor's themes, made again when the font changes
+// (setAppFont).
+var brandThemes = map[string]*ui.Theme{}
+
+// themeFor is appTheme with platform id's brand color as its accent, for
+// what shows that platform: the browser on it, its players.
+func themeFor(id string) *ui.Theme {
+	b, ok := brandColors[id]
+	if !ok {
+		return appTheme
+	}
+	if t := brandThemes[id]; t != nil {
+		return t
+	}
+	t := *appTheme
+	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = b.accent, b.hover, b.pressed, b.text
+	brandThemes[id] = &t
+	return &t
 }
 
 var (
@@ -230,8 +259,7 @@ func sortSwitch(c *ui.Context, key string, chosen *int, labels ...string) bool {
 	return wordSwitch(c, key, 13, chosen, labels...)
 }
 
-// wordSwitch is sortSwitch in words size high, as the larger tabs of what
-// a search found.
+// wordSwitch is sortSwitch in words size high.
 func wordSwitch(c *ui.Context, key string, size float32, chosen *int, labels ...string) bool {
 	t := c.Theme()
 	changed := false

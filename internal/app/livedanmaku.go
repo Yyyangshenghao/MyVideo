@@ -167,7 +167,7 @@ func (d *liveDanmaku) prune(now time.Time) {
 func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 	d.prune(now)
 	st := d.style
-	scroll, size, laneH, alpha := st.scroll(), st.size(), st.lane(), st.opacity()
+	scroll, size, alpha := st.scroll(), st.size(), st.opacity()
 	d.texts.begin(st, size, alpha)
 	if !slices.Equal(d.block, st.Block) { // block words added or taken away since they came
 		d.block = slices.Clone(st.Block)
@@ -197,7 +197,7 @@ func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 		default:
 			x = r.X + r.W - f*(r.W+t.w)
 		}
-		y := r.Y + 4 + float32(dm.lane%lanes)*laneH
+		y := st.laneY(r, dm.lane, lanes)
 		drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id), !held(dm.id))
 		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, stillKey{-1, dm.id}, dm.Text, dm.User)
 	}

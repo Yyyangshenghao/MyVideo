@@ -48,7 +48,7 @@ func (p *Provider) Like(ctx context.Context, t vod.Target, like bool) error {
 		return err
 	}
 	if err := p.c.SetLiked(t.VideoID, like); err != nil {
-		return wrap(err)
+		return p.wrap(err)
 	}
 	p.update(t.VideoID, func(v *dy.Video) { v.Liked = like })
 	return nil
@@ -61,7 +61,7 @@ func (p *Provider) LikeComment(ctx context.Context, t vod.Target, id string, rep
 	if _, err := p.signedIn(); err != nil {
 		return err
 	}
-	return wrap(p.c.SetCommentLiked(t.VideoID, id, reply, like))
+	return p.wrap(p.c.SetCommentLiked(t.VideoID, id, reply, like))
 }
 
 func (p *Provider) Save(ctx context.Context, t vod.Target, save bool) error {
@@ -73,7 +73,7 @@ func (p *Provider) Save(ctx context.Context, t vod.Target, save bool) error {
 		return err
 	}
 	if err := p.c.SetSaved(v.ID, v.AwemeType, save); err != nil {
-		return wrap(err)
+		return p.wrap(err)
 	}
 	p.update(t.VideoID, func(v *dy.Video) { v.Saved = save })
 	return nil
@@ -97,13 +97,13 @@ func (p *Provider) Follow(ctx context.Context, authorID string, follow bool) err
 	if uid == "" {
 		u, err := p.c.Profile(authorID)
 		if err != nil {
-			return wrap(err)
+			return p.wrap(err)
 		}
 		uid = u.UID
 	}
 	status, err := p.c.SetFollowed(uid, authorID, follow)
 	if err != nil {
-		return wrap(err)
+		return p.wrap(err)
 	}
 	p.mu.Lock()
 	for id, v := range p.videos {
@@ -126,7 +126,7 @@ func (p *Provider) PostComment(ctx context.Context, t vod.Target, rootID, parent
 	}
 	c, err := p.c.PublishComment(req)
 	if err != nil {
-		return vod.Comment{}, wrap(err)
+		return vod.Comment{}, p.wrap(err)
 	}
 	return p.comments([]dy.Comment{c})[0], nil
 }
@@ -143,7 +143,7 @@ func (p *Provider) SendDanmaku(ctx context.Context, t vod.Target, at time.Durati
 		return vod.Danmaku{}, errors.New("没读到自己的抖音 UID，稍后再试")
 	}
 	if err := p.c.SendDanmaku(t.VideoID, u.UID, at, text); err != nil {
-		return vod.Danmaku{}, wrap(err)
+		return vod.Danmaku{}, p.wrap(err)
 	}
 	return vod.Danmaku{At: at, Text: text, Color: 0xFFFFFF, Mode: 1}, nil
 }

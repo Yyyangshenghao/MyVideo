@@ -48,7 +48,7 @@ func (p *Provider) SearchRooms(_ context.Context, keyword string, page int) (liv
 	p.mu.Unlock()
 	vs, err := s.pg()
 	if err != nil {
-		return live.RoomPage{}, verify(wrap(err), dy.SearchLiveVerifyPath(keyword))
+		return live.RoomPage{}, verify(p.wrap(err), dy.SearchLiveVerifyPath(keyword))
 	}
 	p.mu.Lock()
 	s.page = max(page, 1)
@@ -81,7 +81,7 @@ func (p *Provider) SearchUsers(_ context.Context, keyword, cursor string) (vod.U
 	}
 	us, err := c.SearchUsers(keyword)
 	if err != nil {
-		return vod.UserPage{}, wrap(err)
+		return vod.UserPage{}, p.wrap(err)
 	}
 	var out vod.UserPage
 	for _, u := range us {

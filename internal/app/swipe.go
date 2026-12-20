@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -244,7 +245,7 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 			q.idx = i
 		}
 	}
-	key := st.p.ID() + "/swipe"
+	key := a.swipeKey(st.p.ID())
 	if vw := a.videos[key]; vw != nil && !vw.win.IsDestroyed() {
 		vw.swipe.closeWarm()
 		vw.swipe = q
@@ -254,6 +255,19 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 	}
 	a.newVideoWindow(st, key, v, q)
 	a.readAhead(q)
+}
+
+// swipeKey is the key of the swiping window v opens in: the platform's one
+// window, or, for a ⌘-click or with multiWindow, a window of its own.
+func (a *App) swipeKey(id string) string {
+	key := id + "/swipe"
+	if !a.forceNew && !a.multiWindow {
+		return key
+	}
+	for n := 2; a.videos[key] != nil; n++ {
+		key = id + "/swipe#" + strconv.Itoa(n)
+	}
+	return key
 }
 
 // readAhead reads the list's next page when the window nears its end.
@@ -871,7 +885,7 @@ func (sw *swipePane) view(c *ui.Context) {
 	sw.surface.begin(sw.own)
 	defer sw.surface.end()
 	sw.surface.background(c, colSidebar)
-	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+	ui.Themed(c, themeFor(sw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Column(c).Fill().Children(func() { sw.body(c) })
 	})
 }

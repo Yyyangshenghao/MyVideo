@@ -84,14 +84,18 @@ type Provider struct {
 	emoji        map[string]string // Douyin's emoji by name, once read (emojis)
 	emojiTried   time.Time
 
-	page       *webpage.Page  // Douyin's own, for the login and writes; nil signed out for good
-	livePage   livePage       // 抖音直播's room page, for danmaku sent to rooms
-	signed     bool           // a login Douyin accepted
-	self       *dy.User       // the account signed in, once read
-	loggingIn  bool           // a login is under way on the page
-	oldSession string         // the session cookie before the login began
-	verifying  bool           // the login asked to verify more than the scan
-	filter     vod.FeedFilter // what 推荐 skips
+	page       *webpage.Page                  // Douyin's own, for the login and writes; nil signed out for good
+	livePage   livePage                       // 抖音直播's room page, for danmaku sent to rooms
+	signed     bool                           // a login Douyin accepted
+	self       *dy.User                       // the account signed in, once read
+	loggingIn  bool                           // a login is under way on the page
+	oldSession string                         // the session cookie before the login began
+	verifying  bool                           // the login asked to verify more than the scan
+	watchOnce  sync.Once                      // watchSession, started once
+	rechecking bool                           // the page is being asked whether the session holds
+	onLost     func()                         // told when Douyin let the session signed in go
+	check      func(time.Duration) loginCheck // pageCheck; a test's stand-in
+	filter     vod.FeedFilter                 // what 推荐 skips
 }
 
 var (
@@ -167,7 +171,7 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		// The recommend feed has no cursor: each call is the next page.
 		vs, err := p.c.Feed()
 		if err != nil {
-			return vod.Page{}, wrap(err)
+			return vod.Page{}, p.wrap(err)
 		}
 		p.mu.Lock()
 		f := p.filter
@@ -235,7 +239,7 @@ func (p *Provider) FeedFolders(ctx context.Context, feedID string) ([]vod.Folder
 	}
 	fs, err := p.c.CollectFolders()
 	if err != nil {
-		return nil, wrap(err)
+		return nil, p.wrap(err)
 	}
 	out := make([]vod.Folder, 0, len(fs))
 	for _, f := range fs {
@@ -285,7 +289,7 @@ func verify(err error, path string) error {
 
 func (p *Provider) Related(ctx context.Context, videoID string) ([]vod.Video, error) {
 	vs, err := p.c.Related(videoID)()
-	return p.keep(vs), wrap(err)
+	return p.keep(vs), p.wrap(err)
 }
 
 func (p *Provider) AuthorVideos(ctx context.Context, authorID, cursor string) (vod.Page, error) {
@@ -301,7 +305,7 @@ func (p *Provider) AuthorVideos(ctx context.Context, authorID, cursor string) (v
 func (p *Provider) videoPage(cursor string, start func() dy.Pager[dy.Video]) (vod.Page, error) {
 	vs, next, err := nextPage(p, cursor, start)
 	if err != nil {
-		return vod.Page{}, wrap(err)
+		return vod.Page{}, p.wrap(err)
 	}
 	return vod.Page{Videos: p.keep(vs), Next: next}, nil
 }
@@ -397,7 +401,7 @@ func (p *Provider) get(id string) (dy.Video, error) {
 	}
 	v, err := p.c.Video(id)
 	if err != nil {
-		return v, wrap(err)
+		return v, p.wrap(err)
 	}
 	p.keep([]dy.Video{v})
 	return v, nil
@@ -476,9 +480,11 @@ func likes(n int) string {
 	return strconv.Itoa(n) + "赞"
 }
 
-// wrap tells a refusal for want of login as vod.ErrLoginRequired.
-func wrap(err error) error {
+// wrap tells a refusal for want of login as vod.ErrLoginRequired, and
+// has the page asked whether the session signed in is gone (sessionDoubt).
+func (p *Provider) wrap(err error) error {
 	if errors.Is(err, dy.ErrNeedLogin) {
+		p.sessionDoubt()
 		return vod.ErrLoginRequired
 	}
 	return err
@@ -514,7 +520,7 @@ func (p *Provider) SeriesItems(ctx context.Context, videoID string) ([]vod.Video
 		return nil, err
 	}
 	vs, err := p.c.MixVideos(v.Mix.ID)()
-	return p.keep(vs), wrap(err)
+	return p.keep(vs), p.wrap(err)
 }
 
 // headers are what Douyin's video CDN wants.
@@ -574,7 +580,7 @@ func (p *Provider) ReportProgress(_ context.Context, videoID, _ string, _ time.D
 		p.watched[videoID] = true
 	}
 	p.mu.Unlock()
-	return wrap(p.c.Watched(v.ID, v.AuthorUID, v.AwemeType))
+	return p.wrap(p.c.Watched(v.ID, v.AuthorUID, v.AwemeType))
 }
 
 func (*Provider) DanmakuSegmentLength() time.Duration { return danmakuWindow }
@@ -593,14 +599,14 @@ func (p *Provider) DanmakuSegment(ctx context.Context, partID string, index int)
 	for _, d := range ds {
 		out = append(out, vod.Danmaku{At: d.At, Text: d.Text, Color: 0xFFFFFF, Mode: 1})
 	}
-	return out, wrap(err)
+	return out, p.wrap(err)
 }
 
 // Comments come hottest first only: Douyin's web list has no other order.
 func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, newest bool) (vod.CommentPage, error) {
 	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Comments(t.VideoID) })
 	if err != nil {
-		return vod.CommentPage{}, verify(wrap(err), "/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id="+t.VideoID+
+		return vod.CommentPage{}, verify(p.wrap(err), "/aweme/v1/web/comment/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id="+t.VideoID+
 			"&cursor=0&count=20&item_type=0&insert_ids=&whale_cut_token=&cut_version=1&rcFT=")
 	}
 	cp := vod.CommentPage{Comments: p.comments(cs), Next: next}
@@ -615,7 +621,7 @@ func (p *Provider) Comments(ctx context.Context, t vod.Target, cursor string, ne
 func (p *Provider) Replies(ctx context.Context, t vod.Target, commentID, cursor string) (vod.CommentPage, error) {
 	cs, next, err := nextPage(p, cursor, func() dy.Pager[dy.Comment] { return p.c.Replies(t.VideoID, commentID) })
 	if err != nil {
-		return vod.CommentPage{}, verify(wrap(err), dy.RepliesVerifyPath(t.VideoID, commentID))
+		return vod.CommentPage{}, verify(p.wrap(err), dy.RepliesVerifyPath(t.VideoID, commentID))
 	}
 	return vod.CommentPage{Comments: p.comments(cs), Next: next}, nil
 }
@@ -644,7 +650,7 @@ func (p *Provider) CommentSearch(ctx context.Context, t vod.Target) (hint, word 
 	}
 	pr, err := sp.CommentSearchPrompt(t.VideoID)
 	if err != nil {
-		return "", "", wrap(err)
+		return "", "", p.wrap(err)
 	}
 	return pr.Hint, pr.Word, nil
 }
@@ -742,7 +748,7 @@ func comments(cs []dy.Comment) []vod.Comment {
 func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, error) {
 	u, err := p.c.Profile(authorID)
 	if err != nil {
-		return vod.Profile{}, wrap(err)
+		return vod.Profile{}, p.wrap(err)
 	}
 	return vod.Profile{
 		Author:    vod.Author{ID: u.ID, Name: u.Name, Avatar: u.Avatar},
@@ -764,7 +770,7 @@ var (
 func (p *Provider) HotSearch(context.Context) ([]vod.HotWord, error) {
 	hs, err := p.c.HotSearch()
 	if err != nil {
-		return nil, wrap(err)
+		return nil, p.wrap(err)
 	}
 	out := make([]vod.HotWord, 0, len(hs))
 	for _, h := range hs {
@@ -777,5 +783,5 @@ func (p *Provider) HotSearch(context.Context) ([]vod.HotWord, error) {
 
 func (p *Provider) Suggest(_ context.Context, prefix string) ([]string, error) {
 	ss, err := p.c.Suggest(prefix)
-	return ss, wrap(err)
+	return ss, p.wrap(err)
 }

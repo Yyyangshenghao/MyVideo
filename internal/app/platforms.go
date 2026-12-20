@@ -36,6 +36,8 @@ type platform struct {
 	before     int  // the page shown before 搜索, for ⌘[
 
 	lastIn map[string]int // the page last shown of each group of pages, to come back to
+
+	aids searchAids // 搜索's 联想, for a platform of rooms alone (one of videos keeps its vod's)
 }
 
 // showSearch shows 搜索, of rooms (live) or videos.
@@ -44,6 +46,9 @@ func (p *platform) showSearch(live bool) {
 		p.before = p.page
 	}
 	p.page, p.liveSearch = p.pageCount(), live
+	if p.vod != nil {
+		p.vod.discover.reroll()
+	}
 }
 
 // closeSearch goes back to the page shown before 搜索. What it found

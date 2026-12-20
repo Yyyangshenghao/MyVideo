@@ -38,8 +38,8 @@ func TestPlatformSearches(t *testing.T) {
 		t.Fatal("searching lol again kept the old results")
 	}
 
-	a.forgetSearch(bili, false, "lol") // the one showing: dota shows
-	if bili.vod.searched != "dota" || fmt.Sprint(a.searchLog.list("bilibili/video")) != "[dota]" {
+	a.forgetSearch(bili, false, "lol") // the one showing: back to before a search, not on to dota
+	if bili.vod.searched != "" || fmt.Sprint(a.searchLog.list("bilibili/video")) != "[dota]" {
 		t.Fatalf("after forgetting lol: showing %q, kept %v", bili.vod.searched, a.searchLog.list("bilibili/video"))
 	}
 

@@ -126,11 +126,12 @@ type vodState struct {
 	tab        searchTab               // 搜索's tab, where it has tabs (直播 is platform.liveSearch)
 	filter     vod.SearchFilter        // 视频's sort and lengths
 	author     *authorPage
-	swipe      *swipePane // the Swipe feed's page, once shown
-	swipeWin   *swipePane // the Swipe feed in a window of its own (刷视频窗口), while open
-	coinsSpent float64    // coins given since the account was read, off its balance
-	mine       *mineState // 我的's account page and shelves of folders
-	aids       searchAids // 搜索's 热搜 and 联想
+	swipe      *swipePane    // the Swipe feed's page, once shown
+	swipeWin   *swipePane    // the Swipe feed in a window of its own (刷视频窗口), while open
+	coinsSpent float64       // coins given since the account was read, off its balance
+	mine       *mineState    // 我的's account page and shelves of folders
+	aids       searchAids    // 搜索's 热搜 and 联想
+	discover   discoverPicks // 搜索's discover page's videos picked at random
 }
 
 type authorPage struct {

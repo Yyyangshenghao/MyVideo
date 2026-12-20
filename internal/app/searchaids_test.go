@@ -60,7 +60,7 @@ func TestHotBoard(t *testing.T) {
 	if dy.vod.searched != "第一" || fmt.Sprint(a.searchLog.list("douyin/video")) != "[第一 上次的词]" {
 		t.Fatalf("clicking 第一 searched %q", dy.vod.searched)
 	}
-	a.showHot(dy, false)
+	a.leaveSearch(dy, false)
 	if dy.vod.searched != "" || len(a.searchLog.list("douyin/video")) != 2 {
 		t.Fatal("热搜 chip lost the queries or kept the search")
 	}
@@ -200,5 +200,89 @@ func TestSuggestDrop(t *testing.T) {
 	}
 	if _, ok := tt.Find("联想 猫咪日常vlog"); ok || tt.Focused("搜索抖音") {
 		t.Fatalf("联想 shown %v, search focused %v after a click elsewhere", ok, tt.Focused("搜索抖音"))
+	}
+}
+
+// 搜索's past queries drop from its search while it is empty and has the
+// focus, not as chips over the page: none shows over what a query found.
+// From the list, a click searches one, its × forgets it where it is, and
+// 清空 forgets them all. Emptied, by its × or Esc, the search goes back to
+// 热搜 and what is watched, the queries kept.
+func TestSearchHistoryDrop(t *testing.T) {
+	a := linkApp()
+	a.sites = map[string]*siteState{}
+	a.searchLog = loadSearchLog("")
+	bl := a.platforms[1]
+	a.cur = bl
+	bl.vod.p = quietSearch{bl.vod.p}
+	bl.showSearch(false)
+	bl.vod.aids.hot, bl.vod.aids.hotAt = []vod.HotWord{{Word: "热", Heat: 1}}, time.Now()
+	key := searchKey(bl, false)
+	for _, q := range []string{"原神", "英雄联盟", "猫"} {
+		a.searchLog.note(key, q)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		a.view(c)
+	}, 1100, 700)
+	settle := func() {
+		for range 3 {
+			tt.Frame()
+			tt.Advance(time.Second)
+		}
+		tt.Frame()
+	}
+	settle()
+	if _, ok := tt.Find("联想 原神"); ok {
+		t.Fatal("the past queries show with the search not focused")
+	}
+
+	a.searchFocus = true
+	settle()
+	if _, ok := tt.Find("联想 原神"); !ok {
+		t.Fatalf("the empty search, focused, drops no past queries: %q", tt.Texts())
+	}
+	if err := tt.Click("删除搜索记录 英雄联盟"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if fmt.Sprint(a.searchLog.list(key)) != "[猫 原神]" || bl.vod.searched != "" {
+		t.Fatalf("× on 英雄联盟: kept %v, searched %q", a.searchLog.list(key), bl.vod.searched)
+	}
+	if err := tt.Click("联想 原神"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if bl.vod.searched != "原神" {
+		t.Fatalf("a click on 原神 searched %q", bl.vod.searched)
+	}
+	if _, ok := tt.Find("搜索 猫"); ok {
+		t.Fatal("past queries show as chips over what 原神 found")
+	}
+
+	bl.vod.query = "" // its ×
+	settle()
+	if bl.vod.searched != "" || !tt.HasText("大家都在看") || len(a.searchLog.list(key)) != 2 {
+		t.Fatalf("emptied: searched %q, kept %v", bl.vod.searched, a.searchLog.list(key))
+	}
+
+	a.searchNow(bl, false, "猫")
+	settle()
+	tt.ClickAt(900, 650) // off the search: Esc is the window's, not the field's
+	settle()
+	tt.Key(0, ui.KeyEscape)
+	settle()
+	if bl.vod.searched != "" || bl.vod.query != "" {
+		t.Fatalf("Esc over what 猫 found: searched %q, query %q", bl.vod.searched, bl.vod.query)
+	}
+
+	a.searchFocus = true
+	settle()
+	if err := tt.Click("清空搜索记录"); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if a.searchLog.list(key) != nil {
+		t.Fatalf("清空 kept %v", a.searchLog.list(key))
 	}
 }

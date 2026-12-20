@@ -234,7 +234,8 @@ func (a *App) reloadSearchTab(p *platform) {
 	}
 }
 
-// searchTabBar is p's tabs beside its search, as a quiet switch.
+// searchTabBar is p's tabs beside its search, as chips: the same look as
+// the chips of a group's pages, as both choose what the page shows.
 func (a *App) searchTabBar(c *ui.Context, p *platform, tabs []searchTab) {
 	names := make([]string, len(tabs))
 	chosen := 0
@@ -244,7 +245,7 @@ func (a *App) searchTabBar(c *ui.Context, p *platform, tabs []searchTab) {
 			chosen = i
 		}
 	}
-	if wordSwitch(c, "search-tabs-"+p.id, 15, &chosen, names...) {
+	if chips(c, "search-tabs-"+p.id, &chosen, -1, names...) { // as the pages' chips, the same choice of what to show
 		a.chooseTab(p, tabs[chosen])
 	}
 }

@@ -276,6 +276,7 @@ func Run() error {
 				st.page.SetKeep(func() bool { return a.commentsNeedPage(st) })
 				dv.UsePage(st.page)
 				dv.UseLivePage(webpage.New(a.win, dyvod.LivePageOptions()))
+				dv.OnSessionLost(func() { a.update(func() { a.sessionLost(dv.Name()) }) })
 				dv.Start(func() { a.win.Update(a.signedIn) })
 				// Its recommend feed takes a while a page: read the first
 				// before the page is opened.

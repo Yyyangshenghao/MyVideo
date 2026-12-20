@@ -55,7 +55,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 
 ## UI 约定
 
-- 以 `DESIGN.md` 第 0 节为准，它覆盖后面的 Spotify 基础规范。颜色、动效都用 `theme.go` 里的 token。
+- 以 `DESIGN.md` 为准。颜色、动效都用 `theme.go` 里的 token；强调色随平台（`themeFor`），新平台在 `brandColors` 加品牌色。
 - 按钮只用图标、不写字：`iconPill` 加悬停提示（同时是无障碍标签，测试按它点击）。
 - macOS 保留红绿灯；Windows / Linux 自己画窗口按钮。在 Mac 上看自绘按钮：`MYVIDEO_WINDOW_CONTROLS=own`。
 

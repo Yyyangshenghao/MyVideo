@@ -239,6 +239,7 @@ func barVolume(c *ui.Context, b *barState, muted *bool, volume *float64, set fun
 	if !hover {
 		b.volumeRect, b.volumeHeld = ui.Rect{}, false
 	}
+	accent := c.Theme().Accent // the platform's color
 	barMenu(c, "bar-volume-menu", btn, &b.volumeOpen, 44, func() {
 		v := *volume
 		if *muted {
@@ -258,7 +259,7 @@ func barVolume(c *ui.Context, b *barState, muted *bool, volume *float64, set fun
 			x := r.X + (r.W-track)/2
 			y := foot - (foot-top)*float32(v)
 			p.Fill(ui.Rect{X: x, Y: top - track/2, W: track, H: foot - top + track}, ui.RGBA(255, 255, 255, 0.2), track/2)
-			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, appTheme.Accent, track/2)
+			p.Fill(ui.Rect{X: x, Y: y, W: track, H: foot - y + track/2}, accent, track/2)
 			p.Fill(ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}, colOnMedia, knob/2)
 		})
 	}, &b.volumeRect)
@@ -331,6 +332,7 @@ func seekBarTip(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool
 	if b.dragging {
 		f = b.dragAt
 	}
+	accent := c.Theme().Accent // the played part in the platform's color
 	px, _, over := bar.PointerPosition()
 	hot := (over && enabled) || b.dragging
 	pointer := frac(px)
@@ -349,7 +351,7 @@ func seekBarTip(c *ui.Context, b *barState, pos, dur time.Duration, enabled bool
 		if hot && !b.dragging && pointer > f {
 			p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * pointer, H: h}, ui.RGBA(255, 255, 255, 0.45), h/2)
 		}
-		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * f, H: h}, colOnMedia, h/2)
+		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W * f, H: h}, accent, h/2)
 		if hot {
 			const k = 13
 			p.Fill(ui.Rect{X: r.X + r.W*f - k/2, Y: y + h/2 - k/2, W: k, H: k}, colOnMedia, k/2)

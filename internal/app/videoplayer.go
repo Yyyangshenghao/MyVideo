@@ -439,8 +439,8 @@ func (vw *videoWindow) view(c *ui.Context) {
 	defer vw.surface.end()
 	vw.surface.background(c, colSidebar)
 	// The root is clear for the picture's layer; the widgets in it, their
-	// menus and tooltips, take appTheme as ever.
-	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+	// menus and tooltips, take the platform's theme.
+	ui.Themed(c, themeFor(vw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			vw.stage(c)
 			if vw.sidebar {
@@ -553,12 +553,18 @@ func (vw *videoWindow) stage(c *ui.Context) {
 			if vw.swipe == nil { // a swiped video says it in its caption
 				hudTitle(c, title)
 			}
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				// A swiped room's live badge stays where this would be.
+				if vw.swipe == nil || vw.room == nil && vw.video.LiveRoom == "" {
+					hudPlatform(c, vw.st.p.ID(), vw.st.p.Name())
+				}
 				if vw.swipe == nil && vw.detail != nil && vw.detail.Author.Name != "" {
+					hudDot(c)
 					ui.Text(c, vw.detail.Author.Name).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
 				if vw.detail != nil && len(vw.detail.Parts) > 1 {
 					p := vw.detail.Parts[vw.part]
+					hudDot(c)
 					ui.Text(c, fmt.Sprintf("P%d %s", vw.part+1, p.Title)).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
 				}
 			})

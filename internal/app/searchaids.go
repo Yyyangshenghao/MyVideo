@@ -184,24 +184,36 @@ func suggestItems(q string, mine, sugs []string) (items []string, kept int) {
 // the one chosen, "" for what is typed.
 func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, query *string, mine []string) (picked string) {
 	st := p.vod
-	if st == nil {
-		return ""
+	ax := &p.aids // a platform of rooms alone keeps its own
+	if st != nil {
+		ax = &st.aids
 	}
-	ax := &st.aids
 	q := strings.TrimSpace(*query)
-	a.suggest(st, q)
+	if st != nil {
+		a.suggest(st, q)
+	}
 	if q != ax.selFor {
 		ax.selFor, ax.sel, ax.closed = q, -1, false
 	}
-	var sugs []string
-	if ax.sugFor == q {
-		sugs = ax.sugs
+	// Empty, the search drops the queries searched lately; a word in it,
+	// what completes it.
+	recent := q == ""
+	var items []string
+	kept := 0
+	if recent {
+		items = mine[:min(len(mine), recentMax)]
+		kept = len(items)
+	} else if st != nil {
+		var sugs []string
+		if ax.sugFor == q {
+			sugs = ax.sugs
+		}
+		items, kept = suggestItems(q, mine, sugs)
 	}
-	items, kept := suggestItems(q, mine, sugs)
 	// The list is built while hidden too: MyGo gives the focus back to
 	// the field an overlay opened from once the overlay goes, so a click
 	// elsewhere, which hides it, would put the focus, and it, right back.
-	show := q != "" && len(items) > 0 && !ax.closed && f.Focused()
+	show := len(items) > 0 && !ax.closed && f.Focused()
 	if show {
 		ax.sel = min(ax.sel, len(items)-1)
 		f.OnShortcut(0, ui.KeyDown, func() { ax.sel = min(ax.sel+1, len(items)-1) })
@@ -215,28 +227,53 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 	if w <= 0 {
 		w = searchMaxW
 	}
+	label := "搜索联想"
+	if recent {
+		label = "最近搜索"
+	}
 	ui.Overlay(c, func() { // above the page, which would paint over it
 		ui.Column(c.Key("suggest-drop-"+p.id)).AttachTo(f, ui.AnchorBottomLeft, ui.AnchorTopLeft).MarginTop(6).
 			Width(w).Padding(6).Gap(2).Radius(14).Background(t.Surface).Border(1, t.Border).Hidden(!show).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("搜索联想").KeepFocus().Children(func() {
+			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label(label).KeepFocus().Children(func() {
+			if recent && len(items) > 0 {
+				ui.Row(c).Height(30).Padding(0, 4, 0, 12).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "最近搜索").FontSize(12).FontWeight(700).TextColor(colFaint).SingleLine()
+					ui.Spacer(c)
+					if quietIcon(c, "search-clear-"+p.id, iconTrash, "清空搜索记录", 28, 15).Clicked() {
+						a.clearSearches(p, live)
+					}
+				})
+			}
 			for i, s := range items {
-				b := ui.ButtonBase(c.Key("sug:"+s)).Row().Height(36).Padding(0, 12).Gap(10).Radius(8).AlignItems(ui.Center).
+				b := ui.ButtonBase(c.Key("sug:"+s)).Row().Height(36).Padding(0, 4, 0, 12).Gap(10).Radius(8).AlignItems(ui.Center).
 					Cursor(ui.CursorPointer).Label("联想 " + s).Transition(hoverFade)
+				hovered := b.Hovered()
 				switch {
 				case b.Pressed():
 					b.Background(t.SurfacePressed)
-				case i == ax.sel || b.Hovered():
+				case i == ax.sel || hovered:
 					b.Background(t.SurfaceHover)
 				}
 				icon := iconEmptySearch
 				if i < kept {
 					icon = iconRecent
 				}
+				removed := false
 				b.Children(func() {
 					ui.Icon(c, icon).Size(15, 15).TextColor(t.TextMuted).Shrink(0)
 					suggestText(c, s, q)
+					if recent {
+						x := quietIcon(c, "search-x:"+s, iconClear, "删除搜索记录 "+s, 24, 11)
+						if !hovered && i != ax.sel {
+							x.Opacity(0)
+						}
+						removed = (hovered || i == ax.sel) && x.Clicked()
+					}
 				})
-				if b.Clicked() {
+				switch {
+				case removed:
+					a.forgetSearch(p, live, s)
+				case b.Clicked():
 					*query = s
 					a.submitQuery(p, live, s)
 				}
@@ -247,6 +284,24 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 		return items[ax.sel]
 	}
 	return ""
+}
+
+// recentMax is how many of the queries searched lately the empty search
+// drops.
+const recentMax = 10
+
+// quietIcon is a round icon-only button in faint ink, brightening under
+// the pointer, its label its tooltip: as a list's 清空 and ×.
+func quietIcon(c *ui.Context, key string, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
+	t := c.Theme()
+	b := ui.ButtonBase(c.Key(key)).Size(size, size).Radius(size / 2).Shrink(0).Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label).Transition(hoverFade).Center()
+	ink := colFaint
+	if b.Hovered() {
+		ink = t.Text
+		b.Background(t.Text.Alpha(0.08))
+	}
+	return b.TextColor(ink).Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize) })
 }
 
 // dismiss closes 联想 till q, just searched, changes.
@@ -268,68 +323,72 @@ func suggestText(c *ui.Context, s, q string) {
 	})
 }
 
-// aidLabel names a row of chips under the search, as 最近.
-func aidLabel(c *ui.Context, s string) {
-	ui.Text(c, s).FontSize(12).FontWeight(700).TextColor(colFaint).Height(30).Shrink(0).Padding(8, 2, 0, 4)
-}
-
-// hotChip is the chip ahead of 最近 that shows 热搜 in place of what a
-// query found.
-func (a *App) hotChip(c *ui.Context, p *platform, live bool, chosen bool) {
-	t := c.Theme()
-	b := ui.ButtonBase(c.Key("hot-chip-"+p.id)).Row().Height(30).Padding(0, 14, 0, 10).Gap(6).Radius(pillRadius).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(p.name + "热搜").Role(ui.RoleTab).AccessSelected(chosen).Transition(hoverFade)
-	bg, ink, w := t.Surface, t.Text, 400
-	switch {
-	case chosen:
-		bg, ink, w = t.Accent, t.AccentText, 700
-	case b.Pressed():
-		bg = t.SurfacePressed
-	case b.Hovered():
-		bg = t.SurfaceHover
-	}
-	b.Background(bg).Children(func() {
-		ui.Icon(c, iconTrend).Size(14, 14).TextColor(ink)
-		ui.Text(c, "热搜").FontSize(13).FontWeight(w).TextColor(ink).SingleLine()
-	})
-	if b.Clicked() && !chosen {
-		a.showHot(p, live)
-	}
-}
-
-// showHot shows 热搜 in 搜索, the queries kept.
-func (a *App) showHot(p *platform, live bool) {
+// leaveSearch has p's 搜索 show what it shows before a search, 热搜 and
+// what is watched, read again; the queries are kept, as what they found.
+func (a *App) leaveSearch(p *platform, live bool) {
 	if live {
 		st := a.state(p.live)
 		st.search, st.searched = nil, ""
 	} else {
 		p.vod.search, p.vod.searched = nil, ""
 	}
-	a.loadHot(p.vod, false)
+	if p.vod != nil {
+		p.vod.discover.reroll()
+		a.loadHot(p.vod, false)
+	}
 }
 
 // discoverPage is 搜索 while nothing is searched, where the platform has
-// 热搜: what is watched there now as covers (大家都在看, one of its feeds),
-// and beside them a card of 热搜, a click on a word searching it, of the
-// kind 搜索 searches.
+// 热搜: a few of what is watched there now, picked at random as a stage of
+// covers (大家都在看, from one of its feeds; 换一批 picks again), the rest
+// of that feed under them (更多), and beside them, staying as those
+// scroll, a card of 热搜, a click on a word searching it, of the kind 搜索
+// searches.
 func (a *App) discoverPage(c *ui.Context, p *platform, live bool) {
 	st := p.vod
 	a.loadHot(st, false)
 	ui.Row(c.Key("discover-" + p.id)).Grow(1).AlignItems(ui.Stretch).Transition(pageEnter).Children(func() {
 		if i, ok := discoverFeed(st); ok {
 			f := st.p.Feeds()[i]
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				ui.Row(c).Height(34).Gap(10).AlignItems(ui.Center).Padding(0, cardPadX+8, 0, cardPadX+8).Children(func() {
-					ui.Text(c, "大家都在看").FontSize(16).FontWeight(700).SingleLine()
-					ui.Text(c, p.name+" · "+f.Name).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine()
-					ui.Spacer(c)
-					if iconPill(c.Key("discover-more-"+p.id), iconEnter, "查看全部"+f.Name, false).Clicked() {
-						p.page = i
-						a.pageShown(p)
+			l := discoverList(st, f)
+			more := func() {
+				p.page = i
+				a.pageShown(p)
+			}
+			if len(l.items) == 0 {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					discoverHead(c, "大家都在看", p.name+" · "+f.Name, func() {}).Padding(0, cardPadX+8, 0, cardPadX+8)
+					a.videoGrid(c, st, l) // its skeleton, error or emptiness
+				})
+			} else {
+				// The stage, then the rest of the list under it, in a
+				// scroll of their own: the page goes on down past the
+				// stage, as the list's own does, rather than stopping
+				// short of the window's foot.
+				col := ui.Scroll(c.Key("discover-scroll-" + p.id)).Grow(1).Basis(0).MinWidth(0)
+				w := col.Bounds().W
+				cols := int((w - 2*cardPadX + cardGap) / (cardMin + cardGap))
+				col.Children(func() {
+					discoverHead(c, "大家都在看", p.name+" · "+f.Name, func() {
+						if (len(l.items) > discoverCount || l.more()) && iconPill(c.Key("discover-shuffle-"+p.id), iconShuffle, "换一批", false).Clicked() {
+							a.discoverShuffle(&st.discover, l, c.Now())
+						}
+					}).Padding(0, cardPadX+8, 0, cardPadX+8)
+					a.discoverStage(c, st, l)
+					if len(l.items) > len(st.discover.picks) || l.more() {
+						name := "更多" + f.Name
+						if f.Name == "全部" {
+							name = "更多视频" // not 更多全部
+						}
+						discoverHead(c, name, p.name, func() {
+							if iconPill(c.Key("discover-more-"+p.id), iconEnter, "查看全部"+f.Name, false).Clicked() {
+								more()
+							}
+						}).Padding(0, cardPadX+8, 0, cardPadX+8)
+						a.discoverMore(c, st, l, cols)
 					}
 				})
-				a.videoGrid(c, st, discoverList(st, f))
-			})
+			}
 		} else {
 			ui.Spacer(c)
 		}
@@ -367,22 +426,36 @@ func discoverList(st *vodState, f vod.Feed) *videoList {
 // hotCardW is how wide the card of 热搜 is.
 const hotCardW = 320
 
-// hotCard is 热搜 as a card down the right of 搜索: its name and a
-// refresh, then the words ranked, under a scroll of their own.
+// discoverHeadH is how tall the heading over each column of the discover
+// page is, 大家都在看's and 热搜's alike, so what they head starts level.
+const discoverHeadH = 34
+
+// discoverHead is the heading over a column of the discover page: its
+// name, where from in faint, and its actions at the right.
+func discoverHead(c *ui.Context, name, from string, actions func()) ui.Element {
+	return ui.Row(c).Height(discoverHeadH).Shrink(0).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, name).FontSize(16).FontWeight(700).SingleLine()
+		ui.Text(c, from).FontSize(12).TextColor(c.Theme().TextMuted).SingleLine().Shrink(1).Ellipsis("…")
+		ui.Spacer(c)
+		actions()
+	})
+}
+
+// hotCard is 热搜 down the right of 搜索, staying as 大家都在看 and 更多
+// scroll beside it: a heading level with 大家都在看's, its refresh in it,
+// then the words ranked in a card as tall as they are, to the window's
+// foot at most, the words past it under a scroll of their own.
 func (a *App) hotCard(c *ui.Context, p *platform, live bool) {
 	st := p.vod
 	ax := &st.aids
 	t := c.Theme()
-	ui.Column(c).Width(hotCardW).Shrink(0).Padding(cardPadTop, 24, 24, 0).Children(func() {
-		ui.Column(c.Key("hot-card-"+p.id)).Grow(1).Shrink(1).MinHeight(0).Radius(12).Background(t.Surface).Padding(12, 6, 8).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 4, 6, 10).Children(func() {
-				ui.Icon(c, iconTrend).Size(18, 18).TextColor(t.Text)
-				ui.Text(c, p.name+"热搜").FontSize(15).FontWeight(700).SingleLine()
-				ui.Spacer(c)
-				if iconPill(c.Key("hot-refresh-"+p.id), iconRefresh, "刷新热搜", false).Clicked() {
-					a.loadHot(st, true)
-				}
-			})
+	ui.Column(c).Width(hotCardW).Shrink(0).Padding(0, 24, 20, 0).Children(func() {
+		discoverHead(c, "热搜", p.name, func() {
+			if iconPill(c.Key("hot-refresh-"+p.id), iconReload, "刷新热搜", false).Clicked() {
+				a.loadHot(st, true)
+			}
+		})
+		ui.Column(c.Key("hot-card-"+p.id)).Shrink(1).MinHeight(0).Margin(8, 0, 0).Radius(12).Background(t.Surface).Padding(8, 6).Children(func() {
 			switch {
 			case len(ax.hot) == 0 && ax.hotBusy:
 				hotSkeleton(c, p.id)
@@ -467,3 +540,6 @@ func hotSkeleton(c *ui.Context, id string) {
 var iconRecent = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`)
 
 var iconTrend = svgIcon(`<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>`)
+
+// iconShuffle is 换一批: others picked, not the same read again (refresh).
+var iconShuffle = svgIcon(`<path d="M3 7h3.5c2.5 0 4 1.5 5.5 5s3 5 5.5 5H21"/><path d="M3 17h3.5c1.4 0 2.5-.5 3.4-1.5M14.1 8.5c.9-1 2-1.5 3.4-1.5H21"/><path d="M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>`)

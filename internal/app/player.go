@@ -398,8 +398,8 @@ func (pw *playerWindow) view(c *ui.Context) {
 	defer pw.surface.end()
 	pw.surface.background(c, colSidebar)
 	// The root is clear for the picture's layer; the widgets in it, their
-	// menus and tooltips, take appTheme as ever.
-	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() {
+	// menus and tooltips, take the platform's theme.
+	ui.Themed(c, themeFor(pw.site.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			pw.stage(c)
 			if pw.side {
@@ -461,14 +461,16 @@ func (pw *playerWindow) heading(c *ui.Context) {
 		title = pw.detail.Title
 	}
 	hudTitle(c, title)
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		user := pw.room.User
 		if pw.detail != nil && pw.detail.User != "" {
 			user = pw.detail.User
 		}
+		hudPlatform(c, pw.site.ID(), pw.site.Name())
+		hudDot(c)
 		ui.Text(c, user).FontSize(12).TextColor(colOnMediaMuted).Shrink(1).SingleLine().Ellipsis("…")
-		ui.Text(c, pw.site.Name()).FontSize(12).TextColor(colOnMediaMuted).Shrink(0)
 		if pw.detail != nil {
+			hudDot(c)
 			liveDot(c, "热度 "+count(pw.detail.Online))
 		}
 	})
@@ -499,7 +501,7 @@ func (pw *playerWindow) picture(c *ui.Context) {
 	stageWait(c, pw.room.Cover, func() {
 		switch {
 		case pw.paused:
-			if iconPill(c.Key("resume"), iconPlay, "继续播放", true).Clicked() {
+			if resumeDisc(c.Key("resume")).Clicked() {
 				pw.setPlaying(true)
 			}
 		case pw.offline:
@@ -633,7 +635,7 @@ func (pw *playerWindow) stillView(c *ui.Context) {
 		pw.win.ToggleFullScreen()
 	}
 	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
-		if iconPill(c.Key("resume"), iconPlay, "继续播放", true).Clicked() {
+		if resumeDisc(c.Key("resume")).Clicked() {
 			pw.setPlaying(true)
 		}
 	})

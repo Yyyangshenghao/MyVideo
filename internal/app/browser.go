@@ -133,7 +133,14 @@ func (a *App) view(c *ui.Context) {
 		bg = colSidebar
 	}
 	a.surface.background(c, bg)
-	ui.Themed(c, appTheme).Fill().Background(ui.Transparent).Children(func() { a.browserView(c, full) })
+	id := ""
+	switch {
+	case full != nil:
+		id = full.st.p.ID()
+	case a.cur != nil:
+		id = a.cur.id
+	}
+	ui.Themed(c, themeFor(id)).Fill().Background(ui.Transparent).Children(func() { a.browserView(c, full) })
 }
 
 // browserView is the browser's content: full, the swipe page filling it.
@@ -177,9 +184,11 @@ func (a *App) browserView(c *ui.Context, full *swipePane) {
 // The browser's top bar: the title row the window drags by, with the
 // platform's pages (or, for a platform whose pages come in groups, its
 // groups) as tabs in it, and for grouped pages a row of the group's pages
-// under it. Neither row comes or goes, nor changes height, with the page
-// showing: going from page to page moves the tabs' underline and the
-// content, nothing else. A bar pinned or hidden has these to go by.
+// under it. Neither row comes or goes, nor changes height, going from page
+// to page of the groups: that moves the tabs' underline and the content,
+// nothing else. 搜索, of no group, has no row of pages to keep a place for:
+// under the title row it has the gap a platform without groups has, its
+// search up where the chips would be rather than under an empty band.
 const (
 	titleBarH = 52
 	subBarH   = 44 // its chips, 4 down, and 8 under them
@@ -206,7 +215,7 @@ func (a *App) topBar(c *ui.Context, p *platform, left, right float32) {
 			a.accountButton(c)
 			windowControls(c, a.win)
 		})
-		if grouped {
+		if grouped && !p.onSearch() {
 			a.subBar(c, p, gs)
 		} else {
 			ui.Box(c).Height(16 - cardPadTop).Shrink(0)
@@ -254,6 +263,10 @@ func (p *platform) inMine() bool {
 	cur, _ := curGroup(p, gs)
 	return cur >= 0 && p.mineGroup(gs[cur])
 }
+
+// onSearch says whether 搜索 shows, or what it led to (an uploader opened
+// from what it found).
+func (p *platform) onSearch() bool { return p.page >= p.pageCount() }
 
 // groupBar is the groups of p's pages as tabs in the title row; a group
 // chosen comes back to the page last shown of it.
@@ -307,6 +320,7 @@ func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
 func (a *App) pageShown(p *platform) {
 	if p.vod != nil {
 		p.vod.author = nil
+		p.vod.discover.reroll()
 	}
 	st := a.state(p.live)
 	switch p.page {

@@ -32,6 +32,7 @@ var fontNames = sync.OnceValue(func() []string {
 func setAppFont(family string) {
 	appTheme.Font = family
 	playerTheme.Font = family
+	clear(brandThemes)
 }
 
 // fontPick is the state of a font picker: whether its panel shows, what

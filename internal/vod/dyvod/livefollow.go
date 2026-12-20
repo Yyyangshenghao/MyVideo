@@ -30,7 +30,7 @@ func (p *Provider) Followed(_ context.Context, page int) (live.RoomPage, error) 
 	}
 	vs, err := f.FollowLive()
 	if err != nil {
-		return live.RoomPage{}, wrap(err)
+		return live.RoomPage{}, p.wrap(err)
 	}
 	var out live.RoomPage
 	for _, v := range vs {

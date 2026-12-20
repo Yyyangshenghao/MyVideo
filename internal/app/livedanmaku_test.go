@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"myvideo/internal/site"
 )
 
@@ -183,5 +184,20 @@ func TestLiveDanmakuMineKeepsHeldAmongMine(t *testing.T) {
 	d.addMine("one more", now)
 	if d.flying[0].id != held || len(d.flying) != liveDanmakuMax || d.flying[len(d.flying)-1].Text != "one more" {
 		t.Fatal("the one held was let go of, or one's own left out")
+	}
+}
+
+// Danmaku keep clear of the HUD's top bar, so clicking its title or
+// buttons never catches a comment; every lane still fits in the picture.
+func TestDanmakuLanesClearHUDTop(t *testing.T) {
+	r := ui.Rect{X: 0, Y: 10, W: 800, H: 450}
+	for _, st := range []*danmakuPrefs{{}, {Area: 1}, {Area: 1, Scale: 1.5}} {
+		lanes := st.lanes(r.H)
+		if y := st.laneY(r, 0, lanes); y < r.Y+danmakuTop {
+			t.Fatalf("%+v: lane 0 at %v, inside the top %v", st, y-r.Y, danmakuTop)
+		}
+		if end := st.laneY(r, lanes-1, lanes) + st.lane(); end > r.Y+r.H {
+			t.Fatalf("%+v: %d lanes end at %v, past %v", st, lanes, end-r.Y, r.H)
+		}
 	}
 }

@@ -152,32 +152,21 @@ func (a *App) showSearchOf(p *platform, live bool, q string) {
 }
 
 // forgetSearch takes q out of p's queries and what it found; when it
-// showed, the next query shows, or none.
+// showed, 搜索 goes back to what it shows before a search.
 func (a *App) forgetSearch(p *platform, live bool, q string) {
-	key := searchKey(p, live)
-	qs := a.searchLog.list(key)
-	i := slices.Index(qs, q)
-	a.searchLog.remove(key, q)
-	var shown *string
+	a.searchLog.remove(searchKey(p, live), q)
 	if live {
 		st := a.state(p.live)
 		delete(st.searches, q)
-		shown = &st.searched
 		if st.searched == q {
 			st.search, st.searched = nil, ""
 		}
-	} else {
-		delete(p.vod.searches, q)
-		delete(p.vod.found, q)
-		shown = &p.vod.searched
-		if p.vod.searched == q {
-			p.vod.search, p.vod.searched = nil, ""
-		}
+		return
 	}
-	if *shown == "" {
-		if rest := a.searchLog.list(key); len(rest) > 0 && i >= 0 {
-			a.showSearchOf(p, live, rest[min(i, len(rest)-1)])
-		}
+	delete(p.vod.searches, q)
+	delete(p.vod.found, q)
+	if p.vod.searched == q {
+		p.vod.search, p.vod.searched = nil, ""
 	}
 }
 
@@ -222,11 +211,11 @@ func (a *App) submitQuery(p *platform, live bool, q string) {
 // searchMaxW is how wide 搜索's search grows.
 const searchMaxW = 560
 
-// searchPage is p's 搜索: its search, which kind it searches when p has
-// rooms and videos, the queries searched lately as chips, and what the
-// one chosen found.
+// searchPage is p's 搜索: its search (the queries searched lately drop
+// from it while it is empty), which kind it searches when p has rooms and
+// videos, and what the query searched found, or before a search, 热搜 and
+// what is watched.
 func (a *App) searchPage(c *ui.Context, p *platform) {
-	t := c.Theme()
 	live := p.onLive()
 	key := searchKey(p, live)
 	qs := a.searchLog.list(key)
@@ -289,34 +278,21 @@ func (a *App) searchPage(c *ui.Context, p *platform) {
 				}
 			}
 		})
-		if len(qs) == 0 && !(hot && searched != "") {
-			return
-		}
-		ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-			aidLabel(c, "最近")
-			ui.Row(c.Key("search-chips-" + key)).Wrap().Grow(1).Shrink(1).Gap(8).AlignItems(ui.Center).Children(func() {
-				if hot {
-					a.hotChip(c, p, live, searched == "")
-				}
-				for _, q := range qs {
-					a.searchChip(c, p, live, q, q == searched)
-				}
-				if len(qs) == 0 {
-					return
-				}
-				b := ui.ButtonBase(c.Key("search-clear-"+key)).Height(30).Padding(0, 10).Radius(pillRadius).
-					Cursor(ui.CursorPointer).Label("清空搜索记录").Tooltip("清空搜索记录").Transition(hoverFade).Center()
-				ink := colFaint
-				if b.Hovered() {
-					ink = t.Text
-				}
-				b.TextColor(ink).Children(func() { ui.Icon(c, iconTrash).Size(15, 15) })
-				if b.Clicked() {
-					a.clearSearches(p, live)
-				}
-			})
-		})
 	})
+	if searched != "" {
+		// The search emptied, by its × or its text all gone, or Esc
+		// while nothing is open over the page: back to what 搜索 shows
+		// before a search, the queries kept.
+		if strings.TrimSpace(*query) == "" {
+			a.leaveSearch(p, live)
+			searched = ""
+		} else if a.shows(overlayNone) && a.login == nil {
+			c.OnWindowShortcut(0, ui.KeyEscape, func() {
+				*query = ""
+				a.leaveSearch(p, live)
+			})
+		}
+	}
 	switch {
 	case searched == "" && hot:
 		a.discoverPage(c, p, live)
@@ -340,50 +316,4 @@ func (st *vodState) searchedOf(live bool) string {
 		return ""
 	}
 	return st.searched
-}
-
-// searchChip is q among p's queries: near white while it shows, a click
-// shows it, and its × (under the pointer, or while it shows) forgets it.
-func (a *App) searchChip(c *ui.Context, p *platform, live bool, q string, chosen bool) {
-	t := c.Theme()
-	b := ui.ButtonBase(c.Key("search-q:"+q)).Row().Height(30).Padding(0, 6, 0, 14).Gap(4).Radius(pillRadius).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("搜索 " + q).Role(ui.RoleTab).AccessSelected(chosen).Transition(hoverFade)
-	hovered := b.Hovered()
-	bg, ink, xink := t.Surface, t.Text, t.TextMuted
-	switch {
-	case chosen:
-		bg, ink, xink = t.Accent, t.AccentText, t.AccentText.Alpha(0.6)
-	case b.Pressed():
-		bg = t.SurfacePressed
-	case hovered:
-		bg = t.SurfaceHover
-	}
-	removed := false
-	b.Background(bg).Children(func() {
-		w := 400
-		if chosen {
-			w = 700
-		}
-		ui.Text(c, q).FontSize(13).FontWeight(w).TextColor(ink).SingleLine().MaxWidth(220).Ellipsis("…")
-		x := ui.ButtonBase(c.Key("search-x:"+q)).Size(20, 20).Radius(10).Shrink(0).Cursor(ui.CursorPointer).
-			Label("删除搜索记录 " + q).Tooltip("删除")
-		show := hovered || chosen
-		if x.Hovered() {
-			x.Background(ink.Alpha(0.12))
-			xink = ink
-		}
-		if !show {
-			xink = xink.Alpha(0)
-		}
-		x.TextColor(xink).Center().Children(func() {
-			ui.Icon(c, iconClear).Size(11, 11)
-		})
-		removed = show && x.Clicked()
-	})
-	switch {
-	case removed:
-		a.forgetSearch(p, live, q)
-	case b.Clicked() && !chosen:
-		a.showSearchOf(p, live, q)
-	}
 }

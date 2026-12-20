@@ -145,6 +145,37 @@ func hudTitle(c *ui.Context, s string) ui.Element {
 		TextShadow(0, 1, 3, ui.RGBA(0, 0, 0, 0.5))
 }
 
+// hudPlatform is the platform what plays is from, first under the title:
+// its logo and its name, so that windows of different platforms side by
+// side tell themselves apart at a glance.
+func hudPlatform(c *ui.Context, id, name string) ui.Element {
+	return ui.Row(c.Key("hud-platform")).Gap(6).AlignItems(ui.Center).Shrink(0).Label(name).Children(func() {
+		platformLogo(c, &platform{id: id, name: name}, 16)
+		ui.Text(c, name).FontSize(12).FontWeight(700).TextColor(colOnMedia).SingleLine().
+			TextShadow(0, 1, 3, ui.RGBA(0, 0, 0, 0.5))
+	})
+}
+
+// resumeDisc is the way on over a paused room: a 64 disc on a scrim, as
+// large as the flash of a key, its play in the platform's color under the
+// pointer.
+func resumeDisc(c *ui.Context) ui.Element {
+	b := ui.ButtonBase(c).Size(64, 64).Radius(32).Shrink(0).Cursor(ui.CursorPointer).Label("继续播放").Tooltip("继续播放（空格）").
+		Transition(hoverFade)
+	bg := colScrim
+	if b.Hovered() {
+		bg = c.Theme().Accent
+	}
+	return b.Background(bg).TextColor(colOnMedia).Center().Children(func() {
+		ui.Icon(c, iconPlay).Size(30, 30).MarginLeft(3) // the triangle's weight sits left of its box's middle
+	})
+}
+
+// hudDot is the dot between two of what is under the title.
+func hudDot(c *ui.Context) {
+	ui.Text(c, "·").FontSize(12).TextColor(colOnMediaMuted).Shrink(0)
+}
+
 // liveDot is the red dot and the heat of a room on air.
 func liveDot(c *ui.Context, s string) ui.Element {
 	return ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {

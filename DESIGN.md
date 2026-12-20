@@ -1,15 +1,16 @@
 # MyVideo 设计系统
 
-> 基底：下方第 1–9 节是原样引入的 Spotify 网页端设计分析（来自 VoltAgent/awesome-design-md，MIT）。
-> **本节是 MyVideo 的改写，与下文冲突时以本节为准。** 界面代码在 `internal/app`，主题 token 在 `internal/app/theme.go`。
+> 界面代码在 `internal/app`，主题 token 在 `internal/app/theme.go`。本文件是唯一的设计依据（早先引入的 Spotify 原文已删去）。
 
 ## 0. MyVideo 改写
 
 ### 产品与原则
 - 一个人用的桌面看片客户端：从虎牙 / B 站 / 抖音里挑一个直播间或视频，尽快看上。界面只为"挑"和"看"服务。
-- **封面是唯一的颜色来源。** UI 本身全是无彩色的炭灰阶梯；不引入品牌绿，也不再加第二个品牌色。
-- **唯一的信号色是直播红点**（`live` #FF4D5E），只出现在"正在直播"的热度角标上，像演播室的 tally 灯。不用于按钮、选中态或装饰。
-- **按钮只用图标，不写字**：34px 圆形 `iconPill`（`theme.go`），名称放悬停提示和无障碍标签。主要操作近白底、近黑图标；次要操作炭灰底；已赞 / 已收藏 / 已关注这类"已做"状态也用近白底。
+- **底是炭灰，颜色来自内容和平台。** 表面（背景、卡片、浮层）仍是炭灰阶梯，让封面和画面最亮；强调色（`Accent`）是**当前平台的品牌色**：浏览窗口跟着当前平台换，播放窗口取它播的内容所属平台（`theme.go` 的 `brandColors` / `themeFor`）。这样一眼就知道在看哪个平台，各平台的窗口并排时也分得开。
+- 平台色只用在「强调」上：主按钮、选中的胶囊 / 标签短线、开关、滑块、进度条已播段、计数角标、悬停播放圆。不做大面积底色、不染文字正文、不做渐变装饰。下文写「近白底 / 近白主按钮 / 近白短线」的地方指的就是 `Accent`，没有品牌色的平台退回近白。
+- **直播红点**（`live` #FF4D5E）仍是独立的信号色，只表示"正在直播"，像演播室的 tally 灯。
+- 平台原生的状态色照用：已赞 / 投币 / 收藏、抖音的关注 +、#话题、置顶等，按平台自己的样子（`actionrail.go`、`authorside.go`、`caption.go`）。直播弹幕按平台的气泡和真实徽章，不编造头像或每人一种颜色。
+- **按钮只用图标，不写字**：34px 圆形 `iconPill`（`theme.go`），名称放悬停提示和无障碍标签。主要操作平台色底（`AccentText` 图标）；次要操作炭灰底；已赞 / 已收藏 / 已关注这类"已做"状态也用平台色底。
 - 卡片没有底色、边框和阴影：封面本身就是卡片，悬停时整卡出现 `surface-hover` 底色。
 - 力气只花在一处：左上角平台切换 + 大封面网格。其余保持克制。
 
@@ -24,16 +25,24 @@
 | hairline | `#2E2E2E` | Border：只在必须分隔时用 |
 | ink | `#F5F5F5` | Text |
 | ink-muted | `#A7A7A7` | TextMuted：作者、时间、计数 |
-| primary | `#F5F5F5` / hover `#FFFFFF` / pressed `#D6D6D6` | Accent：主按钮、选中、开关、滑块 |
-| on-primary | `#121212` | AccentText |
+| primary | 平台品牌色，见下表；无品牌色时 `#F5F5F5` | Accent：主按钮、选中、开关、滑块、进度 |
+| on-primary | 见下表；无品牌色时 `#121212` | AccentText |
 | live | `#FF4D5E` | 只给直播红点 |
-| danger | `#F3727F` | Danger（Spotify negative red） |
+| danger | `#F3727F` | Danger |
 | warning | `#FFA42B` | Warning |
 | scrim | `rgba(0,0,0,0.62)` | 弹窗遮罩、封面角标底 |
 
+平台品牌色（`brandColors`）：
+| 平台 | accent | hover | pressed | on-accent |
+|---|---|---|---|---|
+| 哔哩哔哩 | `#FB7299` | `#FC8BAB` | `#E3628A` | `#FFFFFF` |
+| 抖音 | `#FE2C55` | `#FF4D6F` | `#E0244A` | `#FFFFFF` |
+| 虎牙 | `#FF9600` | `#FFAA33` | `#E68600` | `#121212` |
+新平台在 `brandColors` 加一行即可；浅色品牌色（如虎牙橙）配近黑字，深 / 饱和的配白字。
+
 ### 字体
 - 用系统字体（macOS 上是苹方 / SF），不内嵌字体；中文界面不做全大写、不加字距。
-- 字重只用 700 / 400 两档（Spotify 的粗细二分）。
+- 字重只用 700 / 400 两档。
 - 字号阶梯（DIP）：页面标题 22/700 · 卡片标题 14/700 · 正文 13/400 · 元信息 12/400 · 角标 11/700。
 - 数字（时长、热度、进度）开 `tnum` 等宽数字。
 
@@ -57,7 +66,7 @@
                      canvas #121212，无侧栏
 ```
 - 只按**平台**区分，不再按"直播 / 视频"分组。左上角是平台胶囊（首字圆标 + 平台名 15/700 + ⌄），点开是浮层菜单：只列启用的平台（圆标 / 账号头像 + 名称 + 「直播 · 视频」能力说明，当前项打勾），底部分隔线下是「设置…」（右侧灰字 ⌘,）。每项右侧灰字标快捷键：按菜单顺序 ⌘1–⌘9（Windows/Linux 为 Ctrl+1–9）直接切换；Esc 关闭菜单或「设置」。上次选的平台记在 `settings.json`。
-- 顶栏（`browser.go` 的 `topBar`）结构恒定：切换页面 / 分组时只有标签下划线横向滑动、下面的内容换掉，顶栏本身不增减行、不变高，为以后「固定 / 隐藏顶栏」留好单一高度（`titleBarH` 52 + `subBarH` 44）。
+- 顶栏（`browser.go` 的 `topBar`）结构恒定：切换页面 / 分组时只有标签下划线横向滑动、下面的内容换掉，顶栏本身不增减行、不变高，为以后「固定 / 隐藏顶栏」留好单一高度（`titleBarH` 52 + `subBarH` 44）。例外是「搜索」：它不属于任何分组，没有二级 chips 可占位，所以分组平台的搜索页也只留无分组平台那 8px，不在搜索框上方留一条 44 高的空带。
   - 52px 标题行：平台胶囊右边直接是一级标签（16 号字，每个标签按 700 字重预留宽度，选中只换字重不挤动邻居；选中 ink 700 + 16×3 近白短线贴行底滑动，其余 ink-muted）。页面多的平台（B 站、抖音，`vod.Feed.Group` 有值）一级是「视频 · 影视 · 直播 · 我的 · 搜索」分组；只有直播的平台（虎牙）直接是「推荐 / 关注 / 历史 / 分区」，没有第二行。
   - 分组平台的第二行固定 44px：该组的胶囊（选中原地变近白底，不滑动；按下缩到 0.94；推荐 / 热门…；直播组里简写为推荐 / 关注 / 分区），换组时新旧胶囊原地交叉淡入；只有一页的组（搜索）这一行留空但不收起。只含需登录列表的组（我的）排在最后；切回某组时回到该组上次看的页。
 - 顶栏右侧是关注、观看记录、播放窗口和当前平台账号：已登录显示头像，点开「我的」；未登录显示人像图标按钮，点击扫码。顶栏没有搜索框，搜索在各平台的「搜索」标签里。
@@ -96,8 +105,8 @@
 - 首屏加载用骨架卡片（封面块 + 两条文字块，`surface` 色，静止不闪），不用居中转圈；翻页加载仍在网格末尾转圈。
 - 卡片网格：最小列宽 232、间距 8、左右内边距 16；**行高按实际列宽算**（封面 16:9 + 文字区），窗口多宽都不裁卡片、不留大缝。网格顶部 14px 渐隐，滚上去的内容淡入标签栏下方而不是被硬切。
 - 子页面（分区里的房间、作者主页）左上角是圆形返回按钮：`surface` 底、只有 ‹ 图标，去处写在悬停提示里。二级分区是横向小卡片（最小列宽 184、高 64、`surface` 底 radius 10，悬停 `surface-hover`）：左侧 44px 圆角图标、右侧名称 13/700，悬停时图标放大到 1.08；进入分区后标题前带 32px 分区图标。
-- 每个平台的页面标签最后都有「搜索」（B 站、抖音是一级标签，虎牙是最后一个胶囊），各搜各的平台（`searches.go`）；⌘F / ⌘K 从任意页跳到这里并聚焦搜索框（从直播页进来搜直播，从视频页进来搜视频）。页内第一行：44 高胶囊搜索框（15 号字，随宽度伸缩、最宽 560，占位「搜索哔哩哔哩视频，或粘贴链接」/「搜索虎牙直播间或房间号」，粘贴链接直接打开），右边是结果类型标签（`wordSwitch` 15 号，见下条「搜索标签」）；最右是直播纯数字时的「→」主按钮（打开房间）。没有全平台搜索。第二行（有记录时）：faint 12/700「最近」+ 本平台该类的搜索记录胶囊（30 高，`surface` 底 13 字，最宽 220 省略；当前那条近白底 700；悬停 / 选中时右侧出现 20px 圆形 ×，点了删除），末尾 faint 垃圾桶「清空搜索记录」。下面是当前那条的结果；什么都没搜过时是搜索空状态。记录按平台 + 视频 / 直播分开，最新在前、同词去重、每类最多 12 条，存数据目录的 `searches.json`（数据，不进 `settings.json`）；结果在本次运行内缓存，切走再回来、点旧记录都直接显示当时的结果，回车同一个词才重新搜，⌘R 重读当前结果；重启后不恢复上次的结果，进「搜索」先看到发现页（记录胶囊仍在）。⌘[ 回到进搜索前的页面。
-- B 站、抖音的「搜索」（`searchaids.go`，`vod.HotSearcher` / `vod.Suggester`）：没在看哪条结果时是发现页——左边「大家都在看」（16/700 + 「平台名 · 列表名」12 灰，右侧 → 图标按钮进该列表页），下面是该平台「热门」（没有就取第一个不需登录的 16:9 列表，抖音是精选「全部」）的封面网格，与列表页共用缓存；右边 320 宽热搜卡（`surface` 底 radius 12，标题行趋势图标 + 「平台名热搜」15/700 + 刷新图标按钮，列表在卡内单独滚动）：每行 38 高（悬停 `surface-hover`，radius 8），名次 22px 方块（前三近白底近黑 13/700、词 700；其余 faint 数字；抖音置顶词用图钉）、词 13、热度 11 灰（`count`，B 站无热度不显示）；点一行按当前「视频 / 直播」搜该词。热搜 10 分钟内不重取，失败 30 秒后可重试。离开「搜索」再回来，搜索框显示正在显示结果的那个词（不是清空，也不是上次打了一半的字）。「最近」行首是带趋势图标的「热搜」胶囊（选中＝正在看发现页），点了回发现页、记录保留。热词提示：搜索框为空时占位改成「大家都在搜：热词」，在热搜前 10 个里每 6 秒换一个，空框直接回车就搜这个词（热搜没取到时仍是原占位）。联想：搜索框聚焦且有输入时，框下 6px 弹出同宽浮层（`ui.Overlay` 贴在搜索框下，`surface` 底、hairline 边、radius 14、浮层阴影）：先是含该词的搜索记录（时钟图标，最多 3 条），再是平台联想（放大镜图标），共最多 10 行，每行 36 高，已输入的前缀灰、补全部分 ink 700；停止输入 250ms 后取。↑↓ 选中（`surface-hover` 底），回车搜选中项（未选则搜输入的词），点击直接搜（`KeepFocus`，按下不抢焦点），Esc 收起到词变化为止，失焦即收起。
+- 每个平台的页面标签最后都有「搜索」（B 站、抖音是一级标签，虎牙是最后一个胶囊），各搜各的平台（`searches.go`）；⌘F / ⌘K 从任意页跳到这里并聚焦搜索框（从直播页进来搜直播，从视频页进来搜视频）。页内第一行：44 高胶囊搜索框（15 号字，随宽度伸缩、最宽 560，占位「搜索哔哩哔哩视频，或粘贴链接」/「搜索虎牙直播间或房间号」，粘贴链接直接打开），右边是结果类型标签（与分组页面同款的 `chips`，见下条「搜索标签」）；最右是直播纯数字时的「→」主按钮（打开房间）。没有全平台搜索。搜索记录不常驻在页面上（结果页、发现页都不显示）：搜索框聚焦且为空时，框下弹出「最近搜索」浮层（与联想同一个浮层：faint 12/700「最近搜索」+ 右侧 faint 垃圾桶「清空搜索记录」，下面最多 10 行，时钟图标 + 词，悬停 / ↑↓ 选中时行尾出现 24px 圆形 ×「删除搜索记录」，删除只去掉记录、不跳页），点一行或回车搜它。搜索框清空（点框内 × 或删光文字），或结果页上没有浮层 / 登录框时按 Esc，回到发现页（没有热搜的平台是搜索空状态），记录与结果缓存保留。下面是当前那条的结果；什么都没搜过时是搜索空状态。记录按平台 + 视频 / 直播分开，最新在前、同词去重、每类最多 12 条，存数据目录的 `searches.json`（数据，不进 `settings.json`）；结果在本次运行内缓存，切走再回来、从「最近搜索」点旧记录都直接显示当时的结果，回车同一个词才重新搜，⌘R 重读当前结果；重启后不恢复上次的结果，进「搜索」先看到发现页。⌘[ 回到进搜索前的页面。
+- B 站、抖音的「搜索」（`searchaids.go`，`vod.HotSearcher` / `vod.Suggester`）：没在看哪条结果时是发现页——左边「大家都在看」（`discoverHead`：34 高，16/700 + 「平台名 · 列表名」12 灰，右侧「换一批」随机图标按钮（列表多于 5 条时才有）），下面是从该平台「热门」（没有就取第一个不需登录的 16:9 列表，抖音是精选「全部」；与列表页共用缓存）已读到的视频里随机挑 5 条（`discoverpicks.go`）：左边一张主推，16:9、radius 12，底部 58% 压黑色渐变（0→0.78），上面是标题 22/700 白字（最多两行）和一行作者 13 灰白 + 播放量 + 时长，悬停出现播放圆，点击播放；右边一列 4 张待选小封面（16:9、radius 8，间距 12，整列与主推等高），平时压 15% 黑、悬停不压；高度够 72 时底部 60% 压黑色渐变（0→0.72），上面单行标题 12/700 白字，不够时只在悬停提示里；点哪张它就和主推交换（封面 280ms 交叉淡入，减少动态时直接换）。页面底色保持无彩色，封面颜色不外溢（不做模糊环境光）；没有自动轮播。舞台高度随宽度，但最多到窗口高减 250（`discoverPeek`），好让下面露出一截。舞台下面接「更多 + 列表名」（同款 `discoverHead`，右侧 → 图标按钮进该列表页），是该列表里没被抽中的视频（最多 24 条，`discoverMore`；不够时自动续读下一页，续读期间只显示排满的整行、后面一行骨架，不会出现一行只有一张卡；列表名是「全部」时标题写「更多视频」），卡片与列表页相同（`videoCard`，最小 232 宽按列铺满）；「大家都在看」、舞台和「更多」在同一个滚动里，窗口再大底部也不会空着。每次进「搜索」（切页、⌘F、清空搜索框回发现页）重新抽，「换一批」换成本次进「搜索」后没上过舞台、也不在下面「更多」里的视频（`discoverShuffle`），这样的不够 5 条时先续读列表下一页再换（抖音精选这类推荐流每页都是新的），列表真读完了才回头用上过的；上过舞台的也不再出现在「更多」里；列表还没读到时仍是封面骨架 / 错误 / 空状态；右边 320 宽热搜列：标题行在卡外，与「大家都在看」同一个 `discoverHead`（「热搜」16/700 + 平台名 12 灰 + 刷新图标按钮），两栏标题同一基线；下面的卡（`surface` 底 radius 12）顶边与主推顶边对齐，高度随词数、最多到窗口底，超出的词在卡内单独滚动；左栏滚动时热搜列不动：每行 38 高（悬停 `surface-hover`，radius 8），名次 22px 方块（前三近白底近黑 13/700、词 700；其余 faint 数字；抖音置顶词用图钉）、词 13、热度 11 灰（`count`，B 站无热度不显示）；点一行按当前「视频 / 直播」搜该词。热搜 10 分钟内不重取，失败 30 秒后可重试。离开「搜索」再回来，搜索框显示正在显示结果的那个词（不是清空，也不是上次打了一半的字）。热词提示：搜索框为空时占位改成「大家都在搜：热词」，在热搜前 10 个里每 6 秒换一个，空框直接回车就搜这个词（热搜没取到时仍是原占位）。联想：搜索框聚焦且有输入时（为空时是上面的「最近搜索」），框下 6px 弹出同宽浮层（`ui.Overlay` 贴在搜索框下，`surface` 底、hairline 边、radius 14、浮层阴影）：先是含该词的搜索记录（时钟图标，最多 3 条），再是平台联想（放大镜图标），共最多 10 行，每行 36 高，已输入的前缀灰、补全部分 ink 700；停止输入 250ms 后取。↑↓ 选中（`surface-hover` 底），回车搜选中项（未选则搜输入的词），点击直接搜（`KeepFocus`，按下不抢焦点），Esc 收起到词变化为止，失焦即收起。
 - 搜索标签（`searchtabs.go`，B 站、抖音）：搜索框右边是 `wordSwitch`（15 号，每个词按 700 字重预留宽度，选中只换字重不挤动邻居；`sortSwitch` 同样如此）「综合 · 视频 · 番剧影视 · 直播 · 用户」（抖音没有番剧影视；平台有 `vod.SeasonSearcher` 才有番剧影视、有 `vod.UserSearcher` 才有用户），一个词在各标签间共用：切到直播用当前视频搜索词搜直播间，从直播切回用直播的词。综合：照平台自己的排序（B 站 `search/all/v2`，抖音网页综合 `general/search/single`；`vod.TopSearcher`），平台把什么顶在视频上面就显示什么、按它的顺序，我们不自己猜「最佳匹配」——同名小号不会被顶上来：UP主卡（宽度随内容，不撑满整行：64 圆头像、名字 18/700、在播时名字旁「直播中」徽标可点进直播间，「N粉丝 · N个视频　认证说明」13 灰，悬停 `surface-hover`，点整块进作者页）+ 下面一行他的视频（综合给的不够一行时用他主页最新投稿补满）；下方视频网格不再重复顶部已出现的视频；番剧影视卡（宽屏两张一行：132 宽 3:4 海报 + 角标「大会员」，右侧类型小框「电视剧/番剧」+ 标题 17/700、「类型 · 日期 · 全N集」12 灰、简介 3 行、底部近白播放圆钮「立即观看」+ 评分 20/700 +「N人评分」，点整张卡播放）；正在直播的房间一行。顶部卡片先于视频读完再一起出现（读取中是骨架），不会把视频往下挤；平台什么都没顶上时综合就是视频网格；有顶部卡片时视频前加「视频」16/700 标题，随滚动续页。抖音综合目前只有博主卡（搜博主名就顶出该博主 + 他的作品），和下面的视频来自同一次请求（`dyvod.general` 让 SearchTop 与 Search 首页共用），不为卡片多发请求。视频标签：结果上方一行两个 `sortSwitch`，排序（B 站 综合排序 / 最多播放 / 最新发布 / 最多弹幕 / 最多收藏；抖音 综合排序 / 最多点赞 / 最新发布）| 时长（B 站 全部 / 10分钟以下 / 10-30 / 30-60 / 60分钟以上；抖音 全部 / 1分钟以下 / 1-5 / 5分钟以上），1px 竖线隔开；筛选按平台记住，每种组合的结果在本次运行内各自缓存。番剧影视是海报网格；用户是卡片网格（最窄 176）：88 圆头像（在播底部压「直播中」）、名字 14/700、「N粉丝 · N个视频」12 灰，点开在播进直播间、否则作者页。⌘R 只重读当前标签（综合重读全部）。
 - 设置的每行悬停 `surface-hover` 底；平台页头和内容之间 1px `hairline` 分隔。
 - 「播放窗口」（`windows.go`）不分平台：顶栏搜索框右侧的叠窗图标按钮，右上角近白数字角标是打开的窗口数；⇧⌘P（Ctrl+Shift+P）开关，Esc 关闭。点开是锚在右上的浮层（宽 400，样式同平台菜单）：标题「播放窗口」+ faint 数量，右侧 28px 圆形按钮依次是全部暂停/继续、全部静音、声音独占（开启时近白底：只有最前面的窗口出声，其余自动静音，记在 `settings.json`）、平铺（按主窗口所在屏幕排成网格）、全部关闭。第二行同「观看记录」：「全部 · 直播 · 视频」、平台筛选（有两个以上平台在播时），最右是列表样式切换；标题栏的全部暂停 / 静音 / 平铺 / 关闭只作用于筛出的窗口。下面每个窗口一行，两种样式（存 `settings.json` 的 `windowsDetailed`）：紧凑（浮层宽 400）是平台 logo、标题 13/700 单行、「作者 · 状态」12 灰；详细（浮层宽 480）同观看记录的行——96×54 封面（直播压「● 直播」小标，`mediaThumb`）、标题最多两行、平台小 logo +「作者 · 状态」。右侧都是暂停、静音、关闭；点整行切到该窗口。直播的暂停是断开直播流，继续时重新拉到最新画面。浏览页里嵌着的刷视频页不算窗口。每个播放窗口顶部标题栏右侧有房子图标按钮「回到主窗口」，把主窗口调到最前（隐藏、最小化的也会恢复）。
@@ -136,11 +145,12 @@
 │ ▶ ⏮ ⏭  0:02 / 17:18  弹 [发弹幕…]      1080P  倍速  🔊  ◫  ⛶ │
 └──────────────────────────────────────────────┴──────────┘
 ```
+- **平台标识**：标题下面一行最前是平台 logo 16px + 平台名 12/700 白字（`hud.go` 的 `hudPlatform`），后面用灰色「·」接作者 / 主播、分P、热度（`hudDot`）；刷视频页没有标题，这一行只有平台。窗口的强调色（进度条已播段、音量条、主按钮、菜单勾选）也是该平台的品牌色。
 - 画面铺到窗口顶，顶部渐变就是标题栏：可拖动窗口，macOS 红绿灯压在左边，Windows/Linux 的自绘按钮在右边并随 HUD 淡出。
 - 播放窗口里（控制条和标题栏）所有图标一律 20px（`barIconSize`），按钮 34px 圆、播放键 38px，图标居中；同组图标共用同一外框（如三个弹幕图标的气泡都在 3.5–20.5 × 5–19），附加元素（弹幕设置的齿轮）不超出外框，保证并排时等高对齐。
 - 标题和控制条叠在画面上：指针移动或暂停时淡入（180ms，只变透明度），静止 3 秒后淡出，同时隐藏指针；指针停在控制条上、正在输入弹幕、没在播放时一直显示。
 - 底部控制栏（`controlbar.go`，直播 / 视频 / 刷视频页共用）只放播放控制；「回到主窗口」「置顶」「截图（S）」「小窗（P）」这类管窗口的按钮放在顶部标题栏右侧（Windows/Linux 在自绘窗口按钮左边），浏览页里嵌着的刷视频页没有。截图存成 PNG 到「图片/MyVideo」并在画面中央闪一下；小窗把窗口缩到屏幕右下角、按画面比例、置顶，再按一次回到原来的位置和大小。
-- 进度条（只有视频）通栏，平时 3px，指针移上去 5px 并出现 13px 圆点和上方的时间提示；按下或拖动跳转，松手才 seek；底下压一圈 25% 黑边，亮画面上也看得见。
+- 进度条（只有视频）通栏，已播段是平台色，平时 3px，指针移上去 5px 并出现 13px 圆点和上方的时间提示；按下或拖动跳转，松手才 seek；底下压一圈 25% 黑边，亮画面上也看得见。
 - 下面一行高 44：左边是「播放什么」——播放/暂停（38px 圆、22px 图标，无底色）、上一条/下一条或下一P、时间（tnum）或「● 直播中 / 已暂停」、线路胶囊（直播）、弹幕开关 + 发弹幕框；右边是「怎么播放」——清晰度、倍速（1.0x 时写「倍速」）用文字胶囊（28 高、13/700，悬停白 16%，展开白 24%），点开是向上弹出的菜单（`surface` 底、radius 12、当前项 700 + 勾），倍速菜单只列常用档（3 / 2 / 1.5 / 1.25 / 1 / 0.75 / 0.5x，超过视频上限的不列），分隔线下是「− 当前倍速 +」一行（28px 圆按钮，按 0.1 档细调，不关菜单），音量（悬停向上弹出竖滑条和百分比）、侧栏 / 刷新、全屏。
 - 窗口窄时按顺序让位：发弹幕框 → 倍速 → 线路 → 清晰度 → 弹幕开关；播放、时间、音量、全屏始终在。
 - 弹幕开关靠形状区分而不是深浅：开启是近白实心弹幕框（线条镂空），关闭是灰色空心框加一道斜杠；提示写「关闭弹幕（D）/ 开启弹幕（D）」，中央反馈用同一对图标。
@@ -149,257 +159,8 @@
 - 画面出来之前（读取、缓冲、出错），背景是这个直播间 / 视频的封面：高斯模糊 48、透明度 0.5，再压一层 40% 黑；上面居中是转圈 + 状态，或错误（最多 3 行）+「重试」。不出现纯黑空窗。
 - 视频播完（最后一P）且「视频播完后」不是停止时，画面压 scrim，居中是下一个：128×72 封面 + 标题 15/700 两行 + 作者 12 灰，上面「N 秒后播放下一个」13 灰（5 秒），下面一排「立即播放」「取消连播」「重新播放」图标按钮；取消后只留「播放结束」17/700 和重新播放。
 - 直播断线时画面上是封面模糊底 + 「连接中断，N 秒后重连（第 K 次）…」，主播下播时写「主播未开播」并在后台等开播，开播自动接上。
-- 直播窗口同一套：顶部是标题、主播、平台和红点热度；底部是播放/暂停（暂停即断流，继续时拉到最新画面）、「● 直播中」、线路、弹幕、清晰度、音量、刷新、全屏。
+- 直播窗口同一套：顶部是标题，下一行「平台 · 主播 · 红点热度」；底部是播放/暂停（暂停即断流，继续时拉到最新画面；暂停后画面中央是 64px scrim 圆 + 30px 播放图标「继续播放」，悬停变平台色，与按键闪现同大小）、「● 直播中」、线路、弹幕、清晰度、音量、刷新、全屏。
 
 ### 文案
 - 动作按钮说清楚会发生什么："扫码登录""重新播放""加载更多"。
 - 空状态给下一步，不卖萌、不道歉。
-
----
-
-# Design System Inspired by Spotify
-
-## 1. Visual Theme & Atmosphere
-
-Spotify's web interface is a dark, immersive music player that wraps listeners in a near-black cocoon (`#121212`, `#181818`, `#1f1f1f`) where album art and content become the primary source of color. The design philosophy is "content-first darkness" — the UI recedes into shadow so that music, podcasts, and playlists can glow. Every surface is a shade of charcoal, creating a theater-like environment where the only true color comes from the iconic Spotify Green (`#1ed760`) and the album artwork itself.
-
-The typography uses SpotifyMixUI and SpotifyMixUITitle — proprietary fonts from the CircularSp family (Circular by Lineto, customized for Spotify) with an extensive fallback stack that includes Arabic, Hebrew, Cyrillic, Greek, Devanagari, and CJK fonts, reflecting Spotify's global reach. The type system is compact and functional: 700 (bold) for emphasis and navigation, 600 (semibold) for secondary emphasis, and 400 (regular) for body. Buttons use uppercase with positive letter-spacing (1.4px–2px) for a systematic, label-like quality.
-
-What distinguishes Spotify is its pill-and-circle geometry. Primary buttons use 500px–9999px radius (full pill), circular play buttons use 50% radius, and search inputs are 500px pills. Combined with heavy shadows (`rgba(0,0,0,0.5) 0px 8px 24px`) on elevated elements and a unique inset border-shadow combo (`rgb(18,18,18) 0px 1px 0px, rgb(124,124,124) 0px 0px 0px 1px inset`), the result is an interface that feels like a premium audio device — tactile, rounded, and built for touch.
-
-**Key Characteristics:**
-- Near-black immersive dark theme (`#121212`–`#1f1f1f`) — UI disappears behind content
-- Spotify Green (`#1ed760`) as singular brand accent — never decorative, always functional
-- SpotifyMixUI/CircularSp font family with global script support
-- Pill buttons (500px–9999px) and circular controls (50%) — rounded, touch-optimized
-- Uppercase button labels with wide letter-spacing (1.4px–2px)
-- Heavy shadows on elevated elements (`rgba(0,0,0,0.5) 0px 8px 24px`)
-- Semantic colors: negative red (`#f3727f`), warning orange (`#ffa42b`), announcement blue (`#539df5`)
-- Album art as the primary color source — the UI is achromatic by design
-
-## 2. Color Palette & Roles
-
-### Primary Brand
-- **Spotify Green** (`#1ed760`): Primary brand accent — play buttons, active states, CTAs
-- **Near Black** (`#121212`): Deepest background surface
-- **Dark Surface** (`#181818`): Cards, containers, elevated surfaces
-- **Mid Dark** (`#1f1f1f`): Button backgrounds, interactive surfaces
-
-### Text
-- **White** (`#ffffff`): `--text-base`, primary text
-- **Silver** (`#b3b3b3`): Secondary text, muted labels, inactive nav
-- **Near White** (`#cbcbcb`): Slightly brighter secondary text
-- **Light** (`#fdfdfd`): Near-pure white for maximum emphasis
-
-### Semantic
-- **Negative Red** (`#f3727f`): `--text-negative`, error states
-- **Warning Orange** (`#ffa42b`): `--text-warning`, warning states
-- **Announcement Blue** (`#539df5`): `--text-announcement`, info states
-
-### Surface & Border
-- **Dark Card** (`#252525`): Elevated card surface
-- **Mid Card** (`#272727`): Alternate card surface
-- **Border Gray** (`#4d4d4d`): Button borders on dark
-- **Light Border** (`#7c7c7c`): Outlined button borders, muted links
-- **Separator** (`#b3b3b3`): Divider lines
-- **Light Surface** (`#eeeeee`): Light-mode buttons (rare)
-- **Spotify Green Border** (`#1db954`): Green accent border variant
-
-### Shadows
-- **Heavy** (`rgba(0,0,0,0.5) 0px 8px 24px`): Dialogs, menus, elevated panels
-- **Medium** (`rgba(0,0,0,0.3) 0px 8px 8px`): Cards, dropdowns
-- **Inset Border** (`rgb(18,18,18) 0px 1px 0px, rgb(124,124,124) 0px 0px 0px 1px inset`): Input border-shadow combo
-
-## 3. Typography Rules
-
-### Font Families
-- **Title**: `SpotifyMixUITitle`, fallbacks: `CircularSp-Arab, CircularSp-Hebr, CircularSp-Cyrl, CircularSp-Grek, CircularSp-Deva, Helvetica Neue, helvetica, arial, Hiragino Sans, Hiragino Kaku Gothic ProN, Meiryo, MS Gothic`
-- **UI / Body**: `SpotifyMixUI`, same fallback stack
-
-### Hierarchy
-
-| Role | Font | Size | Weight | Line Height | Letter Spacing | Notes |
-|------|------|------|--------|-------------|----------------|-------|
-| Section Title | SpotifyMixUITitle | 24px (1.50rem) | 700 | normal | normal | Bold title weight |
-| Feature Heading | SpotifyMixUI | 18px (1.13rem) | 600 | 1.30 (tight) | normal | Semibold section heads |
-| Body Bold | SpotifyMixUI | 16px (1.00rem) | 700 | normal | normal | Emphasized text |
-| Body | SpotifyMixUI | 16px (1.00rem) | 400 | normal | normal | Standard body |
-| Button Uppercase | SpotifyMixUI | 14px (0.88rem) | 600–700 | 1.00 (tight) | 1.4px–2px | `text-transform: uppercase` |
-| Button | SpotifyMixUI | 14px (0.88rem) | 700 | normal | 0.14px | Standard button |
-| Nav Link Bold | SpotifyMixUI | 14px (0.88rem) | 700 | normal | normal | Navigation |
-| Nav Link | SpotifyMixUI | 14px (0.88rem) | 400 | normal | normal | Inactive nav |
-| Caption Bold | SpotifyMixUI | 14px (0.88rem) | 700 | 1.50–1.54 | normal | Bold metadata |
-| Caption | SpotifyMixUI | 14px (0.88rem) | 400 | normal | normal | Metadata |
-| Small Bold | SpotifyMixUI | 12px (0.75rem) | 700 | 1.50 | normal | Tags, counts |
-| Small | SpotifyMixUI | 12px (0.75rem) | 400 | normal | normal | Fine print |
-| Badge | SpotifyMixUI | 10.5px (0.66rem) | 600 | 1.33 | normal | `text-transform: capitalize` |
-| Micro | SpotifyMixUI | 10px (0.63rem) | 400 | normal | normal | Smallest text |
-
-### Principles
-- **Bold/regular binary**: Most text is either 700 (bold) or 400 (regular), with 600 used sparingly. This creates a clear visual hierarchy through weight contrast rather than size variation.
-- **Uppercase buttons as system**: Button labels use uppercase + wide letter-spacing (1.4px–2px), creating a systematic "label" voice distinct from content text.
-- **Compact sizing**: The range is 10px–24px — narrower than most systems. Spotify's type is compact and functional, designed for scanning playlists, not reading articles.
-- **Global script support**: The extensive fallback stack (Arabic, Hebrew, Cyrillic, Greek, Devanagari, CJK) reflects Spotify's 180+ market reach.
-
-## 4. Component Stylings
-
-### Buttons
-
-**Dark Pill**
-- Background: `#1f1f1f`
-- Text: `#ffffff` or `#b3b3b3`
-- Padding: 8px 16px
-- Radius: 9999px (full pill)
-- Use: Navigation pills, secondary actions
-
-**Dark Large Pill**
-- Background: `#181818`
-- Text: `#ffffff`
-- Padding: 0px 43px
-- Radius: 500px
-- Use: Primary app navigation buttons
-
-**Light Pill**
-- Background: `#eeeeee`
-- Text: `#181818`
-- Radius: 500px
-- Use: Light-mode CTAs (cookie consent, marketing)
-
-**Outlined Pill**
-- Background: transparent
-- Text: `#ffffff`
-- Border: `1px solid #7c7c7c`
-- Padding: 4px 16px 4px 36px (asymmetric for icon)
-- Radius: 9999px
-- Use: Follow buttons, secondary actions
-
-**Circular Play**
-- Background: `#1f1f1f`
-- Text: `#ffffff`
-- Padding: 12px
-- Radius: 50% (circle)
-- Use: Play/pause controls
-
-### Cards & Containers
-- Background: `#181818` or `#1f1f1f`
-- Radius: 6px–8px
-- No visible borders on most cards
-- Hover: slight background lightening
-- Shadow: `rgba(0,0,0,0.3) 0px 8px 8px` on elevated
-
-### Inputs
-- Search input: `#1f1f1f` background, `#ffffff` text
-- Radius: 500px (pill)
-- Padding: 12px 96px 12px 48px (icon-aware)
-- Focus: border becomes `#000000`, outline `1px solid`
-
-### Navigation
-- Dark sidebar with SpotifyMixUI 14px weight 700 for active, 400 for inactive
-- `#b3b3b3` muted color for inactive items, `#ffffff` for active
-- Circular icon buttons (50% radius)
-- Spotify logo top-left in green
-
-## 5. Layout Principles
-
-### Spacing System
-- Base unit: 8px
-- Scale: 1px, 2px, 3px, 4px, 5px, 6px, 8px, 10px, 12px, 14px, 15px, 16px, 20px
-
-### Grid & Container
-- Sidebar (fixed) + main content area
-- Grid-based album/playlist cards
-- Full-width now-playing bar at bottom
-- Responsive content area fills remaining space
-
-### Whitespace Philosophy
-- **Dark compression**: Spotify packs content densely — playlist grids, track lists, and navigation are all tightly spaced. The dark background provides visual rest between elements without needing large gaps.
-- **Content density over breathing room**: This is an app, not a marketing site. Every pixel serves the listening experience.
-
-### Border Radius Scale
-- Minimal (2px): Badges, explicit tags
-- Subtle (4px): Inputs, small elements
-- Standard (6px): Album art containers, cards
-- Comfortable (8px): Sections, dialogs
-- Medium (10px–20px): Panels, overlay elements
-- Large (100px): Large pill buttons
-- Pill (500px): Primary buttons, search input
-- Full Pill (9999px): Navigation pills, search
-- Circle (50%): Play buttons, avatars, icons
-
-## 6. Depth & Elevation
-
-| Level | Treatment | Use |
-|-------|-----------|-----|
-| Base (Level 0) | `#121212` background | Deepest layer, page background |
-| Surface (Level 1) | `#181818` or `#1f1f1f` | Cards, sidebar, containers |
-| Elevated (Level 2) | `rgba(0,0,0,0.3) 0px 8px 8px` | Dropdown menus, hover cards |
-| Dialog (Level 3) | `rgba(0,0,0,0.5) 0px 8px 24px` | Modals, overlays, menus |
-| Inset (Border) | `rgb(18,18,18) 0px 1px 0px, rgb(124,124,124) 0px 0px 0px 1px inset` | Input borders |
-
-**Shadow Philosophy**: Spotify uses notably heavy shadows for a dark-themed app. The 0.5 opacity shadow at 24px blur creates a dramatic "floating in darkness" effect for dialogs and menus, while the 0.3 opacity at 8px blur provides a more subtle card lift. The unique inset border-shadow combination on inputs creates a recessed, tactile quality.
-
-## 7. Do's and Don'ts
-
-### Do
-- Use near-black backgrounds (`#121212`–`#1f1f1f`) — depth through shade variation
-- Apply Spotify Green (`#1ed760`) only for play controls, active states, and primary CTAs
-- Use pill shape (500px–9999px) for all buttons — circular (50%) for play controls
-- Apply uppercase + wide letter-spacing (1.4px–2px) on button labels
-- Keep typography compact (10px–24px range) — this is an app, not a magazine
-- Use heavy shadows (`0.3–0.5 opacity`) for elevated elements on dark backgrounds
-- Let album art provide color — the UI itself is achromatic
-
-### Don't
-- Don't use Spotify Green decoratively or on backgrounds — it's functional only
-- Don't use light backgrounds for primary surfaces — the dark immersion is core
-- Don't skip the pill/circle geometry on buttons — square buttons break the identity
-- Don't use thin/subtle shadows — on dark backgrounds, shadows need to be heavy to be visible
-- Don't add additional brand colors — green + achromatic grays is the complete palette
-- Don't use relaxed line-heights — Spotify's typography is compact and dense
-- Don't expose raw gray borders — use shadow-based or inset borders instead
-
-## 8. Responsive Behavior
-
-### Breakpoints
-| Name | Width | Key Changes |
-|------|-------|-------------|
-| Mobile Small | <425px | Compact mobile layout |
-| Mobile | 425–576px | Standard mobile |
-| Tablet | 576–768px | 2-column grid |
-| Tablet Large | 768–896px | Expanded layout |
-| Desktop Small | 896–1024px | Sidebar visible |
-| Desktop | 1024–1280px | Full desktop layout |
-| Large Desktop | >1280px | Expanded grid |
-
-### Collapsing Strategy
-- Sidebar: full → collapsed → hidden
-- Album grid: 5 columns → 3 → 2 → 1
-- Now-playing bar: maintained at all sizes
-- Search: pill input maintained, width adjusts
-- Navigation: sidebar → bottom bar on mobile
-
-## 9. Agent Prompt Guide
-
-### Quick Color Reference
-- Background: Near Black (`#121212`)
-- Surface: Dark Card (`#181818`)
-- Text: White (`#ffffff`)
-- Secondary text: Silver (`#b3b3b3`)
-- Accent: Spotify Green (`#1ed760`)
-- Border: `#4d4d4d`
-- Error: Negative Red (`#f3727f`)
-
-### Example Component Prompts
-- "Create a dark card: #181818 background, 8px radius. Title at 16px SpotifyMixUI weight 700, white text. Subtitle at 14px weight 400, #b3b3b3. Shadow rgba(0,0,0,0.3) 0px 8px 8px on hover."
-- "Design a pill button: #1f1f1f background, white text, 9999px radius, 8px 16px padding. 14px SpotifyMixUI weight 700, uppercase, letter-spacing 1.4px."
-- "Build a circular play button: Spotify Green (#1ed760) background, #000000 icon, 50% radius, 12px padding."
-- "Create search input: #1f1f1f background, white text, 500px radius, 12px 48px padding. Inset border: rgb(124,124,124) 0px 0px 0px 1px inset."
-- "Design navigation sidebar: #121212 background. Active items: 14px weight 700, white. Inactive: 14px weight 400, #b3b3b3."
-
-### Iteration Guide
-1. Start with #121212 — everything lives in near-black darkness
-2. Spotify Green for functional highlights only (play, active, CTA)
-3. Pill everything — 500px for large, 9999px for small, 50% for circular
-4. Uppercase + wide tracking on buttons — the systematic label voice
-5. Heavy shadows (0.3–0.5 opacity) for elevation — light shadows are invisible on dark
-6. Album art provides all the color — the UI stays achromatic
