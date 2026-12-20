@@ -212,9 +212,11 @@ func (a *App) showAuthor(st *vodState, author vod.Author) {
 }
 
 // update runs f on the browser's thread and redraws it; with no browser
-// (a test's), it is dropped.
+// (a test's), it goes to the test's post, or is dropped.
 func (a *App) update(f func()) {
-	if a.win != nil {
+	if a.post != nil {
+		a.post(f)
+	} else if a.win != nil {
 		a.win.Update(f)
 	}
 }

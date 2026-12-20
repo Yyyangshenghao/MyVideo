@@ -51,7 +51,7 @@ func (a *App) startLogin(name string, auth vod.Auth, page *webpage.Page) {
 // pollLogin reads the code, and how its scan goes, until the login ends.
 func (a *App) pollLogin(ctx context.Context, l *login) {
 	set := func(fn func()) {
-		a.win.Update(func() {
+		a.update(func() {
 			if a.login == l {
 				fn()
 			}
@@ -99,12 +99,15 @@ func qrBitmap(qr vod.QR) (*ui.Bitmap, error) {
 	return ui.DecodeBitmap(png)
 }
 
+// How often a code is polled: one the platform's page drew, sooner.
+var qrPollEvery, qrPagePollEvery = 2 * time.Second, 600 * time.Millisecond
+
 // pollQR polls qr until the login ends (true), or until a code the
 // platform's page drew expires, which says to read its next one (false).
 func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func())) bool {
-	every := 2 * time.Second
+	every := qrPollEvery
 	if l.page != nil {
-		every = 600 * time.Millisecond // the page renews its code itself
+		every = qrPagePollEvery // the page renews its code itself
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -133,7 +136,7 @@ func (a *App) pollQR(ctx context.Context, l *login, qr vod.QR, set func(func()))
 			set(func() { l.expired, l.status = true, "二维码已过期" })
 			return true
 		case vod.QRConfirmed:
-			a.win.Update(func() {
+			a.update(func() {
 				if a.login == l {
 					a.closeLogin()
 				}
@@ -170,7 +173,7 @@ func (a *App) logout(auth vod.Auth) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = auth.Logout(ctx)
-		a.win.Update(a.signedIn)
+		a.update(a.signedIn)
 	}()
 }
 

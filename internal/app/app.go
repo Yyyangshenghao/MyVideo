@@ -24,6 +24,7 @@ import (
 // App is the state of the browser window and the players it opened.
 type App struct {
 	win     *mygo.Window
+	post    func(func()) // update's in place of win's, for a test to run what it posts
 	sites2  []site.Site
 	sites   map[string]*siteState
 	players map[string]*playerWindow

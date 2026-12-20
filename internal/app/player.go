@@ -132,6 +132,13 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 	pw.load(-1)
 }
 
+// setTitle names the window after the room, once it has one (a test's has none).
+func (pw *playerWindow) setTitle() {
+	if pw.win != nil {
+		pw.win.SetTitle(pw.title())
+	}
+}
+
 func (pw *playerWindow) title() string {
 	name := pw.room.User
 	if pw.detail != nil && pw.detail.User != "" {
@@ -183,10 +190,10 @@ func (pw *playerWindow) load(line int) {
 		var err error
 		if detail, qualities, quality, q, err = readRoom(ctx, pw.site, pw.room.ID, detail, qualities, quality, pref); err != nil {
 			if d := detail; d != nil {
-				pw.win.Update(func() {
+				pw.update(func() {
 					if ctx.Err() == nil {
 						pw.detail = d
-						pw.win.SetTitle(pw.title())
+						pw.setTitle()
 						pw.startChat(d)
 					}
 				})
@@ -200,12 +207,12 @@ func (pw *playerWindow) load(line int) {
 				return
 			}
 		}
-		pw.win.Update(func() {
+		pw.update(func() {
 			if ctx.Err() != nil { // closed, or loaded anew
 				return
 			}
 			pw.detail, pw.qualities, pw.quality, pw.stream = detail, qualities, quality, stream
-			pw.win.SetTitle(pw.title())
+			pw.setTitle()
 			pw.startChat(detail)
 		})
 		for i := line; i < len(stream.URLs); i++ {
@@ -223,7 +230,7 @@ func (pw *playerWindow) load(line int) {
 				log.Printf("%s line %d: %v", pw.key, i+1, err)
 				continue
 			}
-			pw.win.Update(func() {
+			pw.update(func() {
 				if ctx.Err() != nil {
 					p.Close()
 					return
@@ -288,7 +295,7 @@ func (pw *playerWindow) noteWatched() {
 }
 
 func (pw *playerWindow) setStatus(s string) {
-	pw.win.Update(func() { pw.status = s })
+	pw.update(func() { pw.status = s })
 }
 
 // fail shows err; a streamer off air is waited for instead.
@@ -297,7 +304,7 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 		return
 	}
 	if errors.Is(err, site.ErrOffline) {
-		pw.win.Update(func() {
+		pw.update(func() {
 			if ctx.Err() == nil {
 				pw.offline, pw.err, pw.status, pw.drops = true, nil, "", 0
 			}
@@ -305,7 +312,7 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 		go pw.waitLive(ctx)
 		return
 	}
-	pw.win.Update(func() {
+	pw.update(func() {
 		if ctx.Err() == nil { // not a load since stopped, over the one now
 			pw.err, pw.status = err, ""
 		}
@@ -314,7 +321,7 @@ func (pw *playerWindow) fail(ctx context.Context, err error) {
 
 // offlinePoll is how often a window whose streamer is off air asks whether
 // they are on again.
-const offlinePoll = 30 * time.Second
+var offlinePoll = 30 * time.Second
 
 // waitLive asks every offlinePoll whether the room is live again, and
 // plays it once it is; it ends with ctx, as when the window closes or
@@ -332,7 +339,7 @@ func (pw *playerWindow) waitLive(ctx context.Context) {
 		if err != nil || !live {
 			continue
 		}
-		pw.win.Update(func() {
+		pw.update(func() {
 			if ctx.Err() == nil && pw.offline {
 				pw.detail = nil // a new show: its title, its streams
 				pw.load(-1)
@@ -375,10 +382,7 @@ func (pw *playerWindow) dropped() {
 	pw.status = fmt.Sprintf("连接中断，%d 秒后重连（第 %d 次）…", int(wait/time.Second), pw.drops)
 	gen := pw.retryGen
 	time.AfterFunc(wait, func() {
-		if pw.win.IsDestroyed() {
-			return
-		}
-		pw.win.Update(func() {
+		pw.update(func() { // a window closed since: update drops it
 			if pw.retryGen == gen && pw.player == nil && !pw.paused {
 				pw.load(next)
 			}
