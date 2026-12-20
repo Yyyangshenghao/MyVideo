@@ -59,6 +59,7 @@ type client interface {
 	KeepReplyPage()
 
 	SetLiked(id string, on bool) error
+	SetCommentLiked(videoID, cid string, reply, on bool) error
 	SetSaved(id string, awemeType int, on bool) error
 	SetFollowed(uid, secUID string, on bool) (int, error)
 	PublishComment(req dy.PublishCommentReq) (dy.Comment, error)
@@ -709,6 +710,7 @@ func comments(cs []dy.Comment) []vod.Comment {
 			Author:     vod.Author{ID: c.AuthorID, Name: c.Author, Avatar: c.Avatar},
 			Content:    c.Text,
 			Likes:      int64(c.Likes),
+			Liked:      c.Liked,
 			ReplyCount: int64(c.Replies),
 			Created:    c.Time,
 			Location:   c.Place,

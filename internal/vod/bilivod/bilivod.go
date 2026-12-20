@@ -71,6 +71,7 @@ type client interface {
 	FavoriteVideo(ctx context.Context, aid int64, addIDs, delIDs []int64) error
 	FollowAuthor(ctx context.Context, mid int64, follow bool) error
 	PostComment(ctx context.Context, aid, rootRPID, parentRPID int64, message string) (bili.Comment, error)
+	LikeComment(ctx context.Context, aid, rpid int64, like bool) error
 	SendDanmaku(ctx context.Context, aid, cid int64, at time.Duration, text string, color uint32, mode int) (int64, error)
 }
 
@@ -492,6 +493,7 @@ func comment(c bili.Comment) vod.Comment {
 		Author:     vod.Author{ID: strconv.FormatInt(c.MID, 10), Name: c.Author, Avatar: c.Avatar},
 		Content:    c.Content,
 		Likes:      c.Likes,
+		Liked:      c.Liked,
 		ReplyCount: c.ReplyCount,
 		Created:    c.Created,
 		Location:   c.Location,

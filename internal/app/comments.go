@@ -127,7 +127,7 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 		if sortSwitch(c, "corder", &order, "最热", "最新") {
 			cl.newest = order == 1
 			cl.gen++
-			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads, cl.branches, cl.lineAt = nil, "", false, false, nil, nil, nil, nil
+			cl.items, cl.next, cl.started, cl.loading, cl.err, cl.threads, cl.branches, cl.lineAt, cl.likes = nil, "", false, false, nil, nil, nil, nil, nil
 			cl.pos = ui.ScrollState{}
 		}
 	})
@@ -588,11 +588,7 @@ func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 // reply, each its icon and count, from the words' left edge.
 func (vw *videoWindow) commentMeta(c *ui.Context, cm vod.Comment, root string) {
 	ui.Row(c.Key("meta")).Gap(14).MarginLeft(-6).AlignItems(ui.Center).Children(func() {
-		likes := ""
-		if cm.Likes > 0 {
-			likes = count(cm.Likes)
-		}
-		commentAction(c, "likes", iconHeart, likes, fmt.Sprintf("%d 个赞", cm.Likes)).IgnoreInput(true)
+		vw.commentLikeButton(c, cm, root != cm.ID)
 		if _, ok := capability[vod.Commenter](vw); ok && vw.signedIn() {
 			n := ""
 			if cm.ReplyCount > 0 {
@@ -612,6 +608,12 @@ func (vw *videoWindow) commentMeta(c *ui.Context, cm vod.Comment, root string) {
 // commentAction is a muted icon in the row under a comment, with a count
 // after it when n is not empty.
 func commentAction(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Element {
+	return commentActionInk(c, key, icon, n, label, nil)
+}
+
+// commentActionInk is commentAction with its icon in ink, when not nil:
+// a liked heart in the platform's color.
+func commentActionInk(c *ui.Context, key string, icon *ui.SVG, n, label string, ink *ui.Color) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c.Key(key)).Row().Height(28).Padding(0, 6).Gap(5).Radius(pillRadius).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
@@ -621,7 +623,10 @@ func commentAction(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.
 		b.Background(ui.RGBA(255, 255, 255, 0.06))
 	}
 	return b.TextColor(col).Children(func() {
-		ui.Icon(c, icon).Size(17, 17)
+		ic := ui.Icon(c, icon).Size(17, 17)
+		if ink != nil {
+			ic.TextColor(*ink)
+		}
 		if n != "" {
 			ui.Text(c, n).FontSize(cmSmall).FontFeatures("tnum").TextColor(col)
 		}

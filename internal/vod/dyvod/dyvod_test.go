@@ -3,6 +3,7 @@ package dyvod
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,6 +51,10 @@ func (signedOut) RefreshGuard() error                           { return nil }
 func (signedOut) SyncCookies()                                  {}
 func (signedOut) KeepReplyPage()                                {}
 func (s signedOut) SetLiked(id string, on bool) error           { s.liked[id] = on; return nil }
+func (s signedOut) SetCommentLiked(videoID, cid string, reply, on bool) error {
+	s.liked[fmt.Sprintf("comment %s/%s reply=%v", videoID, cid, reply)] = on
+	return nil
+}
 func (signedOut) SetSaved(string, int, bool) error              { return nil }
 func (signedOut) SetFollowed(string, string, bool) (int, error) { return 1, nil }
 func (signedOut) PublishComment(r dy.PublishCommentReq) (dy.Comment, error) {

@@ -16,6 +16,7 @@ var (
 	_ vod.Folderer      = (*Provider)(nil)
 	_ vod.Follower      = (*Provider)(nil)
 	_ vod.Commenter     = (*Provider)(nil)
+	_ vod.CommentLiker  = (*Provider)(nil)
 	_ vod.DanmakuSender = (*Provider)(nil)
 )
 
@@ -154,6 +155,22 @@ func (p *Provider) PostComment(ctx context.Context, t vod.Target, rootID, parent
 	}
 	c, err := p.c.PostComment(ctx, r.aid, root, parent, text)
 	return comment(c), err
+}
+
+// LikeComment likes a comment or a reply: Bilibili tells them by rpid alone.
+func (p *Provider) LikeComment(ctx context.Context, t vod.Target, id string, _, like bool) error {
+	if err := p.loggedIn(); err != nil {
+		return err
+	}
+	rpid, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return fmt.Errorf("bilivod: bad comment %q", id)
+	}
+	r, err := p.resolve(ctx, t)
+	if err != nil {
+		return err
+	}
+	return p.c.LikeComment(ctx, r.aid, rpid, like)
 }
 
 // danmakuWhite is the color and mode of a plain scrolling danmaku.

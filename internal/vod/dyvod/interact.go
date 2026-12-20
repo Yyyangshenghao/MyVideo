@@ -54,6 +54,16 @@ func (p *Provider) Like(ctx context.Context, t vod.Target, like bool) error {
 	return nil
 }
 
+var _ vod.CommentLiker = (*Provider)(nil)
+
+// LikeComment likes a comment of the video, or a reply (Douyin's level 3).
+func (p *Provider) LikeComment(ctx context.Context, t vod.Target, id string, reply, like bool) error {
+	if _, err := p.signedIn(); err != nil {
+		return err
+	}
+	return wrap(p.c.SetCommentLiked(t.VideoID, id, reply, like))
+}
+
 func (p *Provider) Save(ctx context.Context, t vod.Target, save bool) error {
 	if _, err := p.signedIn(); err != nil {
 		return err

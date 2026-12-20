@@ -86,6 +86,10 @@ func (vw *videoWindow) act(fn func(ctx context.Context) error, done func(err err
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		err := fn(ctx)
+		if vw.post != nil {
+			vw.post(func() { done(err) })
+			return
+		}
 		vw.win.Update(func() { done(err) })
 	}()
 }

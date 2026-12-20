@@ -194,6 +194,7 @@ type Comment struct {
 	// people it @mentions, the web links in it.
 	Links      []Link
 	Likes      int64
+	Liked      bool // the account signed in has liked it
 	ReplyCount int64
 	Created    time.Time
 	Location   string
@@ -510,6 +511,13 @@ type Follower interface {
 type Commenter interface {
 	// PostComment comments on t, or replies to a comment when rootID is set.
 	PostComment(ctx context.Context, t Target, rootID, parentID, text string) (Comment, error)
+}
+
+// CommentLiker likes a comment on a video, or takes the like back.
+type CommentLiker interface {
+	// LikeComment likes comment id under t; reply says it is a reply in a
+	// comment's thread, not a comment of the video itself.
+	LikeComment(ctx context.Context, t Target, id string, reply, like bool) error
 }
 
 // DanmakuSender flies danmaku over a video.

@@ -190,3 +190,34 @@ func TestSeasonTags(t *testing.T) {
 		t.Errorf("no areas nor score: tags %q", d.Tags)
 	}
 }
+
+type commentLikeFake struct {
+	*writeFake
+	aid, rpid int64
+	like      bool
+}
+
+func (f *commentLikeFake) LikeComment(_ context.Context, aid, rpid int64, like bool) error {
+	f.aid, f.rpid, f.like = aid, rpid, like
+	return nil
+}
+
+// A comment's like goes to the video the part plays, by its rpid.
+func TestLikeComment(t *testing.T) {
+	f := &commentLikeFake{writeFake: &writeFake{fake: &fake{season: season()}}}
+	p := newProvider(f)
+	ctx := context.Background()
+	if err := p.LikeComment(ctx, ep2, "7", false, true); !errors.Is(err, vod.ErrLoginRequired) {
+		t.Fatalf("signed out: %v", err)
+	}
+	f.loggedIn = true
+	if err := p.LikeComment(ctx, ep2, "7", true, true); err != nil || f.aid != 1002 || f.rpid != 7 || !f.like {
+		t.Fatalf("like: %v (aid %d rpid %d like %v)", err, f.aid, f.rpid, f.like)
+	}
+	if err := p.LikeComment(ctx, ep2, "x", false, true); err == nil {
+		t.Error("a comment not a number taken")
+	}
+	if c := comment(bili.Comment{RPID: 1, Likes: 2, Liked: true}); !c.Liked || c.Likes != 2 {
+		t.Errorf("mapped %+v", c)
+	}
+}

@@ -26,6 +26,7 @@ type videoWindow struct {
 	key   string
 	video vod.Video
 	win   *mygo.Window
+	post  func(func()) // act's in place of win's Update, for a test to run what it posts
 
 	detail      *vod.Detail
 	part        int
@@ -99,6 +100,7 @@ type commentList struct {
 	threads  map[string]*replyThread // the replies opened, by the comment they answer
 	branches map[string]int          // how many of the talk under a reply show, by its ID
 	lineAt   map[string]time.Time    // the rows under the comments shown, by key, and when their line comes down to them (lineGrowth)
+	likes    map[string]commentLike  // the likes given or taken back here, by comment ID, over what was read
 	pos      ui.ScrollState
 
 	searchHint, searchWord string // the word to search atop them (大家都在搜), once asked
