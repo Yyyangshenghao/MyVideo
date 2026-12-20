@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 
 	"myvideo/internal/vod"
 	"myvideo/internal/webpage"
@@ -70,7 +69,7 @@ func (l *videoList) reset() {
 }
 
 // load reads l's next page.
-func (a *App) loadVideos(l *videoList) { loadVideosOn(a.win.Update, l) }
+func (a *App) loadVideos(l *videoList) { loadVideosOn(a.update, l) }
 
 // loadVideosOn reads l's next page, then has update redraw the window
 // that shows it: a video window of its own is not the browser's.
@@ -149,6 +148,9 @@ type authorPage struct {
 	sortOpen bool // the choice of the two is open
 	hot      *videoList
 	byLikes  []vod.Video
+	liked    *videoList // byLikes as the browser's grid shows them
+
+	following bool // the browser's follow (or unfollow) is on its way
 }
 
 // hotList is the list of ap's videos for 最热, and whether the platform
@@ -468,75 +470,4 @@ func clock(d time.Duration) string {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
 	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
-}
-
-func (a *App) authorView(c *ui.Context, st *vodState, ap *authorPage) {
-	ui.Column(c).Padding(4, 24, 16-cardPadTop).Gap(12).Children(func() {
-		ui.Row(c).Children(func() {
-			if backPill(c.Key("author-back"), "返回").Clicked() {
-				st.author = nil
-			}
-		})
-		authorBanner(c, ap)
-	})
-	a.videoGrid(c, st, ap.videos)
-}
-
-// authorBanner is the head of an uploader's page, after their space on
-// Bilibili: their top photo across (or their avatar blurred, when they
-// have none), shaded at its foot under their avatar, name, level and
-// counts.
-func authorBanner(c *ui.Context, ap *authorPage) {
-	t := c.Theme()
-	pr := ap.profile
-	ui.Box(c).Height(164).Radius(12).Clip().Background(t.Surface).Children(func() {
-		switch {
-		case pr.Banner != "":
-			netPic(c, pr.Banner, netimage.Options{MaxSide: 1600}).Fill().IgnoreInput(true)
-		case pr.Avatar != "":
-			netPic(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-80).Left(-80).Right(-80).Bottom(-80).
-				Blur(56).Opacity(0.55).IgnoreInput(true)
-		}
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
-			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.05), To: ui.RGBA(0, 0, 0, 0.72), Angle: 180, Start: 0.15, End: 1})
-		ui.Row(c).Absolute().Left(20).Right(24).Bottom(18).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(76, 76).Radius(38).Shrink(0).Clip().Background(t.SurfaceHover).Border(2, ui.RGBA(255, 255, 255, 0.85)).Children(func() {
-				if pr.Avatar != "" {
-					avatarImage(c, pr.Avatar, 76)
-				}
-			})
-			ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					pageTitle(c, pr.Name).TextColor(colOnMedia).Shrink(1)
-					if pr.Level > 0 {
-						ui.Text(c, fmt.Sprintf("LV%d", pr.Level)).FontSize(10).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).
-							Padding(1, 5).Radius(4).Border(1, colOnMediaMuted).Shrink(0).SingleLine()
-					}
-				})
-				if pr.Official != "" {
-					ui.Text(c, pr.Official).FontSize(12).TextColor(colOnMedia).SingleLine().Ellipsis("…")
-				}
-				note := pr.Sign
-				if ap.err != nil {
-					note = humanErr(ap.err)
-				}
-				if note != "" {
-					ui.Text(c, note).FontSize(12).TextColor(colOnMediaMuted).SingleLine().Ellipsis("…")
-				}
-			})
-			if ap.err == nil {
-				ui.Row(c).Gap(24).Shrink(0).Children(func() {
-					for _, s := range []struct {
-						label string
-						n     int64
-					}{{"粉丝", pr.Fans}, {"关注", pr.Following}, {"获赞", pr.Likes}, {"视频", pr.Videos}} {
-						ui.Column(c).AlignItems(ui.Center).Gap(2).Children(func() {
-							ui.Text(c, count(s.n)).FontSize(16).FontWeight(700).FontFeatures("tnum").TextColor(colOnMedia).SingleLine()
-							ui.Text(c, s.label).FontSize(12).TextColor(colOnMediaMuted).SingleLine()
-						})
-					}
-				})
-			}
-		})
-	})
 }

@@ -39,12 +39,12 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 范围 | 文件 |
 |---|---|
 | 入口与存储 | `app.go`（`Run`、窗口生命周期）、磁盘上的设置与记录 `store.go` |
-| 主窗口 | `browser.go`、`vodbrowser.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go` |
+| 主窗口 | `browser.go`、`vodbrowser.go`、作者主页 `authorpage.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go` |
 | 主窗口各页 | 我的 `mine.go`、`minepages.go`，关注 `follows.go`，观看记录 `history.go`、`watchlog.go`，搜索记录 `searches.go`、热搜与联想 `searchaids.go` |
 | 图片 | 封面与头像加载 `covers.go`、`pictures.go`，平台 logo `logos.go` |
 | 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go`、直播回看 `timeshift.go`（录制与回放在 `internal/media/timeshift.go`） |
 | 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`、红绿灯 `lights_*.go` |
-| 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、评论 `comments.go`（回复串的排布与连线在 `commentthreads.go`）、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
+| 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、评论 `comments.go`（回复串的排布与连线在 `commentthreads.go`，评论点赞在 `commentlike.go`）、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
 | 抖音刷视频 | `swipe.go`、右侧按钮列 `actionrail.go`、左下文案 `caption.go` |
 | 登录 / 验证 | `login.go`、`verify.go` |
 | 设置 | `settings.go`、`about.go`、`dmsettings.go`，偏好的读写在 `platforms.go`（`prefs`） |
