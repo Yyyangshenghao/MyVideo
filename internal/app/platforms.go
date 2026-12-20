@@ -297,6 +297,7 @@ type prefs struct {
 	NoReturn bool              `json:"noShowMainOnClose,omitempty"` // 关闭播放窗口后打开主窗口 off
 	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐过滤: 直播 not skipped
 	NoAlbums bool              `json:"noAlbumsInFeeds,omitempty"`   // 推荐过滤: 图文 skipped
+	NoPause  bool              `json:"noAutoPause,omitempty"`       // 后台自动暂停 off
 }
 
 func prefsPath() string {
@@ -337,6 +338,7 @@ func (a *App) applyPrefs(pr prefs) {
 	a.sideW = pr.SideW
 	a.upd.auto = !pr.NoUpdate
 	a.returnMain = !pr.NoReturn
+	a.autoPause = !pr.NoPause
 	a.feedFilter = vod.FeedFilter{Ads: true, Live: !pr.LiveFeed, Albums: pr.NoAlbums}
 	a.syncFeedFilter()
 	a.follow.special = map[string]*specialFollow{}
@@ -377,7 +379,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums, NoPause: !a.autoPause}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}

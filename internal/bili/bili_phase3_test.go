@@ -221,6 +221,25 @@ func TestLiveDanmakuBadges(t *testing.T) {
 	}
 }
 
+// A danmaku's emoji come with their pictures: those its text names from
+// info[0][15].extra's emots, and a big one alone (dm_type 1) from [13].
+func TestLiveDanmakuEmotes(t *testing.T) {
+	extra, _ := json.Marshal(map[string]any{"emots": map[string]any{
+		"[dog]": map[string]any{"url": "http://i0.hdslb.com/bfs/live/dog.png", "width": 20},
+	}})
+	meta := []any{0, 1, 25, 0xFFFFFF, 0, 0, 0, "", 0, 0, 0, "", 0, "{}", "{}", map[string]any{"extra": string(extra)}}
+	raw, _ := json.Marshal(map[string]any{"cmd": "DANMU_MSG", "info": []any{meta, "好[dog]", []any{1, "u"}}})
+	ev, ok := parseLiveCommand(raw)
+	if !ok || len(ev.Emotes) != 1 || ev.Emotes["[dog]"] != "https://i0.hdslb.com/bfs/live/dog.png" || ev.Sticker != "" {
+		t.Fatalf("inline: %+v", ev)
+	}
+	big := []any{0, 1, 25, 0xFFFFFF, 0, 0, 0, "", 0, 0, 0, "", 1, map[string]any{"url": "http://i0.hdslb.com/bfs/live/big.png", "emoticon_unique": "u_1"}, "{}", map[string]any{"extra": "{}"}}
+	raw, _ = json.Marshal(map[string]any{"cmd": "DANMU_MSG", "info": []any{big, "赞", []any{1, "u"}}})
+	if ev, ok := parseLiveCommand(raw); !ok || ev.Sticker != "https://i0.hdslb.com/bfs/live/big.png" || ev.Emotes != nil {
+		t.Fatalf("big: %+v", ev)
+	}
+}
+
 func TestLiveWSBinaryProtocolZlibAndBrotli(t *testing.T) {
 	dmJSON, _ := json.Marshal(map[string]any{
 		"cmd": "DANMU_MSG:4:0:2:2:2:0",

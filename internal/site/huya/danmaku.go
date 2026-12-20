@@ -70,7 +70,7 @@ func parseDanmaku(frame []byte) (site.Danmaku, bool) {
 	if c := msg.sub(6).int(0); c > 0 { // tBulletFormat.iFontColor, -1 for none
 		color = uint32(c) & 0xFFFFFF
 	}
-	return site.Danmaku{User: msg.sub(0).str(2), Text: text, Color: color, Badges: badges(msg)}, true
+	return site.Danmaku{User: msg.sub(0).str(2), Text: text, Color: color, Badges: badges(msg), Emotes: emotes(text)}, true
 }
 
 // Decorations of a MessageNotice (vDecorationPrefix), by their iAppId.

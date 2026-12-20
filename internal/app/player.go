@@ -86,6 +86,7 @@ type playerWindow struct {
 	chatCancel context.CancelFunc // the chat's connection, for as long as the window is open
 	closed     bool               // the window is closed: nothing may start for it now
 	dmDraft    string             // the danmaku being typed
+	emoteOpen  bool               // the emoji picker by it is open
 	sending    bool
 	typing     bool
 	notice     string
@@ -548,7 +549,13 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		showDmSet := showDm && fit.take(38)
 		showQuality := len(pw.qualities) > 1 && fit.take(84)
 		showLine := len(pw.stream.URLs) > 1 && fit.take(88)
-		showInput := showDm && fit.take(196+barIconInset)
+		inputW := float32(196 + barIconInset)
+		if s, _ := pw.chatSender(); s != nil {
+			if _, ok := s.(site.EmoteLister); ok {
+				inputW += 34 // the emoji picker's button
+			}
+		}
+		showInput := showDm && fit.take(inputW)
 
 		if barPlay(c, pw.playing()).Disabled(!pw.pausable()).Clicked() {
 			pw.togglePlay()

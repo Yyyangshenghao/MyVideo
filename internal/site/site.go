@@ -84,6 +84,12 @@ type Danmaku struct {
 	Text   string
 	Color  uint32  // 0xRRGGBB
 	Badges []Badge // what the room shows of who said it, in the order it does
+	// Emotes are the pictures of the emoji Text names inline, by the code
+	// it names them with: [dog], [捂脸], 虎牙's /{dx.
+	Emotes map[string]string
+	// Sticker is the picture of a danmaku that is one big emoji alone (B
+	// 站's 大表情), Text being its name; "" for words.
+	Sticker string
 }
 
 // Badge is one mark a room's chat shows beside who said a danmaku.
@@ -115,6 +121,18 @@ type DanmakuReader interface {
 // account it is signed in to (it is a vod.Auth too).
 type DanmakuSender interface {
 	SendDanmaku(ctx context.Context, d *Detail, text string) error
+}
+
+// Emote is an emoji a danmaku may carry, for the picker: Code is what
+// the danmaku writes it as (/{dx, [dog]) and URL its picture.
+type Emote struct {
+	Code, URL string
+}
+
+// EmoteLister is a DanmakuSender that lists the emoji its danmaku may
+// carry, as the platform's room offers them.
+type EmoteLister interface {
+	LiveEmotes(ctx context.Context, d *Detail) ([]Emote, error)
 }
 
 // LiveChatReader is a platform's account (its vod.Provider) through which

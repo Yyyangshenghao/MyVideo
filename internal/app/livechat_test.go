@@ -22,7 +22,7 @@ func TestChatListNotes(t *testing.T) {
 	d.add(site.Danmaku{User: "乙", Text: "你好"}, now)
 	d.add(site.Danmaku{User: "丙", Text: "加我买广告"}, now)
 	d.add(site.Danmaku{User: "丁", Text: "  "}, now)
-	d.addMine("主播好", now)
+	d.addMine("主播好", nil, now)
 	d.add(site.Danmaku{User: "我", Text: "主播好"}, now) // its echo
 	var got []string
 	for _, ln := range d.list.lines {
@@ -153,7 +153,8 @@ func TestChatBubbleSpans(t *testing.T) {
 	l.note(site.Danmaku{Text: "主播好"}, true, time.Now())
 	text := func(platform string, ln chatLine) string {
 		var s []string
-		for _, sp := range chatStyleOf(platform).spans(ln, colOnMedia) {
+		spans, _ := chatStyleOf(platform).spans(ln, colOnMedia)
+		for _, sp := range spans {
 			if sp.Background.A > 0 {
 				s = append(s, "["+sp.Text+"]")
 			} else if sp.Text != " " {

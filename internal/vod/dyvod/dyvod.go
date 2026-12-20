@@ -689,23 +689,30 @@ func (p *Provider) emojis() map[string]string {
 // comments are cs as vod's, with the pictures of the emoji they name.
 func (p *Provider) comments(cs []dy.Comment) []vod.Comment {
 	out := comments(cs)
-	var names map[string]string
 	for i := range out {
-		for _, name := range emojiName.FindAllString(out[i].Content, -1) {
-			if names == nil {
-				if names = p.emojis(); names == nil {
-					return out
-				}
-			}
-			if u := names[name]; u != "" {
-				if out[i].Emotes == nil {
-					out[i].Emotes = map[string]string{}
-				}
-				out[i].Emotes[name] = u
-			}
-		}
+		out[i].Emotes = p.emotesIn(out[i].Content)
 	}
 	return out
+}
+
+// emotesIn are the pictures of the emoji text names; nil for none, or
+// while Douyin's cannot be read.
+func (p *Provider) emotesIn(text string) map[string]string {
+	var m, names map[string]string
+	for _, name := range emojiName.FindAllString(text, -1) {
+		if names == nil {
+			if names = p.emojis(); names == nil {
+				return nil
+			}
+		}
+		if u := names[name]; u != "" {
+			if m == nil {
+				m = map[string]string{}
+			}
+			m[name] = u
+		}
+	}
+	return m
 }
 
 func comments(cs []dy.Comment) []vod.Comment {

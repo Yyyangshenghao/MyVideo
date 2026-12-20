@@ -157,6 +157,12 @@ func danmaku(ctx context.Context, s site.Site, id string) error {
 	err = r.ReadDanmaku(ctx, d, func(dm site.Danmaku) {
 		n++
 		fmt.Printf("  %s: %s (#%06x)\n", dm.User, dm.Text, dm.Color)
+		for code, u := range dm.Emotes {
+			fmt.Printf("    emote %s → %s\n", code, u)
+		}
+		if dm.Sticker != "" {
+			fmt.Printf("    sticker → %s\n", dm.Sticker)
+		}
 	})
 	fmt.Printf("%d danmaku in 20s\n", n)
 	if ctx.Err() != nil {

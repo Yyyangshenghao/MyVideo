@@ -475,6 +475,9 @@ func (a *App) pauseSwipes() {
 			}
 			sw.hide(false)
 			sw.resume = false
+			if sw.own != nil {
+				a.handled([]managed{sw}, false)
+			}
 			if sw.vw != nil {
 				sw.vw.swipe.closeWarm()
 			}
@@ -549,6 +552,13 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	sw.body(c)
 }
 
+// playsOn is whether what the page paused out of sight plays on as it
+// builds: not in the browser while 后台自动暂停 holds it out of sight
+// (mainSight), which still builds when covered (Windows, Linux).
+func (sw *swipePane) playsOn() bool {
+	return sw.resume && (sw.own != nil || !sw.a.vis.mainHid)
+}
+
 // body is the swipe page: its pages, the one at rest playing.
 func (sw *swipePane) body(c *ui.Context) {
 	a, st, l := sw.a, sw.st, sw.list
@@ -586,7 +596,7 @@ func (sw *swipePane) body(c *ui.Context) {
 	case sw.released:
 		sw.released, sw.resume = false, false
 		vw.load(vw.part, 0, -1)
-	case sw.resume:
+	case sw.playsOn():
 		sw.resume = false
 		vw.playOn()
 		if vw.album != nil {

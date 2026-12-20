@@ -159,6 +159,12 @@ func (a *App) playbackSection(c *ui.Context) {
 				a.savePrefs()
 			}
 		})
+		settingRow(c, "setting-autopause", "后台自动暂停", "最小化或被完全挡住的播放窗口自动暂停，露出来时接着播；最前面的窗口和平铺在旁边的照常播放。直播间在后台 10 秒后暂停并停止加载，回来时从最新画面播放", func() {
+			on := a.autoPause
+			if ui.Switch(c.Key("setting-autopause-switch"), &on).Label("后台自动暂停").Changed() {
+				a.setAutoPause(on)
+			}
+		})
 		settingRow(c, "setting-tray", trayName, "图标菜单里能打开主窗口、看关注的直播、全部暂停；开着时关闭主窗口不退出，播放窗口照常播放", func() {
 			on := a.trayOn
 			if ui.Switch(c.Key("setting-tray-switch"), &on).Label(trayName).Changed() {

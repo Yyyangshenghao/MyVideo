@@ -49,9 +49,11 @@ const (
 // chatLine is one line of the list.
 type chatLine struct {
 	user, text string
-	badges     []site.Badge // the sender's, levels first, then the medal, then the rank
-	id         int          // its place among all noted, for its key
-	mine       bool         // sent from here
+	badges     []site.Badge      // the sender's, levels first, then the medal, then the rank
+	emotes     map[string]string // the pictures of the emoji text names, by their code
+	sticker    string            // the picture of a big emoji alone, said in place of text
+	id         int               // its place among all noted, for its key
+	mine       bool              // sent from here
 }
 
 // chatList is what a room said, for the side panel.
@@ -78,7 +80,8 @@ func (l *chatList) note(dm site.Danmaku, mine bool, now time.Time) {
 		return
 	}
 	l.ids++
-	ln := chatLine{user: strings.Clone(dm.User), text: strings.Clone(text), id: l.ids, mine: mine}
+	ln := chatLine{user: strings.Clone(dm.User), text: strings.Clone(text), id: l.ids, mine: mine,
+		emotes: cloneEmotes(dm.Emotes), sticker: strings.Clone(dm.Sticker)}
 	if len(dm.Badges) > 0 {
 		ln.badges = make([]site.Badge, len(dm.Badges))
 		for i, b := range dm.Badges {
@@ -286,7 +289,11 @@ func chatRow(c *ui.Context, ln chatLine, style chatStyle) {
 		row.Border(1, ui.RGBA(255, 255, 255, 0.22))
 	}
 	row.Children(func() {
-		ui.RichText(c, style.spans(ln, t.Text.Alpha(0.95))...).FontSize(chatTextSize).LineHeight(1.55).Selectable()
+		spans, pics := style.spans(ln, t.Text.Alpha(0.95))
+		text := ui.RichText(c, spans...).FontSize(chatTextSize).LineHeight(1.55).Selectable()
+		if pics != nil {
+			text.DrawObjects(pics.draw(c))
+		}
 	})
 }
 

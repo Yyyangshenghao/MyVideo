@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -121,8 +122,9 @@ func chatStyleOf(platform string) chatStyle {
 	return chatStyles["huya"]
 }
 
-// spans are ln as its bubble's text: the badges, the name, what was said.
-func (s chatStyle) spans(ln chatLine, ink ui.Color) []ui.Span {
+// spans are ln as its bubble's text: the badges, the name, what was
+// said, its emoji as boxes whose pictures pics holds by their rune.
+func (s chatStyle) spans(ln chatLine, ink ui.Color) (spans []ui.Span, pics emotePics) {
 	var out []ui.Span
 	for _, b := range ln.badges {
 		var bs []ui.Span
@@ -144,8 +146,30 @@ func (s chatStyle) spans(ln chatLine, ink ui.Color) []ui.Span {
 	case name == "":
 		name = "观众"
 	}
-	return append(out,
-		ui.Span{Text: name + "：", Size: chatTextSize, Weight: weight, Color: nameInk},
-		ui.Span{Text: ln.text, Size: chatTextSize, Color: ink},
-	)
+	out = append(out, ui.Span{Text: name + "：", Size: chatTextSize, Weight: weight, Color: nameInk})
+	at := 0
+	for _, sp := range out {
+		at += utf8.RuneCountInString(sp.Text)
+	}
+	object := func(sp ui.Span, url string) {
+		if pics == nil {
+			pics = emotePics{}
+		}
+		pics[at] = url
+		out = append(out, sp)
+		at++
+	}
+	if ln.sticker != "" {
+		object(stickerSpan(chatTextSize*stickerScale), ln.sticker)
+		return out, pics
+	}
+	for _, r := range emoteRuns(ln.text, ln.emotes) {
+		if r.url != "" {
+			object(emoteSpan(chatTextSize), r.url)
+			continue
+		}
+		out = append(out, ui.Span{Text: r.text, Size: chatTextSize, Color: ink})
+		at += utf8.RuneCountInString(r.text)
+	}
+	return out, pics
 }

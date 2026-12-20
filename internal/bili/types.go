@@ -584,6 +584,10 @@ type LiveEvent struct {
 	MedalLevel  int
 	Guard       int
 	WealthLevel int
+	// Of a danmaku: the pictures of the emoji its text names, by name
+	// ([dog]), and the picture of one that is a big emoji alone.
+	Emotes  map[string]string
+	Sticker string
 }
 
 // PGCCategories lists the Bilibili PGC index tabs (番剧/国创/纪录片/电影/电视剧).

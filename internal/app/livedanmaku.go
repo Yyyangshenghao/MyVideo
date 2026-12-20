@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/netimage"
 
 	"myvideo/internal/site"
 	"myvideo/internal/vod"
@@ -28,8 +29,9 @@ type liveDanmaku struct {
 	nextID int
 	hov    dmHover
 
-	texts dmTexts  // the text of those flying, shaped
-	block []string // the block words blocked was worked out for
+	texts dmTexts                   // the text of those flying, shaped
+	pics  map[string]ui.ImageSource // the pictures of the emoji of those flying, by url, as loaded by view
+	block []string                  // the block words blocked was worked out for
 	slots []scrollSlot
 
 	list chatList // what the room said, for the side panel (livechat.go)
@@ -79,14 +81,16 @@ func (d *liveDanmaku) add(dm site.Danmaku, now time.Time) {
 }
 
 // addMine flies text, just sent from here, at once and framed, as B 站
-// does, rather than waiting for the room to echo it.
-func (d *liveDanmaku) addMine(text string, now time.Time) {
+// does, rather than waiting for the room to echo it; emotes are the
+// pictures of the emoji it may name, from the picker's panel.
+func (d *liveDanmaku) addMine(text string, emotes map[string]string, now time.Time) {
 	if d.echo == nil || len(d.echo) > 50 {
 		d.echo = map[string]time.Time{}
 	}
 	d.echo[text] = now
-	d.list.note(site.Danmaku{Text: text, Color: 0xFFFFFF}, true, now)
-	d.push(flyingDanmaku{Danmaku: site.Danmaku{Text: text, Color: 0xFFFFFF}, at: now, mine: true})
+	dm := site.Danmaku{Text: text, Color: 0xFFFFFF, Emotes: emotes}
+	d.list.note(dm, true, now)
+	d.push(flyingDanmaku{Danmaku: dm, at: now, mine: true})
 }
 
 // push adds f to those in flight. Past liveDanmakuMax it makes room by
@@ -131,11 +135,12 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 		scroll := st.scroll()
 		for i := range d.flying {
 			if dm := &d.flying[i]; dm.id == key.i && dm.lane >= 0 {
-				f := resume(at.X, d.texts.get(dm.Text, dm.Color).w, d.hov.size.W)
+				f := resume(at.X, d.shaped(*dm).w, d.hov.size.W)
 				dm.wait = time.Since(dm.at) - time.Duration(float64(f)*float64(scroll))
 			}
 		}
 	}
+	d.loadPics(c)
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
 		if d.paint(p, r, p.Now()) {
 			askDanmakuFrame(p)
@@ -184,7 +189,7 @@ func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 		if dm.blocked {
 			continue
 		}
-		t := d.texts.get(dm.Text, dm.Color)
+		t := d.shaped(dm)
 		f := float32(now.Sub(dm.at)-dm.wait) / float32(scroll)
 		var x float32
 		switch {
@@ -199,9 +204,39 @@ func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 		}
 		y := st.laneY(r, dm.lane, lanes)
 		drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id), !held(dm.id))
+		drawEmotes(p, x, y, t, d.pics)
 		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, stillKey{-1, dm.id}, dm.Text, dm.User)
 	}
 	return len(d.flying) > 0
+}
+
+// shaped is dm's text shaped, its emoji left as boxes for their pictures.
+func (d *liveDanmaku) shaped(dm flyingDanmaku) *dmText {
+	return d.texts.getEmotes(dm.Text, dm.Color, dm.Emotes, dm.Sticker)
+}
+
+// loadPics asks for the pictures of the emoji of those flying, for paint,
+// which has no Context to; the view is built again as each comes.
+func (d *liveDanmaku) loadPics(c *ui.Context) {
+	var pics map[string]ui.ImageSource
+	load := func(u string) {
+		if _, ok := pics[u]; ok {
+			return
+		}
+		if pics == nil {
+			pics = map[string]ui.ImageSource{}
+		}
+		pics[u], _ = netPicLoad(c, u, netimage.Options{MaxSide: emoteSide})
+	}
+	for _, dm := range d.flying {
+		if dm.Sticker != "" {
+			load(dm.Sticker)
+		}
+		for _, u := range dm.Emotes {
+			load(u)
+		}
+	}
+	d.pics = pics
 }
 
 // place gives those of flying without a lane one (placeScrolling).
@@ -213,7 +248,7 @@ func (d *liveDanmaku) place(flying []flyingDanmaku, lanes int, width float32, sc
 	d.slots = slots
 	for i, dm := range flying {
 		at := dm.at.Sub(flying[0].at)
-		slots[i] = scrollSlot{at: at, w: d.texts.get(dm.Text, dm.Color).w, lane: dm.lane, start: at + dm.wait, mine: dm.mine}
+		slots[i] = scrollSlot{at: at, w: d.shaped(dm).w, lane: dm.lane, start: at + dm.wait, mine: dm.mine}
 	}
 	placeScrolling(slots, lanes, width, scroll, d.style.limit(lanes))
 	for i, sl := range slots {
@@ -313,6 +348,19 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 	}
 	field := barDanmakuField(c, &pw.dmDraft)
 	typing = field.Focused() || pw.dmDraft != ""
+	var panel *emotePanel
+	if l, ok := sender.(site.EmoteLister); ok {
+		panel = emotePanelFor("live/" + pw.site.ID())
+		btn := iconButton(c.Key("dm-emote"), iconEmote, "表情", nil)
+		if btn.Clicked() {
+			pw.emoteOpen = !pw.emoteOpen
+			if pw.emoteOpen {
+				panel.want(liveEmoteFetch(l, pw.detail), pw.update)
+			}
+		}
+		emotePicker(c, "dm-emote-panel", btn, &pw.emoteOpen, panel, &pw.dmDraft)
+		typing = typing || pw.emoteOpen
+	}
 	if !field.Submitted() || pw.sending {
 		return typing
 	}
@@ -333,7 +381,7 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 				return
 			}
 			pw.dmDraft = ""
-			pw.chat.addMine(text, time.Now())
+			pw.chat.addMine(text, panel.emotesIn(text), time.Now())
 		})
 	}()
 	return typing

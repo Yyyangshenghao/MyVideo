@@ -24,7 +24,7 @@ func TestDanmakuHover(t *testing.T) {
 		})
 	}, 640, 360)
 	d.add(site.Danmaku{User: "路人甲", Text: "这波操作太秀了", Color: 0xFFFFFF}, time.Now().Add(-3*time.Second))
-	d.addMine("我发的弹幕", time.Now().Add(-2*time.Second))
+	d.addMine("我发的弹幕", nil, time.Now().Add(-2*time.Second))
 	tt.Frame()
 	tt.Frame()
 	if len(d.hov.hits) != 2 {
@@ -64,7 +64,7 @@ func TestDanmakuHover(t *testing.T) {
 func TestLiveDanmakuMine(t *testing.T) {
 	d := newLiveDanmaku(&danmakuPrefs{HideScroll: true})
 	now := time.Now()
-	d.addMine("hi", now)
+	d.addMine("hi", nil, now)
 	d.add(site.Danmaku{Text: "hi"}, now.Add(time.Second))
 	if len(d.flying) != 1 || !d.flying[0].mine {
 		t.Fatalf("flying %+v, want only one's own", d.flying)

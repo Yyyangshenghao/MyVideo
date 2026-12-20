@@ -154,6 +154,7 @@ func parseLiveCommand(body []byte) (LiveEvent, bool) {
 			Color: color,
 		}
 		danmakuBadges(head.Info, &ev)
+		danmakuEmotes(metaArr, &ev)
 		return ev, true
 
 	case "SEND_GIFT":
@@ -370,6 +371,47 @@ func readLive(ctx context.Context, conn *websocket.Conn, idle time.Duration, onE
 				}
 			}
 		}
+	}
+}
+
+// danmakuEmotes reads, from a DANMU_MSG's info[0], the pictures of its
+// emoji: [12] is 1 for a big emoji alone, whose picture [13] holds, and
+// [15].extra, a JSON string, has those its text names, under emots.
+func danmakuEmotes(meta []json.RawMessage, ev *LiveEvent) {
+	var dmType int
+	if len(meta) > 13 && json.Unmarshal(meta[12], &dmType) == nil && dmType == 1 {
+		var big struct {
+			URL string `json:"url"`
+		}
+		if json.Unmarshal(meta[13], &big) == nil && big.URL != "" {
+			ev.Sticker = NormalizeImageURL(big.URL)
+		}
+	}
+	if len(meta) <= 15 {
+		return
+	}
+	var wrap struct {
+		Extra string `json:"extra"`
+	}
+	if json.Unmarshal(meta[15], &wrap) != nil || wrap.Extra == "" {
+		return
+	}
+	var extra struct {
+		Emots map[string]struct {
+			URL string `json:"url"`
+		} `json:"emots"`
+	}
+	if json.Unmarshal([]byte(wrap.Extra), &extra) != nil {
+		return
+	}
+	for name, e := range extra.Emots {
+		if name == "" || e.URL == "" {
+			continue
+		}
+		if ev.Emotes == nil {
+			ev.Emotes = map[string]string{}
+		}
+		ev.Emotes[name] = NormalizeImageURL(e.URL)
 	}
 }
 

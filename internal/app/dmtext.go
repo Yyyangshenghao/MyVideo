@@ -23,12 +23,22 @@ import (
 type dmText struct {
 	layout *ui.TextLayout
 	w, h   float32
-	used   uint32 // the frame it was last asked for in
+	used   uint32    // the frame it was last asked for in
+	emotes []dmEmote // its emoji, drawn over the boxes left for them (drawEmotes)
+}
+
+// dmEmote is the picture of an emoji of a danmaku, and its box in the
+// shaped text.
+type dmEmote struct {
+	url string
+	r   ui.Rect
 }
 
 type dmTextKey struct {
-	text  string
-	color uint32 // 0xRRGGBB
+	text    string
+	color   uint32 // 0xRRGGBB
+	sticker string // the big emoji it is alone, if one
+	emotes  bool   // its emoji drawn as pictures
 }
 
 // dmTextStyle is what danmaku shapes depend on: a change shapes them all
@@ -68,16 +78,43 @@ func (t *dmTexts) begin(st *danmakuPrefs, size, alpha float32) {
 }
 
 // get returns s in color 0xRRGGBB, shaped the first time it is asked for.
-func (t *dmTexts) get(s string, color uint32) *dmText {
+func (t *dmTexts) get(s string, color uint32) *dmText { return t.getEmotes(s, color, nil, "") }
+
+// getEmotes is get of s with the emoji it names (emotes, by code) left as
+// boxes for their pictures; or, sticker set, of the big emoji it is alone.
+func (t *dmTexts) getEmotes(s string, color uint32, emotes map[string]string, sticker string) *dmText {
 	if t.m == nil { // asked before any frame began
 		t.m = map[dmTextKey]*dmText{}
 	}
-	k := dmTextKey{s, color}
+	k := dmTextKey{s, color, sticker, len(emotes) > 0}
 	e := t.m[k]
 	if e == nil {
-		l := ui.ShapeRichText([]ui.Span{danmakuSpan(s, &t.style, color)}, ui.Font{Family: t.style.font, Size: t.style.size}, 0)
+		var spans []ui.Span
+		var urls []string
+		switch {
+		case sticker != "":
+			spans, urls = []ui.Span{stickerSpan(t.style.size * danmakuLane / danmakuSize)}, []string{sticker}
+		case len(emotes) > 0:
+			for _, r := range emoteRuns(s, emotes) {
+				if r.url != "" {
+					spans, urls = append(spans, emoteSpan(t.style.size)), append(urls, r.url)
+				} else {
+					spans = append(spans, danmakuSpan(r.text, &t.style, color))
+				}
+			}
+		default:
+			spans = []ui.Span{danmakuSpan(s, &t.style, color)}
+		}
+		l := ui.ShapeRichText(spans, ui.Font{Family: t.style.font, Size: t.style.size}, 0)
 		w, h := l.Size()
 		e = &dmText{layout: l, w: w, h: h}
+		if len(urls) > 0 {
+			for i, o := range l.Objects() {
+				if i < len(urls) {
+					e.emotes = append(e.emotes, dmEmote{url: urls[i], r: o.Rect})
+				}
+			}
+		}
 		t.m[k] = e
 	}
 	e.used = t.frame
@@ -142,3 +179,14 @@ var dmGlidesAlways bool
 // times what text costs where the frame draws in memory (without a GPU,
 // MYGO_GPU=0): there they step whole pixels, as all text does.
 func dmGlides(p interface{ Accelerated() bool }) bool { return dmGlidesAlways || p.Accelerated() }
+
+// drawEmotes paints the pictures of t's emoji, drawn at (x, y), those of
+// pics come. A picture takes no alpha (Painter.Image): they show whole
+// at any 不透明度, as emoji over the picture read better so.
+func drawEmotes(p *ui.Painter, x, y float32, t *dmText, pics map[string]ui.ImageSource) {
+	for _, e := range t.emotes {
+		if src := pics[e.url]; src != nil {
+			p.Image(src, ui.Rect{X: x + e.r.X, Y: y + e.r.Y, W: e.r.W, H: e.r.H}, ui.Contain)
+		}
+	}
+}

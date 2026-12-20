@@ -61,6 +61,8 @@ type App struct {
 	quality         map[string]string // 默认清晰度 by platform id: one of defaultQualities
 	liveQuality     map[string]string // 直播默认清晰度 by platform id: one of liveQualities
 	saver           bool              // live rooms behind the one in front play at their least quality
+	autoPause       bool              // 后台自动暂停: players out of sight pause (frontplay.go)
+	vis             sightState        // what 后台自动暂停 keeps
 	timeshift       bool              // 直播回看: live rooms record what they play (timeshift.go)
 	shiftDir        string            // where they record; "" the cache folder's, tests' own
 	autoplay        string            // 播完后: one of autoplayChoices
@@ -248,6 +250,7 @@ func Run() error {
 			Content:         ui.View(a.view),
 		}, 52))
 		watchFrame(a.win)
+		a.watchSight(a.win)
 		a.registerHotkeys()
 		// Closing the browser quits, players included; with 菜单栏图标 it
 		// hides, and the icon brings it back.

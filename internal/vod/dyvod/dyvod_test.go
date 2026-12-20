@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"myvideo/internal/dy"
+	live "myvideo/internal/site"
 	"myvideo/internal/vod"
 )
 
@@ -548,5 +549,34 @@ func TestFeedFilter(t *testing.T) {
 func TestCommentParentID(t *testing.T) {
 	if got := comments([]dy.Comment{{ID: "3", ReplyToReply: "2"}})[0].ParentID; got != "2" {
 		t.Errorf("parent %q", got)
+	}
+}
+
+// A live room's danmaku come with the pictures of the [表情] they name.
+func TestLiveChatEmotes(t *testing.T) {
+	p := newProvider(&emojiFake{fake: &fake{}})
+	if e := p.emotesIn("主播[赞][不认识]"); len(e) != 1 || e["[赞]"] != "https://e/zan.png" {
+		t.Errorf("emotes %v", e)
+	}
+	if e := p.emotesIn("没有表情"); e != nil {
+		t.Errorf("plain text: emotes %v", e)
+	}
+}
+
+func (f *emojiFake) EmojiList() ([]dy.Emoji, error) {
+	return []dy.Emoji{{Name: "[赞]", URL: "https://e/zan.png"}, {Name: "[捂脸]", URL: "https://e/wulian.png"}}, nil
+}
+
+// Douyin's panel of emoji, in its order, is the comment box's and the
+// rooms' alike.
+func TestEmotePanels(t *testing.T) {
+	p := newProvider(&emojiFake{fake: &fake{}})
+	got, err := p.CommentEmotes(context.Background())
+	if err != nil || len(got) != 2 || got[0] != (vod.Emote{Code: "[赞]", URL: "https://e/zan.png"}) {
+		t.Errorf("comments: %v %v", got, err)
+	}
+	inRoom, err := p.LiveChatSender().(live.EmoteLister).LiveEmotes(context.Background(), nil)
+	if err != nil || len(inRoom) != 2 || inRoom[1].Code != "[捂脸]" {
+		t.Errorf("live: %v %v", inRoom, err)
 	}
 }

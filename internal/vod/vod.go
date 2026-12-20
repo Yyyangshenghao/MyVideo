@@ -513,6 +513,18 @@ type Commenter interface {
 	PostComment(ctx context.Context, t Target, rootID, parentID, text string) (Comment, error)
 }
 
+// Emote is an emoji a comment may write, for the picker: Code is what
+// the words write it as, as [doge], and URL its picture.
+type Emote struct {
+	Code, URL string
+}
+
+// CommentEmoter lists the emoji comments may write, as the platform's
+// comment box offers them.
+type CommentEmoter interface {
+	CommentEmotes(ctx context.Context) ([]Emote, error)
+}
+
 // CommentLiker likes a comment on a video, or takes the like back.
 type CommentLiker interface {
 	// LikeComment likes comment id under t; reply says it is a reply in a

@@ -20,7 +20,7 @@ func (s *Site) ReadDanmaku(ctx context.Context, d *site.Detail, on func(site.Dan
 	}
 	return chat().LiveListen(ctx, id, func(ev bili.LiveEvent) {
 		if ev.Kind == bili.LiveEventDanmaku {
-			on(site.Danmaku{User: ev.User, Text: ev.Text, Color: ev.Color, Badges: badges(ev)})
+			on(site.Danmaku{User: ev.User, Text: ev.Text, Color: ev.Color, Badges: badges(ev), Emotes: ev.Emotes, Sticker: ev.Sticker})
 		}
 	})
 }

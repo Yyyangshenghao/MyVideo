@@ -102,7 +102,7 @@ func TestLiveDanmakuCapKeepsThoseOnScreen(t *testing.T) {
 	if d.flying[0].id != first || d.flying[len(d.flying)-1].Text != "later" {
 		t.Fatalf("the one not yet on screen did not give way")
 	}
-	d.addMine("mine", now.Add(time.Second)) // one's own always flies
+	d.addMine("mine", nil, now.Add(time.Second)) // one's own always flies
 	if d.flying[len(d.flying)-1].Text != "mine" || len(d.flying) != liveDanmakuMax {
 		t.Fatalf("one's own was left out")
 	}
@@ -158,7 +158,7 @@ func TestLiveDanmakuMineKeepsHeld(t *testing.T) {
 	}
 	held, next := d.flying[0].id, d.flying[1].id
 	d.hov.on, d.hov.held = true, stillKey{-1, held}
-	d.addMine("mine", now)
+	d.addMine("mine", nil, now)
 	if d.flying[0].id != held {
 		t.Fatal("the one held was let go of for one's own")
 	}
@@ -174,14 +174,14 @@ func TestLiveDanmakuMineKeepsHeldAmongMine(t *testing.T) {
 	now := time.Now()
 	d.add(site.Danmaku{Text: "held"}, now)
 	for i := range liveDanmakuMax - 1 {
-		d.addMine(fmt.Sprint("mine ", i), now)
+		d.addMine(fmt.Sprint("mine ", i), nil, now)
 	}
 	for i := range d.flying {
 		d.flying[i].lane = i
 	}
 	held := d.flying[0].id
 	d.hov.on, d.hov.held = true, stillKey{-1, held}
-	d.addMine("one more", now)
+	d.addMine("one more", nil, now)
 	if d.flying[0].id != held || len(d.flying) != liveDanmakuMax || d.flying[len(d.flying)-1].Text != "one more" {
 		t.Fatal("the one held was let go of, or one's own left out")
 	}

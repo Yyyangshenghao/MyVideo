@@ -31,6 +31,7 @@ type interactState struct {
 	replyRoot   string    // the comment replyTo is in, which a reply goes under
 	replyJump   bool      // replyTo was just chosen: its field scrolls into view
 	dmDraft     string
+	emoteOpen   bool // the emoji picker by the comment field is open
 	notice      string
 	held        string // the actionButton held till it gave its hold, till let go
 	coin        coinSheet
@@ -92,6 +93,15 @@ func (vw *videoWindow) act(fn func(ctx context.Context) error, done func(err err
 		}
 		vw.win.Update(func() { done(err) })
 	}()
+}
+
+// update runs f on the main thread.
+func (vw *videoWindow) update(f func()) {
+	if vw.post != nil {
+		vw.post(f)
+		return
+	}
+	vw.win.Update(f)
 }
 
 // loadRelation reads what the account did to the target, once per target.
@@ -469,6 +479,17 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 			field.AutoFocus(ui.FocusOptions{PreventScroll: true})
 		}
 		submitted := field.Submitted()
+		if ce, ok := capability[vod.CommentEmoter](vw); ok {
+			panel := emotePanelFor("comment/" + vw.st.p.ID())
+			btn := metaButton(c, "comment-emote", iconEmote, "", "表情")
+			if btn.Clicked() {
+				ix.emoteOpen = !ix.emoteOpen
+				if ix.emoteOpen {
+					panel.want(commentEmoteFetch(ce), vw.update)
+				}
+			}
+			emotePicker(c, "comment-emote-panel", btn, &ix.emoteOpen, panel, draft)
+		}
 		if ix.replyTo != nil && metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
 			ix.replyTo, ix.replyRoot = nil, ""
 		}
@@ -497,7 +518,12 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 			vw.act(func(ctx context.Context) (err error) {
 				posted, err = in.PostComment(ctx, sc.target, sc.root, parent, sc.text)
 				return err
-			}, func(err error) { vw.commentSent(sc, posted, err) })
+			}, func(err error) {
+				if posted.Emotes == nil { // drawn as the platform will, its emoji as pictures
+					posted.Emotes = emotePanels["comment/"+vw.st.p.ID()].emotesIn(posted.Content)
+				}
+				vw.commentSent(sc, posted, err)
+			})
 		}
 	})
 }

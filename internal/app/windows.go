@@ -64,6 +64,8 @@ func (a *App) managedWindows() []managed {
 func (a *App) track(m managed) int {
 	devAdd(devWindows, 1)
 	a.openSeq++
+	a.focused(m.window()) // the new window is the one in front
+	a.watchSight(m.window())
 	m.window().OnFocus(func() {
 		a.lastPlayer = m
 		if a.soloAudio {
@@ -88,7 +90,10 @@ func (a *App) untrack(m managed) {
 	}
 	delete(a.windowStates, m)
 	if a.win != nil && !a.win.IsDestroyed() {
-		a.win.Update(a.economize) // once m is gone from a.players: one room left plays as chosen
+		a.win.Update(func() { // once m is gone from a.players: one room left plays as chosen
+			a.economize()
+			a.checkSight() // what it covered plays again
+		})
 	}
 	a.windowsChanged()
 }
@@ -168,6 +173,7 @@ func (a *App) togglePlaying(ms []managed) {
 			m.setPlaying(on)
 		}
 	}
+	a.handled(ms, on)
 	a.windowsChanged()
 }
 

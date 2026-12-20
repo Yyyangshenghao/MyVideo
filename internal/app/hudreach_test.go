@@ -306,6 +306,74 @@ func liveSideScenario(t *testing.T) hudScenario {
 	}}
 }
 
+// hudSender is a live platform signed in, whose chat is read and whose
+// danmaku carry emoji.
+type hudSender struct{ hudSite }
+
+func (hudSender) Account() (vod.Account, bool)                        { return vod.Account{}, true }
+func (hudSender) LoginQR(context.Context) (vod.QR, error)             { return vod.QR{}, nil }
+func (hudSender) PollQR(context.Context, string) (vod.QRState, error) { return vod.QRWaiting, nil }
+func (hudSender) ReadDanmaku(ctx context.Context, d *site.Detail, on func(site.Danmaku)) error {
+	return quietChat{}.ReadDanmaku(ctx, d, on)
+}
+func (hudSender) Logout(context.Context) error                            { return nil }
+func (hudSender) SendDanmaku(context.Context, *site.Detail, string) error { return nil }
+func (hudSender) LiveEmotes(context.Context, *site.Detail) ([]site.Emote, error) {
+	return []site.Emote{{Code: "/{dx", URL: "https://e/dx.png"}, {Code: "/{sh", URL: "https://e/sh.png"}}, nil
+}
+
+// liveEmoteScenario is the live window signed in, its emoji picker open
+// over the danmaku field.
+func liveEmoteScenario(t *testing.T) hudScenario {
+	a := &App{}
+	var main mainQueue
+	pw := &playerWindow{app: a, key: "huya/1", site: hudSender{}, room: site.Room{ID: "1", Title: "直播间", User: "主播"},
+		detail: &site.Detail{ID: "1"}, volume: 1, player: fakePlayer(false), chat: newLiveDanmaku(&a.danmaku), post: main.update}
+	delete(emotePanels, "live/huya")
+	return hudScenario{name: "直播窗口·表情", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		main.run()
+		c.SetTheme(appTheme)
+		pw.stage(c)
+	}, after: func(tt *ui.Tester) {
+		tt.Move(float32(hudTestW)/3, 360) // the HUD shows
+		tt.Frame()
+		if err := tt.Click("表情"); err != nil {
+			t.Fatal(err)
+		}
+		// The panel is read off the main thread, its answer run by a frame.
+		for i := 0; i < 200 && len(emotePanelFor("live/huya").items) == 0; i++ {
+			time.Sleep(5 * time.Millisecond)
+			tt.Frame()
+		}
+		tt.Frame()
+		// Its emoji take the pointer while it is open (a click on the bar
+		// closes it, as on anything outside it), and one clicked is
+		// written into the field, the panel staying open for another.
+		for _, code := range []string{"/{dx", "/{sh"} {
+			if err := tt.RightClick(code); err != nil {
+				t.Errorf("%q: %v", code, err)
+			}
+			tt.CloseMenu()
+			tt.Frame()
+		}
+		pw.dmDraft = "好"
+		if err := tt.Click("/{dx"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if pw.dmDraft != "好/{dx" || !pw.emoteOpen {
+			t.Errorf("draft %q, open %v", pw.dmDraft, pw.emoteOpen)
+		}
+		if err := tt.Click("表情"); err != nil { // closed again, the bar is checked as ever
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if pw.emoteOpen {
+			t.Error("the button did not close it")
+		}
+	}}
+}
+
 // controlRoles are the roles of what takes a click.
 var controlRoles = map[ui.Role]bool{
 	ui.RoleButton: true, ui.RoleLink: true, ui.RoleCheckBox: true, ui.RoleSwitch: true,
@@ -350,6 +418,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		videoScenario(t, "B 站视频·侧栏·弹幕", false, true, true),
 		liveScenario(t),
 		liveSideScenario(t),
+		liveEmoteScenario(t),
 		liveReplayScenario(t),
 		livePausedScenario(t),
 		liveCardScenario(t),
@@ -367,6 +436,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		"直播窗口":        {"回到主窗口"},
 		"直播窗口·暂停":     {"继续播放", "播放（空格）", "回到主窗口"},
 		"直播窗口·回看":     {"进度", "回到直播", "回到主窗口"},
+		"直播窗口·表情":     {"回到主窗口", "表情"},
 		"直播窗口·侧栏":     {"回到主窗口", "关闭侧栏", "侧栏：直播弹幕", "关闭弹幕（D）"},
 		"抖音刷视频·直播·侧栏": {"暂停", "下一条（↓）", "进入直播间", "关闭侧栏", "侧栏"},
 		"抖音刷视频·直播间":   {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},
