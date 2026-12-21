@@ -427,6 +427,7 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 		cardData  json.RawMessage
 		cardErr   error
 		following bool
+		liveRoom  int64
 	)
 	wg.Add(1)
 	go func() {
@@ -435,6 +436,11 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 			"mid":   strconv.FormatInt(mid, 10),
 			"photo": "true",
 		}, false, ref)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		liveRoom, _ = c.LiveRoomOf(ctx, mid) // on air or not is a nicety; the card is what matters
 	}()
 	if c.LoggedIn() {
 		wg.Add(1)
@@ -504,7 +510,33 @@ func (c *Client) SpaceProfile(ctx context.Context, mid int64) (SpaceProfile, err
 		Likes:        int64(payload.LikeNum),
 		ArchiveCount: int64(payload.ArchiveCount),
 		IsFollowing:  following || payload.Following,
+		LiveRoom:     liveRoom,
 	}, nil
+}
+
+// LiveRoomOf is the room on live.bilibili.com that mid is on air in now,
+// 0 when they are not (a room 轮播ing their videos is not on air).
+func (c *Client) LiveRoomOf(ctx context.Context, mid int64) (int64, error) {
+	if mid <= 0 {
+		return 0, errors.New("bili: invalid mid")
+	}
+	data, _, err := c.getAPIAt(ctx, c.liveBaseURL, "/room/v1/Room/getRoomInfoOld", map[string]string{
+		"mid": strconv.FormatInt(mid, 10),
+	}, false, "https://space.bilibili.com/"+strconv.FormatInt(mid, 10)+"/")
+	if err != nil {
+		return 0, err
+	}
+	var payload struct {
+		LiveStatus flexInt64 `json:"liveStatus"`
+		RoomID     flexInt64 `json:"roomid"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return 0, err
+	}
+	if payload.LiveStatus != 1 {
+		return 0, nil
+	}
+	return int64(payload.RoomID), nil
 }
 
 // SpaceTop is the video mid pinned atop their space; an error when they

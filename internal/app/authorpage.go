@@ -95,8 +95,10 @@ func (a *App) authorBanner(c *ui.Context, st *vodState, ap *authorPage) {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
 			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.78), Angle: 180, Start: 0.1, End: 1})
 		ui.Row(c).Absolute().Left(24).Right(24).Bottom(22).Gap(18).AlignItems(ui.End).Children(func() {
-			ui.Box(c).Size(92, 92).Radius(46).Shrink(0).Clip().Background(t.SurfaceHover).Border(3, ui.RGBA(255, 255, 255, 0.9)).Children(func() {
-				avatarImage(c, pr.Avatar, 92)
+			onAirAvatar(c, "author-on-air", a.onAirOpener(st.p.ID(), pr), 92, func() {
+				ui.Box(c).Size(92, 92).Radius(46).Shrink(0).Clip().Background(t.SurfaceHover).Border(3, ui.RGBA(255, 255, 255, 0.9)).Children(func() {
+					avatarImage(c, pr.Avatar, 92)
+				})
 			})
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).PaddingBottom(4).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

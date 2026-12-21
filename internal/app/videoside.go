@@ -534,10 +534,16 @@ func (vw *videoWindow) authorRow(c *ui.Context, d *vod.Detail) {
 			bg = t.SurfaceHover
 		}
 		au.Background(bg).OnClick(func() { vw.openAuthor(d.Author) }).Children(func() {
-			ui.Box(c).Size(42, 42).Radius(21).Shrink(0).Clip().Background(t.SurfaceHover).Center().Children(func() {
-				if !avatarImage(c, d.Author.Avatar, 42) {
-					ui.Text(c, firstRune(d.Author.Name)).FontSize(16).FontWeight(700).TextColor(t.TextMuted)
-				}
+			var onAir func() // the avatar takes you to their room, the rest of the row to their page
+			if pr := vw.uploader; pr != nil && pr.ID == d.Author.ID {
+				onAir = vw.app.onAirOpener(vw.st.p.ID(), pr)
+			}
+			onAirAvatar(c, "author-on-air", onAir, 42, func() {
+				ui.Box(c).Size(42, 42).Radius(21).Shrink(0).Clip().Background(t.SurfaceHover).Center().Children(func() {
+					if !avatarImage(c, d.Author.Avatar, 42) {
+						ui.Text(c, firstRune(d.Author.Name)).FontSize(16).FontWeight(700).TextColor(t.TextMuted)
+					}
+				})
 			})
 			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 				ui.Text(c, d.Author.Name).FontSize(14).FontWeight(700).SingleLine().Ellipsis("…")

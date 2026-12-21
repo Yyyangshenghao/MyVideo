@@ -40,6 +40,13 @@ func TestDynamicHistoryFavWatchLaterAndSpace(t *testing.T) {
 			_, _ = w.Write([]byte(`{"code":0,"data":{"card":{"mid":"99","name":"影视飓风","face":"http://i0.hdslb.com/a.jpg","sign":"无限进步","attention":10,"fans":19000000,"level_info":{"current_level":6},"vip":{"status":1,"label":{"text":"年度大会员"}}},"archive_count":500,"follower":19000000,"like_num":130000000,"following":true}}`))
 		case "/x/relation":
 			_, _ = w.Write([]byte(`{"code":0,"data":{"attribute":2}}`))
+		case "/room/v1/Room/getRoomInfoOld":
+			switch r.URL.Query().Get("mid") {
+			case "99":
+				_, _ = w.Write([]byte(`{"code":0,"data":{"roomStatus":1,"roundStatus":0,"liveStatus":1,"roomid":21452505}}`))
+			default: // a room 轮播ing their videos is not on air
+				_, _ = w.Write([]byte(`{"code":0,"data":{"roomStatus":1,"roundStatus":1,"liveStatus":0,"roomid":5440}}`))
+			}
 		case "/x/space/wbi/arc/search":
 			if !strings.Contains(r.Header.Get("Cookie"), "SESSDATA=") {
 				w.WriteHeader(http.StatusPreconditionFailed)
@@ -64,13 +71,16 @@ func TestDynamicHistoryFavWatchLaterAndSpace(t *testing.T) {
 	defer srv.Close()
 
 	ctx := context.Background()
-	c := New(Config{HTTPClient: srv.Client(), BaseURL: srv.URL})
+	c := New(Config{HTTPClient: srv.Client(), BaseURL: srv.URL, LiveBaseURL: srv.URL})
 	c.backoffFn = func(context.Context, int) error { return nil }
 
 	// Guest UP Space gracefully falls back to pinned/public archives on HTTP 412.
 	prof, err := c.SpaceProfile(ctx, 99)
-	if err != nil || prof.Name != "影视飓风" || prof.Fans != 19000000 {
+	if err != nil || prof.Name != "影视飓风" || prof.Fans != 19000000 || prof.LiveRoom != 21452505 {
 		t.Fatalf("SpaceProfile: %+v err=%v", prof, err)
+	}
+	if room, err := c.LiveRoomOf(ctx, 98); err != nil || room != 0 {
+		t.Fatalf("LiveRoomOf(轮播): %d err=%v", room, err)
 	}
 	fbItems, _, isFB, err := c.SpaceVideos(ctx, 99, 1, "pubdate", "影视飓风")
 	if err != nil || !isFB || len(fbItems) != 1 || fbItems[0].BVID != "BV1top000001" {

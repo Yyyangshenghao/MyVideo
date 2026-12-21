@@ -364,6 +364,7 @@ type Profile struct {
 	Likes     int64
 	Videos    int64
 	Followed  bool
+	LiveRoom  string // their room on the platform's live site while on air now, "" when not
 }
 
 // Account is the signed-in user.

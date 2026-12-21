@@ -493,6 +493,7 @@ type SpaceProfile struct {
 	Likes        int64
 	ArchiveCount int64
 	IsFollowing  bool
+	LiveRoom     int64 // their room on live.bilibili.com while on air, else 0
 }
 
 // SearchUser is one uploader search result from search_type=bili_user.

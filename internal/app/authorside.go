@@ -59,7 +59,7 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 		plays = fixedList(items)
 	}
 	ui.Scroll(c.Key("author-side")).TrackScroll(&vw.authorPos).Grow(1).Children(func() {
-		authorSideHead(c, ap)
+		authorSideHead(c, ap, vw.app.onAirOpener(vw.st.p.ID(), ap.profile))
 		ui.Column(c).Padding(14, 14, 0).Gap(14).Children(func() {
 			authorSideCounts(c, ap)
 			vw.authorFollow(c, ap)
@@ -99,8 +99,9 @@ func (vw *videoWindow) authorSide(c *ui.Context, ap *authorPage) {
 }
 
 // authorSideHead is the uploader's top photo (or their avatar blurred)
-// across the panel, shaded at its foot under their avatar and name.
-func authorSideHead(c *ui.Context, ap *authorPage) {
+// across the panel, shaded at its foot under their avatar and name; onAir
+// takes you to their room while they are on air (nil when not).
+func authorSideHead(c *ui.Context, ap *authorPage, onAir func()) {
 	t := c.Theme()
 	pr := ap.profile
 	ui.Box(c).Height(128).Shrink(0).Clip().Background(t.Surface).Children(func() {
@@ -114,8 +115,10 @@ func authorSideHead(c *ui.Context, ap *authorPage) {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
 			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.05), To: sidePanelBg, Angle: 180, Start: 0.15, End: 1})
 		ui.Row(c).Absolute().Left(14).Right(14).Bottom(10).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(64, 64).Radius(32).Shrink(0).Clip().Background(t.SurfaceHover).Border(2, ui.RGBA(255, 255, 255, 0.85)).Children(func() {
-				avatarImage(c, pr.Avatar, 64)
+			onAirAvatar(c, "author-side-on-air", onAir, 64, func() {
+				ui.Box(c).Size(64, 64).Radius(32).Shrink(0).Clip().Background(t.SurfaceHover).Border(2, ui.RGBA(255, 255, 255, 0.85)).Children(func() {
+					avatarImage(c, pr.Avatar, 64)
+				})
 			})
 			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {

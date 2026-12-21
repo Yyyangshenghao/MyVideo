@@ -774,8 +774,13 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 	if err != nil {
 		return vod.Profile{}, p.wrap(err)
 	}
+	live := ""
+	if u.Live != nil && u.Live.Live != nil && !u.Live.Live.Ended {
+		live = u.Live.Live.WebRID
+	}
 	return vod.Profile{
 		Author:    vod.Author{ID: u.ID, Name: u.Name, Avatar: u.Avatar},
+		LiveRoom:  live,
 		Sign:      u.Signature,
 		Fans:      int64(u.Followers),
 		Following: int64(u.Following),

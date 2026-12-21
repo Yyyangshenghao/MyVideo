@@ -69,6 +69,9 @@ func (p hudVOD) DanmakuSegment(ctx context.Context, partID string, i int) ([]vod
 	return ds, nil
 }
 func (p hudVOD) DanmakuSegmentLength() time.Duration { return 6 * time.Minute }
+func (p hudVOD) Profile(context.Context, string) (vod.Profile, error) {
+	return vod.Profile{}, errors.New("no profile in tests")
+}
 
 // hudSite is a live platform; the rest it does not do.
 type hudSite struct{ site.Site }
@@ -426,6 +429,13 @@ func TestHUDControlsReachable(t *testing.T) {
 		roomScenario(t, true),
 		albumScenario(t),
 		authorScenario(t),
+		{name: "抖音刷视频·作者直播中", w: hudTestW, h: 720, view: func() func(c *ui.Context) {
+			vw := liveAuthorWindow()
+			return func(c *ui.Context) {
+				c.SetTheme(appTheme)
+				ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c); vw.side_(c) })
+			}
+		}()},
 	}
 	// Each must show at least these, or the check proves nothing.
 	want := map[string][]string{
@@ -442,6 +452,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		"抖音刷视频·直播间":   {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},
 		"抖音刷视频·直播":    {"暂停", "上一条（↑）", "下一条（↓）", "关闭弹幕（D）", "进入直播间", "主播", "清晰度", "回到主窗口"},
 		"抖音刷视频·作者主页":  {"播放", "下一条（↓）", "返回", "关注", "完整主页", "作品排序", "置顶的", "第三个"},
+		"抖音刷视频·作者直播中": {"播放", "下一条（↓）", "作者 正在直播，进入直播间", "正在直播，进入直播间", "完整主页"},
 		"抖音刷视频·图文":    {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
 	}
 	for _, sc := range scenarios {

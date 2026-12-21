@@ -529,6 +529,10 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 		return vod.Profile{}, fmt.Errorf("bilivod: bad uploader %q", authorID)
 	}
 	sp, err := p.c.SpaceProfile(ctx, mid)
+	live := ""
+	if sp.LiveRoom > 0 {
+		live = strconv.FormatInt(sp.LiveRoom, 10)
+	}
 	return vod.Profile{
 		Author:    vod.Author{ID: authorID, Name: sp.Name, Avatar: sp.Avatar},
 		Sign:      sp.Sign,
@@ -540,6 +544,7 @@ func (p *Provider) Profile(ctx context.Context, authorID string) (vod.Profile, e
 		Likes:     sp.Likes,
 		Videos:    sp.ArchiveCount,
 		Followed:  sp.IsFollowing,
+		LiveRoom:  live,
 	}, err
 }
 

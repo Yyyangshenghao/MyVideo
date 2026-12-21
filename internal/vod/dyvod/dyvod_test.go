@@ -27,6 +27,7 @@ type fake struct {
 	searchErr error
 	watched   []string
 	hot       []dy.Hot
+	onAir     map[string]*dy.Video // the rooms Profile says each sec_uid is in
 }
 
 func (f *fake) HotSearch() ([]dy.Hot, error)       { return f.hot, nil }
@@ -83,7 +84,7 @@ func (f *fake) Posts(string) dy.Pager[dy.Video]          { return pagerOf(f.page
 func (f *fake) Comments(string) dy.Pager[dy.Comment]     { return pagerOf(f.comments) }
 func (f *fake) Replies(_, _ string) dy.Pager[dy.Comment] { return pagerOf(f.comments) }
 func (f *fake) Profile(id string) (dy.User, error) {
-	return dy.User{ID: id, Name: "作者", Followers: 12, Works: 3}, nil
+	return dy.User{ID: id, Name: "作者", Followers: 12, Works: 3, Live: f.onAir[id]}, nil
 }
 
 func (f *fake) Search(string) dy.Pager[dy.Video] {
@@ -508,6 +509,22 @@ func TestLiveInFeed(t *testing.T) {
 	}
 	if pg.Videos[0].LiveRoom != "" {
 		t.Error("a video has a room")
+	}
+}
+
+// A profile says the room they are on air in, by its address on
+// live.douyin.com, and none for a room that has ended.
+func TestProfileOnAir(t *testing.T) {
+	f := &fake{onAir: map[string]*dy.Video{
+		"live": {Live: &dy.Live{RoomID: "7", WebRID: "123"}},
+		"done": {Live: &dy.Live{RoomID: "8", WebRID: "456", Ended: true}},
+	}}
+	p := newProvider(f)
+	for id, want := range map[string]string{"live": "123", "done": "", "none": ""} {
+		pr, err := p.Profile(context.Background(), id)
+		if err != nil || pr.LiveRoom != want {
+			t.Errorf("Profile(%q).LiveRoom = %q, %v; want %q", id, pr.LiveRoom, err, want)
+		}
 	}
 }
 
