@@ -87,6 +87,7 @@ type playerWindow struct {
 	closed     bool               // the window is closed: nothing may start for it now
 	dmDraft    string             // the danmaku being typed
 	emoteOpen  bool               // the emoji picker by it is open
+	dmInput    emoteInput         // the field it is written in, its emoji as pictures
 	sending    bool
 	typing     bool
 	notice     string

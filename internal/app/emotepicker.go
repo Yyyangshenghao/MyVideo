@@ -30,8 +30,18 @@ type emoteItem struct {
 // once a run: again only after a read that failed, a while on.
 type emotePanel struct {
 	items     []emoteItem
-	loadingAt time.Time // when the read under way began; zero for none
-	failed    time.Time // when the last read failed
+	loadingAt time.Time         // when the read under way began; zero for none
+	failed    time.Time         // when the last read failed
+	byCode    map[string]string // the items' pictures by code
+}
+
+// pictures are the panel's emoji's pictures by code, for a field to draw
+// them as; nil before it is read.
+func (p *emotePanel) pictures() map[string]string {
+	if p == nil {
+		return nil
+	}
+	return p.byCode
 }
 
 // emotePanels are the panels by what they are for, as "live/huya" or
@@ -83,6 +93,10 @@ func (p *emotePanel) want(fetch func(context.Context) ([]emoteItem, error), post
 				return
 			}
 			p.items = items
+			p.byCode = make(map[string]string, len(items))
+			for _, e := range items {
+				p.byCode[e.code] = e.url
+			}
 		})
 	}()
 }
@@ -138,8 +152,8 @@ const (
 )
 
 // emotePicker is the panel of p over btn while open: a click on an emoji
-// writes its code at the end of draft.
-func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emotePanel, draft *string) {
+// is handed to pick, which puts it in the field.
+func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emotePanel, pick func(emoteItem)) {
 	t := appTheme
 	ui.PopoverBase(c.Key(key), btn, open, func(panel ui.Element) {
 		panel.AttachTo(btn, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 8, 0).Padding(8).
@@ -157,7 +171,7 @@ func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emote
 					ui.Row(c.Key("emote-grid")).Wrap().Children(func() {
 						for _, e := range p.items {
 							if emoteCellView(c, e).Clicked() {
-								*draft += e.code
+								pick(e)
 							}
 						}
 					})

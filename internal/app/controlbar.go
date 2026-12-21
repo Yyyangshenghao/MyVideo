@@ -114,6 +114,30 @@ func barDanmakuField(c *ui.Context, draft *string) ui.Element {
 		Radius(pillRadius).PaddingX(14).Background(ui.RGBA(255, 255, 255, 0.12)).BorderColor(ui.Transparent)
 }
 
+// barEmoteField is barDanmakuField written in with the platform's emoji
+// as pictures (emoteInput): the live room's, emotes their pictures by
+// code. It reports the field, for its focus, and whether Enter sent it.
+func barEmoteField(c *ui.Context, in *emoteInput, draft *string, emotes map[string]string) (ui.Element, bool) {
+	var field ui.Element
+	var sent bool
+	box := ui.Row(c.Key("dm-draft-box")).Width(180).Height(30).MarginLeft(barIconInset).Radius(pillRadius).PaddingX(14).
+		Background(ui.RGBA(255, 255, 255, 0.12)).AlignItems(ui.Center).Cursor(ui.CursorText)
+	box.Children(func() {
+		field, sent = in.view(c, "dm-draft", draft, emotes, emoteFieldStyle{
+			label: "弹幕内容", placeholder: "发个弹幕，回车发送", size: 13, ink: colOnMedia, faint: colFaint,
+		})
+		field.Grow(1).Height(emoteLine(13))
+	})
+	if box.Clicked() { // the room around the text, as a field's own padding, takes the caret to it
+		field.Focus()
+	}
+	return field, sent
+}
+
+// emoteLine is the height of a line of an emoteInput of text of size:
+// one with an emoji in it.
+func emoteLine(size float32) float32 { return size * 1.45 }
+
 // barGap is the space between the left's groups.
 func barGap(c *ui.Context) { ui.Box(c).Width(8).Shrink(0) }
 

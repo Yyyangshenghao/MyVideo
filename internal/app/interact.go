@@ -31,7 +31,8 @@ type interactState struct {
 	replyRoot   string    // the comment replyTo is in, which a reply goes under
 	replyJump   bool      // replyTo was just chosen: its field scrolls into view
 	dmDraft     string
-	emoteOpen   bool // the emoji picker by the comment field is open
+	emoteOpen   bool       // the emoji picker by the comment field is open
+	input       emoteInput // the comment field, its emoji as pictures
 	notice      string
 	held        string // the actionButton held till it gave its hold, till let go
 	coin        coinSheet
@@ -473,14 +474,17 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 		if ix.replyTo != nil {
 			draft = &ix.replyDraft
 		}
-		field := ui.TextInputBase(c.Key("comment-draft"), draft).Grow(1).Shrink(1).MinWidth(0).Height(28).
-			FontSize(13).TextColor(t.Text).Placeholder(hint).PlaceholderColor(colFaint).Label("评论内容")
-		if ix.replyTo != nil {
-			field.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		ce, emoji := capability[vod.CommentEmoter](vw)
+		var panel *emotePanel
+		if emoji {
+			panel = emotePanelFor("comment/" + vw.st.p.ID())
 		}
-		submitted := field.Submitted()
-		if ce, ok := capability[vod.CommentEmoter](vw); ok {
-			panel := emotePanelFor("comment/" + vw.st.p.ID())
+		// Its emoji drawn as pictures (emoteInput), as the platform's box does.
+		field, submitted := ix.input.view(c, "comment-draft", draft, panel.pictures(), emoteFieldStyle{
+			label: "评论内容", placeholder: hint, size: 13, ink: t.Text, faint: colFaint, autoFocus: ix.replyTo != nil,
+		})
+		field.Grow(1).Shrink(1).MinWidth(0).Height(emoteLine(13))
+		if emoji {
 			btn := metaButton(c, "comment-emote", iconEmote, "", "表情")
 			if btn.Clicked() {
 				ix.emoteOpen = !ix.emoteOpen
@@ -488,7 +492,7 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 					panel.want(commentEmoteFetch(ce), vw.update)
 				}
 			}
-			emotePicker(c, "comment-emote-panel", btn, &ix.emoteOpen, panel, draft)
+			emotePicker(c, "comment-emote-panel", btn, &ix.emoteOpen, panel, func(e emoteItem) { ix.input.insert(e, draft) })
 		}
 		if ix.replyTo != nil && metaButton(c, "reply-cancel", iconClear, "", "取消回复").Clicked() {
 			ix.replyTo, ix.replyRoot = nil, ""

@@ -348,11 +348,14 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 		}
 		return false
 	}
-	field := barDanmakuField(c, &pw.dmDraft)
-	typing = field.Focused() || pw.dmDraft != ""
+	l, emoji := sender.(site.EmoteLister)
 	var panel *emotePanel
-	if l, ok := sender.(site.EmoteLister); ok {
+	if emoji {
 		panel = emotePanelFor("live/" + pw.site.ID())
+	}
+	field, submitted := barEmoteField(c, &pw.dmInput, &pw.dmDraft, panel.pictures())
+	typing = field.Focused() || pw.dmDraft != ""
+	if emoji {
 		btn := iconButton(c.Key("dm-emote"), iconEmote, "表情", nil)
 		if btn.Clicked() {
 			pw.emoteOpen = !pw.emoteOpen
@@ -360,10 +363,10 @@ func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 				panel.want(liveEmoteFetch(l, pw.detail), pw.update)
 			}
 		}
-		emotePicker(c, "dm-emote-panel", btn, &pw.emoteOpen, panel, &pw.dmDraft)
+		emotePicker(c, "dm-emote-panel", btn, &pw.emoteOpen, panel, func(e emoteItem) { pw.dmInput.insert(e, &pw.dmDraft) })
 		typing = typing || pw.emoteOpen
 	}
-	if !field.Submitted() || pw.sending {
+	if !submitted || pw.sending {
 		return typing
 	}
 	text := strings.TrimSpace(pw.dmDraft)
