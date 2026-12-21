@@ -18,9 +18,13 @@ import (
 
 // Video is a video as a list shows it.
 type Video struct {
-	ID        string // the platform's stable key, as a BV id
-	Title     string
-	Cover     string
+	ID    string // the platform's stable key, as a BV id
+	Title string
+	Cover string
+	// Poster is its cover at the video's own proportions, where the list's
+	// Cover is cropped (Douyin's): what the stage shows until it plays,
+	// as the picture will be. "" where Cover is.
+	Poster    string
 	Duration  time.Duration
 	Published time.Time
 	PubText   string // the platform's own wording, when Published is zero
@@ -553,6 +557,14 @@ var DefaultFeedFilter = FeedFilter{Ads: true, Live: true}
 // LiveRoom set.
 type FeedFilterer interface {
 	SetFeedFilter(f FeedFilter)
+}
+
+// Leveler is a platform whose streams can level their loudness (音量均衡),
+// off until told: on macOS AVPlayer rebuilds a video's sound once the
+// leveling goes on, some 0.4 s more before each video moves (measured on
+// Douyin's 推荐, 2026-12: 0.50 s from ready to moving on, 0.07 s off).
+type Leveler interface {
+	SetLoudnessNorm(on bool)
 }
 
 // LinkResolver reads a pasted link or ID, as a BV id or a share link, as a

@@ -164,6 +164,19 @@ func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live,
 	return &streamPlayer{live: live, bitmap: ui.NewBitmap(f.Image), vod: vod, waitFrom: time.Now()}, nil
 }
 
+// pictureShown is whether p shows a picture of its own yet: its layer
+// ready to display one, or its first frame in pixels. Media Foundation's
+// engine draws its own and is taken to.
+func (p *streamPlayer) pictureShown() bool {
+	switch {
+	case p.engine != nil:
+		return true
+	case p.native:
+		return p.layer != nil && p.layer.Ready()
+	}
+	return p.bitmap != nil
+}
+
 // newNativePlayer is a player of live, opened for a layer to show its
 // w×h picture, read off the main thread (clockedLive).
 func newNativePlayer(live liveSource, vod bool, w, h int) *streamPlayer {

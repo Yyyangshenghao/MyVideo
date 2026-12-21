@@ -43,4 +43,8 @@ func TestQualityForPlatform(t *testing.T) {
 	if q := a.qualityFor("bilibili"); q != defaultQualities[0] {
 		t.Errorf("bilibili: %q", q)
 	}
+	a.applyPrefs(prefs{})
+	if q := a.qualityFor("douyin"); q != "智能" { // unset: Douyin's own pick, as MyDouyin
+		t.Errorf("douyin unset: %q", q)
+	}
 }

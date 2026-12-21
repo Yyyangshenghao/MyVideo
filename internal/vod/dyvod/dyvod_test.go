@@ -108,7 +108,7 @@ func (f *fake) Danmaku(_ string, length, from, to time.Duration) ([]dy.Danmaku, 
 
 func clip(id string) dy.Video {
 	return dy.Video{ID: id, Desc: "标题 " + id + "\n第二行 #话题", Author: "作者", AuthorID: "sec-" + id,
-		PlayURL: "https://v/" + id, Duration: 70 * time.Second, Likes: 23456, Comments: 9,
+		Cover: "https://p/crop/" + id, Poster: "https://p/origin/" + id, PlayURL: "https://v/" + id, Duration: 70 * time.Second, Likes: 23456, Comments: 9,
 		Qualities: []dy.Quality{{Name: "1080P", URL: "https://v/" + id + "/1080"}, {Name: "720P", URL: "https://v/" + id + "/720"}}}
 }
 
@@ -178,6 +178,10 @@ func TestDetailAndStreamFromTheList(t *testing.T) {
 	d, err := p.Detail(ctx, "1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The stage shows the cover at the video's own proportions, not the list's crop.
+	if d.Video.Cover != "https://p/crop/1" || d.Video.Poster != "https://p/origin/1" {
+		t.Errorf("covers %q %q", d.Video.Cover, d.Video.Poster)
 	}
 	if len(d.Parts) != 1 || d.Parts[0].ID != "1" || d.Stats.Likes != 23456 || d.Desc != "标题 1\n第二行 #话题" {
 		t.Errorf("detail %+v", d)
@@ -649,4 +653,31 @@ func TestLiveChatEmotesNeverWait(t *testing.T) {
 			t.Fatal("the danmaku after never had the pictures")
 		}
 	}
+}
+
+// 音量均衡 is off until told (MyDouyin's default): leveling costs each
+// video some 0.4 s before it moves on macOS. Told, the videos and 图文
+// music opened from then on level.
+func TestLevelingOffUntilTold(t *testing.T) {
+	album := clip("album")
+	album.Album = &dy.PhotoAlbum{Photos: []dy.Photo{{URL: "a.webp"}}, MusicURL: "m.mp3"}
+	p := newProvider(&fake{feed: []dy.Video{clip("1"), album}})
+	ctx := context.Background()
+	if _, err := p.Feed(ctx, feedRecommend, ""); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		s, err := p.Stream(ctx, "1", "1", 0)
+		if err != nil || s.Candidates[0].Options.LoudnessNorm != want {
+			t.Errorf("video leveling %v, want %v (%v)", s.Candidates, want, err)
+		}
+		d, err := p.Detail(ctx, "album")
+		if err != nil || d.Album == nil || d.Album.MusicOptions.LoudnessNorm != want {
+			t.Errorf("music leveling %+v, want %v (%v)", d, want, err)
+		}
+	}
+	check(false)
+	p.SetLoudnessNorm(true)
+	check(true)
 }

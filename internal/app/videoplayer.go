@@ -36,6 +36,7 @@ type videoWindow struct {
 	player      *streamPlayer
 	danmaku     *danmakuLayer
 	status      string
+	loadAt      time.Time // when its cover first showed as it loads, for spinnerAfter
 	err         error
 	muted       bool
 	volume      float64
@@ -198,6 +199,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 	vw.err = nil
 	if !sameStream {
 		vw.status = "正在读取视频…"
+		vw.loadAt = time.Time{} // stillView stamps it, on the UI's clock
 	}
 	if vw.video.LiveRoom != "" { // a room on air plays in its place (swipelive.go)
 		vw.loadRoom(ctx, cand, sameStream)
@@ -620,6 +622,11 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		vw.roomPicture(c)
 		return
 	}
+	still := vw.swipe != nil || vw.video.Poster != ""
+	if pl == nil && vw.err == nil && still {
+		vw.stillView(c)
+		return
+	}
 	if pl == nil {
 		stageWait(c, vw.video.Cover, func() {
 			if vw.err != nil {
@@ -636,6 +643,12 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		return
 	}
 	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
+	if still && !pl.pictureShown() {
+		// The layer has no picture to show yet: the cover stays over it,
+		// as MyDouyin's playbackCover, rather than its black.
+		stagePoster(c, vw.video)
+		c.After(16 * time.Millisecond)
+	}
 	if err := pl.Err(); err != nil {
 		// This line failed: go on from the next at the same place.
 		log.Printf("%s candidate %d: %v", vw.key, vw.cand+1, err)
@@ -670,6 +683,32 @@ func (vw *videoWindow) picture(c *ui.Context) {
 	if !pl.Paused() {
 		vw.report(false)
 	}
+}
+
+// spinnerAfter is how long a video opening shows only its cover before a
+// spinner says it is still loading: one opened ahead, or quickly, comes in
+// with nothing flashing over its cover.
+const spinnerAfter = 600 * time.Millisecond
+
+// stillView is the stage while the video opens: its cover as the picture
+// will show (stagePoster), the very one its swipe page showed while
+// scrolling in, and a spinner once it takes long.
+func (vw *videoWindow) stillView(c *ui.Context) {
+	stagePoster(c, vw.video)
+	if vw.loadAt.IsZero() {
+		vw.loadAt = c.Now()
+	}
+	if wait := spinnerAfter - c.Now().Sub(vw.loadAt); wait > 0 {
+		c.After(wait)
+		return
+	}
+	// On a pill of its own, to read on any cover without shading it whole.
+	ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Padding(24).IgnoreInput(true).Children(func() {
+		ui.Column(c).Gap(10).AlignItems(ui.Center).Padding(14, 18, 14, 18).Radius(12).Background(ui.RGBA(0, 0, 0, 0.55)).Children(func() {
+			ui.Spinner(c)
+			ui.Text(c, vw.status).TextColor(colOnMedia)
+		})
+	})
 }
 
 // toggleFull goes in and out of full screen: the browser's swipe page, or

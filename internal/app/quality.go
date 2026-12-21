@@ -14,12 +14,17 @@ import (
 // what a fresh install plays at. "智能" leaves it to the platform.
 var defaultQualities = []string{"1080P", "最高", "720P", "智能"}
 
-// qualityFor is 默认清晰度 of platform id.
+// qualityFor is 默认清晰度 of platform id. Unset, Douyin's is 智能, its
+// own pick, as MyDouyin plays: its 1080P is twice the bytes and more, and
+// a swiper buffered on it; other platforms' is the first of defaultQualities.
 func (a *App) qualityFor(id string) string {
 	for _, q := range defaultQualities {
 		if q == a.quality[id] {
 			return q
 		}
+	}
+	if id == "douyin" {
+		return "智能"
 	}
 	return defaultQualities[0]
 }

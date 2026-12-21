@@ -80,6 +80,7 @@ type Provider struct {
 	roomSearches map[string]*roomSearch    // SearchRooms' searches, by keyword
 	generals     map[string]*generalSearch // 综合's reads under way, by keyword
 	nextID       int
+	level        bool              // 音量均衡 (vod.Leveler)
 	watched      map[string]bool   // videos told Douyin as watched, once each
 	emoji        map[string]string // Douyin's emoji by name, once read (emojis)
 	emojiTried   time.Time
@@ -348,7 +349,24 @@ func nextPage[T any](p *Provider, cursor string, start func() dy.Pager[T]) ([]T,
 	return items, next, nil
 }
 
-var _ vod.FeedFilterer = (*Provider)(nil)
+var (
+	_ vod.FeedFilterer = (*Provider)(nil)
+	_ vod.Leveler      = (*Provider)(nil)
+)
+
+// SetLoudnessNorm says whether the streams opened from now level their
+// loudness (音量均衡).
+func (p *Provider) SetLoudnessNorm(on bool) {
+	p.mu.Lock()
+	p.level = on
+	p.mu.Unlock()
+}
+
+func (p *Provider) leveling() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.level
+}
 
 // SetFeedFilter says what 推荐 skips of what it brings.
 func (p *Provider) SetFeedFilter(f vod.FeedFilter) {
@@ -412,6 +430,7 @@ func video(v dy.Video) vod.Video {
 		ID:        v.ID,
 		Title:     title(v.Desc),
 		Cover:     v.Cover,
+		Poster:    v.Poster,
 		Duration:  v.Duration,
 		Published: v.Created,
 		Author:    vod.Author{ID: v.AuthorID, Name: v.Author, Avatar: v.Avatar},
@@ -429,14 +448,14 @@ func albumSize(v dy.Video) int {
 	return len(v.Album.Photos)
 }
 
-// album is v's pictures and music, if it is a 图文 post.
-func album(v dy.Video) *vod.Album {
+// album is v's pictures and music, if it is a 图文 post; level is 音量均衡.
+func album(v dy.Video, level bool) *vod.Album {
 	if !v.IsAlbum() {
 		return nil
 	}
 	al := v.Album
 	out := &vod.Album{Music: al.MusicURL, MusicTitle: al.MusicTitle, MusicStart: al.MusicStart, MusicEnd: al.MusicEnd, MusicGain: al.MusicGain(),
-		MusicOptions: media.StreamOptions{Headers: headers, LoudnessNorm: true}}
+		MusicOptions: media.StreamOptions{Headers: headers, LoudnessNorm: level}}
 	for _, ph := range al.Photos {
 		full := ph.URL // WebP, as Douyin's page shows it
 		if full == "" {
@@ -501,7 +520,7 @@ func (p *Provider) Detail(ctx context.Context, videoID string) (*vod.Detail, err
 		Desc:  strings.TrimSpace(v.Desc),
 		Stats: vod.Stats{Comments: int64(v.Comments), Likes: int64(v.Likes), Favorites: int64(v.Collects), Shares: int64(v.Shares)},
 		Parts: []vod.Part{{ID: v.ID, Title: title(v.Desc), Duration: v.Duration}},
-		Album: album(v),
+		Album: album(v, p.leveling()),
 	}
 	for _, m := range v.Mentions {
 		if m.Start >= 0 && m.Start < m.End && m.End <= len(v.Desc) {
@@ -540,7 +559,7 @@ func (p *Provider) Stream(ctx context.Context, videoID, partID string, quality i
 		return vod.Stream{}, errors.New("这是图文，没有视频")
 	}
 	// As MyDouyin's vodOptions: on Windows a progressive AAC MP4 plays its sound apart (#33).
-	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: true, SplitMP4Audio: !v.IsAlbum()}
+	opts := media.StreamOptions{Headers: headers, Loudness: v.Loudness, LoudnessNorm: p.leveling(), SplitMP4Audio: !v.IsAlbum()}
 	s := vod.Stream{Duration: v.Duration, Quality: vod.Quality{Name: "智能"}}
 	s.Qualities = append(s.Qualities, s.Quality)
 	for i, q := range v.Qualities {

@@ -105,6 +105,9 @@ func (a *App) devExpected() map[string]int {
 			for _, r := range q.ready {
 				if r.pl != nil && !r.pl.closed {
 					m[devPlayers]++
+					if r.pl.layer != nil { // made ahead (readyVideo.opened)
+						m[devLayers]++
+					}
 				}
 			}
 		}

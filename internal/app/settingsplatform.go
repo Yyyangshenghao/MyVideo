@@ -23,7 +23,39 @@ type platformSetting struct {
 var platformSettings = []platformSetting{
 	{group: "直播", has: func(p *platform) bool { return p.live != nil }, row: (*App).liveQualityRow},
 	{group: "视频", has: func(p *platform) bool { return p.vod != nil }, row: (*App).vodQualityRow},
+	{group: "视频", has: (*platform).levels, row: (*App).levelRow},
 	{group: "推荐", has: (*platform).feedFilterable, row: (*App).feedFilterRow},
+}
+
+// levels reports whether the platform's videos can level their loudness.
+func (p *platform) levels() bool {
+	if p.vod == nil {
+		return false
+	}
+	_, ok := p.vod.p.(vod.Leveler)
+	return ok
+}
+
+// levelRow is 音量均衡 in the page of a platform whose videos can level.
+// Off by default, as MyDouyin's: on, each video starts some 0.4 s later.
+func (a *App) levelRow(c *ui.Context, p *platform) {
+	settingRow(c, "setting-level-"+p.id, "音量均衡", "自动拉平不同视频的响度差异；开启后每条视频起播会慢约半秒", func() {
+		on := a.level
+		if ui.Switch(c.Key("setting-level-switch-"+p.id), &on).Label("音量均衡").Changed() {
+			a.level = on
+			a.syncLevel()
+			a.savePrefs()
+		}
+	})
+}
+
+// syncLevel tells the platforms that level (vod.Leveler) whether to.
+func (a *App) syncLevel() {
+	for _, st := range a.vods {
+		if l, ok := st.p.(vod.Leveler); ok {
+			l.SetLoudnessNorm(a.level)
+		}
+	}
 }
 
 // feedFilterable reports whether the platform's swipe feed can skip ads,

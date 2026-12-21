@@ -174,16 +174,26 @@ func (vw *videoWindow) open(q *swipeQueue, id string) {
 				}
 				return
 			}
-			if pl == nil {
-				r.failed = true
-			} else {
-				r.detail, r.stream, r.pl, r.cand = d, s, pl, cand
-			}
+			r.opened(d, s, pl, cand)
 			if r.then != nil {
 				r.then()
 			}
 		})
 	}()
+}
+
+// opened takes what prepare opened, pl nil if it would not open. A
+// picture shown by a layer (native.go) gets it now, while the video before
+// plays: made as the swipe hands it over, the layer took 5 to 55 ms of the
+// main thread (measured on macOS, 2026-12), a frame or more of the swipe
+// stuck.
+func (r *readyVideo) opened(d *vod.Detail, s vod.Stream, pl *streamPlayer, cand int) {
+	if pl == nil {
+		r.failed = true
+		return
+	}
+	pl.enableNative()
+	r.detail, r.stream, r.pl, r.cand = d, s, pl, cand
 }
 
 // prepare opens video id and leaves it paused on its first picture; pl is
@@ -785,16 +795,35 @@ func abs32(f float32) float32 {
 // video opened ahead, when it has one, which is what shows once it plays.
 func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 	ui.Box(c).Grow(1).Clip().Children(func() {
-		stageWait(c, v.Cover, func() {})
+		stagePoster(c, v)
 		if r != nil && r.pl != nil && r.pl.bitmap != nil {
 			ui.Image(c, r.pl.bitmap).Fill().Fit(ui.Contain).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-		} else if v.Cover != "" {
-			netPic(c, v.Cover, netimage.Options{MaxSide: 960, Fit: ui.Contain}).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
 		if v.LiveRoom != "" {
 			liveBadge(c, v.Reason).Absolute().Top(16).Left(captionLeft)
 		}
 		captionBody(c, v.Author.Name, published(v), v.Title, false, nil, nil, nil, nil)
+	})
+}
+
+// posterSide is the longest side a stage's cover is read at: the same for
+// a swipe page's and the stage's, so that both are the one image.
+const posterSide = 960
+
+// stagePoster is v's cover as its picture will show, whole on black
+// (Contain), as MyDouyin's stage shows Douyin's origin cover: its Poster,
+// at the video's proportions, else its Cover. A cover cropped as the list
+// shows it, or blurred, changed size or look as the video came in.
+func stagePoster(c *ui.Context, v vod.Video) {
+	u := cmp.Or(v.Poster, v.Cover)
+	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGB(0, 0, 0)).IgnoreInput(true).Children(func() {
+		if u != "" {
+			// Fit on the element: ui.Contain is Fit's zero, which netimage's
+			// Options take for unset, and crop it as Cover. Black while it
+			// loads, not the theme's grey.
+			netPic(c, u, netimage.Options{MaxSide: posterSide, Placeholder: ui.RGB(0, 0, 0)}).Fit(ui.Contain).
+				Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		}
 	})
 }
 

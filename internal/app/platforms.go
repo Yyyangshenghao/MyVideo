@@ -280,7 +280,7 @@ type prefs struct {
 	Disabled []string          `json:"disabled,omitempty"`          // left out of the switcher
 	Solo     bool              `json:"soloAudio,omitempty"`         // 播放窗口's 声音独占
 	Multi    bool              `json:"multiWindow,omitempty"`       // a click opens a window of its own
-	Quality  map[string]string `json:"qualities,omitempty"`         // 默认清晰度 by platform; none the first of defaultQualities
+	Quality  map[string]string `json:"qualities,omitempty"`         // 默认清晰度 by platform; none: qualityFor's default
 	Live     map[string]string `json:"liveQualities,omitempty"`     // 直播默认清晰度 by platform; none 最高
 	Sound    soundPrefs        `json:"sound,omitzero"`              // the volume, muted and speed the last player was left at
 	Saver    bool              `json:"backgroundSaver,omitempty"`   // 后台直播省流
@@ -298,6 +298,7 @@ type prefs struct {
 	LiveFeed bool              `json:"liveInFeeds,omitempty"`       // 推荐过滤: 直播 not skipped
 	NoAlbums bool              `json:"noAlbumsInFeeds,omitempty"`   // 推荐过滤: 图文 skipped
 	NoPause  bool              `json:"noAutoPause,omitempty"`       // 后台自动暂停 off
+	Level    bool              `json:"loudnessNorm,omitempty"`      // 音量均衡 (vod.Leveler)
 }
 
 func prefsPath() string {
@@ -341,6 +342,8 @@ func (a *App) applyPrefs(pr prefs) {
 	a.autoPause = !pr.NoPause
 	a.feedFilter = vod.FeedFilter{Ads: true, Live: !pr.LiveFeed, Albums: pr.NoAlbums}
 	a.syncFeedFilter()
+	a.level = pr.Level
+	a.syncLevel()
 	a.follow.special = map[string]*specialFollow{}
 	for _, s := range pr.Special {
 		if s != nil && s.ID != "" {
@@ -379,7 +382,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums, NoPause: !a.autoPause}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums, NoPause: !a.autoPause, Level: a.level}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}
