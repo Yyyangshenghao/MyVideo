@@ -161,3 +161,49 @@ func TestEmoteInputComposeAndUndo(t *testing.T) {
 		t.Errorf("undone: draft %q, field %q", draft, in.doc.Text().String())
 	}
 }
+
+// What is copied or cut from the field, by the keys, the menu bar or the
+// field's context menu, is its words with each emoji as its code; a
+// paste from the context menu is plain words, as any other.
+func TestEmoteInputCopy(t *testing.T) {
+	emotes := map[string]string{"[赞]": "u/zan"}
+	var in emoteInput
+	draft := "好[赞]呀"
+	var sent int
+	tt := emoteFieldTester(t, &in, &draft, emotes, &sent)
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyC)
+	tt.Frame()
+	if got := tt.Clipboard(); got != "好[赞]呀" {
+		t.Fatalf("copied %q", got)
+	}
+	in.doc.SetSelection(0, 2) // 好 and the emoji
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyX)
+	tt.Frame()
+	if got := tt.Clipboard(); got != "好[赞]" || draft != "呀" {
+		t.Fatalf("cut %q, left %q", got, draft)
+	}
+	tt.SetClipboard("")
+	in.doc.SetSelection(0, 1)
+	tt.Frame()
+	tt.Command("copy")
+	tt.Frame()
+	if got := tt.Clipboard(); got != "呀" {
+		t.Errorf("copied from the menu bar: %q", got)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.HTML, []byte(`<h1>标题</h1>`)))))
+	tt.SetClipboard("再\n[赞]")
+	in.doc.SetSelection(1, 1)
+	tt.Frame()
+	if err := tt.RightClick("弹幕内容"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Paste"); err != nil { // the tester's menus are in English
+		t.Fatalf("%v among %q", err, tt.Menu())
+	}
+	tt.Frame()
+	if draft != "呀再 [赞]" || attachments(&in) != 1 {
+		t.Errorf("pasted from the context menu: draft %q, field %q", draft, in.doc.Text().String())
+	}
+}

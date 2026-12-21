@@ -68,15 +68,20 @@ func (in *emoteInput) view(c *ui.Context, key string, draft *string, emotes map[
 			case k == ui.KeyV && short:
 				in.paste(svc.ReadClipboard(), draft, emotes)
 				return true
+			case (k == ui.KeyC || k == ui.KeyX) && short && mods&ui.Shift == 0:
+				return in.copy(svc, k == ui.KeyX, draft)
 			case (k == ui.KeyB || k == ui.KeyI || k == ui.KeyU) && short:
 				return true // plain words: no bold, italic nor underline, which are not sent
 			}
 			return false
 		},
-		OnCommand: func(name string) bool { // the menu bar's 粘贴
-			if name == "paste" || name == "pasteAndMatchStyle" {
+		OnCommand: func(name string) bool { // the menu bar's and the field's context menu's
+			switch name {
+			case "paste", "pasteAndMatchStyle":
 				in.paste(svc.ReadClipboard(), draft, emotes)
 				return true
+			case "copy", "cut":
+				return in.copy(svc, name == "cut", draft)
 			}
 			return false
 		},
@@ -138,6 +143,27 @@ func (in *emoteInput) paste(s string, draft *string, emotes map[string]string) {
 	}
 	*draft = draftOf(in.doc.Text())
 	in.synced = *draft
+}
+
+// copy puts what is selected on the clipboard as words, each emoji as
+// its code, as the platform writes it (the editor's own copy leaves its
+// pictures out of the words); cut takes it out of the field too. With
+// nothing selected it does nothing, and says so, for the editor to.
+func (in *emoteInput) copy(svc ui.Services, cut bool, draft *string) bool {
+	a, z := in.doc.Selection()
+	if a > z {
+		a, z = z, a
+	}
+	if a == z {
+		return false
+	}
+	svc.WriteClipboard(draftOf(in.doc.Text().Slice(a, z)))
+	if cut {
+		in.doc.InsertText("")
+		*draft = draftOf(in.doc.Text())
+		in.synced = *draft
+	}
+	return true
 }
 
 // emoteBox is the side of an emoji in a field, to its text's size.
