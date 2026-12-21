@@ -14,7 +14,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+
+	netimage "myvideo/internal/pics"
 )
 
 var iconInfo = chromeIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.4"/>`)

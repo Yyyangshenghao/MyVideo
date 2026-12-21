@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/ui/netimage"
+	netimage "myvideo/internal/pics"
 )
 
 // netimage has six workers for every picture in the app, and takes the

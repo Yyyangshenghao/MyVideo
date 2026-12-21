@@ -205,6 +205,7 @@ func Run() error {
 	}
 	startLog(logDir()) // after the lock: a second instance would rotate the first's log
 	clearTimeshifts()  // after the lock too: what a run before left recorded
+	tuneGC()
 	a := &App{sites2: sites.All, sites: map[string]*siteState{}, players: map[string]*playerWindow{}, videos: map[string]*videoWindow{}}
 	mygo.App.OnSecondInstance(func(args []string, _ string) {
 		mygo.App.Focus()

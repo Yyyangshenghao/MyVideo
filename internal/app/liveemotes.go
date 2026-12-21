@@ -5,7 +5,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+
+	netimage "myvideo/internal/pics"
 )
 
 // A live room's emoji, drawn as pictures where the platform's chat draws

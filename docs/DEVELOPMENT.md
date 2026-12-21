@@ -27,6 +27,7 @@ internal/sites          平台列表（虎牙、B 站、抖音），顺序即界
 internal/site           直播站点接口，每个平台一个包（huya、bilibili、douyin）
 internal/vod            点播接口和类型；bilivod、dyvod 是 B 站、抖音的适配器
 internal/webpage        隐藏在窗口下的站点网页（WebKit），登录和需要签名的写操作经它走
+internal/pics           网络图片：MyGo ui/netimage 的副本，只把解码后图片的内存上限从 128 MB 降到 16 MB
 internal/bili, dy, sign, media, netproxy   从 MyDouyin 原样复制，规则见 VENDORED.md
 internal/devtools       开发监控插件，只在开发版编译
 cmd/sitecheck           命令行调站点接口，检查接口是否还能用
@@ -41,7 +42,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 入口与存储 | `app.go`（`Run`、窗口生命周期）、磁盘上的设置与记录 `store.go` |
 | 主窗口 | `browser.go`、`vodbrowser.go`、作者主页 `authorpage.go`、页面快捷键 `navkeys.go`、分页 `pager.go`、提示 `toast.go` |
 | 主窗口各页 | 我的 `mine.go`、`minepages.go`，关注 `follows.go`，观看记录 `history.go`、`watchlog.go`，搜索记录 `searches.go`、热搜与联想 `searchaids.go` |
-| 图片 | 封面与头像加载 `covers.go`、`pictures.go`，平台 logo `logos.go` |
+| 图片 | 封面与头像加载 `covers.go`、`pictures.go`（经 `internal/pics`，别再 import MyGo 的 `ui/netimage`），平台 logo `logos.go` |
 | 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go`、直播回看 `timeshift.go`（录制与回放在 `internal/media/timeshift.go`） |
 | 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`（播放器状态在后台读取 `liveclock.go`）、后台自动暂停 `frontplay.go`（macOS 遮挡判断 `occlusion_*.go`）、红绿灯 `lights_*.go` |
 | 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、评论 `comments.go`（回复串的排布与连线在 `commentthreads.go`，评论点赞在 `commentlike.go`）、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
@@ -51,6 +52,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 更新检查 | `update.go` |
 | 主题与通用控件 | `theme.go`（颜色 token、`iconPill` 等）、窗口框 `chrome.go` |
 | 开发监控接入 | `devhooks.go`、`devtools_on.go` / `devtools_off.go` |
+| 内存 | Go 的 GC 力度 `gc.go`（GOGC 默认 50，环境变量 `GOGC` 可覆盖） |
 | 其他 | 链接解析 `links.go`、托盘 `tray.go`、快捷键 `hotkeys.go`、日志 `applog.go`、错误文案 `errors.go` |
 
 ## UI 约定

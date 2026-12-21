@@ -13,4 +13,4 @@ This project includes or adapts code from:
   site parsing to Go.
 
 - MyGo (https://github.com/egoist/mygo), MIT License, used as the UI and
-  application framework.
+  application framework. internal/pics is adapted from its ui/netimage.

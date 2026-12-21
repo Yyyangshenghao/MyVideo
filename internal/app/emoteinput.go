@@ -4,8 +4,9 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 	"github.com/egoist/mygo/ui/richtext"
+
+	netimage "myvideo/internal/pics"
 )
 
 // A field written in with the platform's emoji drawn as pictures, as B

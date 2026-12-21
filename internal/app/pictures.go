@@ -5,7 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+
+	netimage "myvideo/internal/pics"
 )
 
 // coverSide is the longest side, in pixels, a grid's cover is kept at: the

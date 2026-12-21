@@ -61,3 +61,41 @@ func TestCopiedPackagesOnlyThroughAdapters(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// replaced are MyGo's packages the app has a copy of, and why: importing
+// them again would bring back what the copy changed.
+var replaced = map[string]string{
+	"github.com/egoist/mygo/ui/netimage": "myvideo/internal/pics, which keeps 16 MB of decoded pictures where netimage kept 128",
+}
+
+func TestReplacedPackagesNotImported(t *testing.T) {
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != "." && strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "build.noindex" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if use, ok := replaced[p]; ok {
+				t.Errorf("%s imports %s; use %s", path, p, use)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

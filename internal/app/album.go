@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 
 	"myvideo/internal/media"
+	netimage "myvideo/internal/pics"
 	"myvideo/internal/vod"
 )
 

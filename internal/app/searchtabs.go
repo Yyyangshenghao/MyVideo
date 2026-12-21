@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 
+	netimage "myvideo/internal/pics"
 	"myvideo/internal/site"
 	"myvideo/internal/vod"
 )

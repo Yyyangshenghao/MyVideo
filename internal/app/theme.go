@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+
+	netimage "myvideo/internal/pics"
 )
 
 // The look of every window, after DESIGN.md: a charcoal ladder that leaves
