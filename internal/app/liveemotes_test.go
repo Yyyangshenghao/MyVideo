@@ -78,6 +78,13 @@ func TestFlyingEmotes(t *testing.T) {
 	if rich.h > danmakuLane {
 		t.Errorf("an emoji makes it %v tall, over its lane's %v", rich.h, danmakuLane)
 	}
+	// One's own, from the picker, may have pictures for fewer of the
+	// emoji than the room's echo of the same words: shaped apart.
+	two := texts.getEmotes("好[dog][妙]", 0xFFFFFF, map[string]string{"[dog]": "u/dog", "[妙]": "u/miao"}, "")
+	one := texts.getEmotes("好[dog][妙]", 0xFFFFFF, emotes, "")
+	if len(two.emotes) != 2 || len(one.emotes) != 1 {
+		t.Errorf("shaped together: %d and %d emoji", len(two.emotes), len(one.emotes))
+	}
 	big := texts.getEmotes("赞", 0xFFFFFF, nil, "u/big")
 	if len(big.emotes) != 1 || big.emotes[0].url != "u/big" || big.h > danmakuLane+1 {
 		t.Errorf("sticker %+v, %v tall", big.emotes, big.h)

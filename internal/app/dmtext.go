@@ -38,7 +38,7 @@ type dmTextKey struct {
 	text    string
 	color   uint32 // 0xRRGGBB
 	sticker string // the big emoji it is alone, if one
-	emotes  bool   // its emoji drawn as pictures
+	emotes  int    // how many emoji it has pictures for: one's own, from the picker, may have fewer than the room's echo
 }
 
 // dmTextStyle is what danmaku shapes depend on: a change shapes them all
@@ -86,7 +86,7 @@ func (t *dmTexts) getEmotes(s string, color uint32, emotes map[string]string, st
 	if t.m == nil { // asked before any frame began
 		t.m = map[dmTextKey]*dmText{}
 	}
-	k := dmTextKey{s, color, sticker, len(emotes) > 0}
+	k := dmTextKey{s, color, sticker, len(emotes)}
 	e := t.m[k]
 	if e == nil {
 		var spans []ui.Span

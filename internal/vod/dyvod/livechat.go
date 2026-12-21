@@ -44,7 +44,7 @@ func (r chatReader) ReadDanmaku(ctx context.Context, d *live.Detail, on func(liv
 		}
 		for _, m := range msgs {
 			if m.Text != "" && m.GiftCount == 0 {
-				on(live.Danmaku{User: m.User, Text: m.Text, Color: 0xFFFFFF, Badges: chatBadges(m.Badges), Emotes: r.p.emotesIn(m.Text)})
+				on(live.Danmaku{User: m.User, Text: m.Text, Color: 0xFFFFFF, Badges: chatBadges(m.Badges), Emotes: emotesWith(m.Text, r.p.emojisNow)})
 			}
 		}
 		select {

@@ -28,11 +28,11 @@ func TestEmotePanelReads(t *testing.T) {
 	p := &emotePanel{}
 	p.want(fetch, q.update)
 	q.wait()
-	if p.loading || len(p.items) != 0 || p.failed.IsZero() {
+	if p.loading() || len(p.items) != 0 || p.failed.IsZero() {
 		t.Fatalf("after a failed read: %+v", p)
 	}
 	p.want(fetch, q.update) // just failed: not again yet
-	if reads.Load() != 1 || p.loading {
+	if reads.Load() != 1 || p.loading() {
 		t.Fatalf("read again at once: %d", reads.Load())
 	}
 	fail, p.failed = false, time.Now().Add(-emoteRetry)
@@ -47,6 +47,36 @@ func TestEmotePanelReads(t *testing.T) {
 	}
 	if m := (*emotePanel)(nil).emotesIn("[赞]"); m != nil {
 		t.Errorf("no panel: %v", m)
+	}
+}
+
+// A read whose answer never comes (the window that asked closed, its
+// Update dropping it) does not leave the panel, shared by the platform's
+// windows, loading for ever: it is read again after emoteReadFor.
+func TestEmotePanelReadDropped(t *testing.T) {
+	var reads atomic.Int32
+	fetch := func(context.Context) ([]emoteItem, error) {
+		reads.Add(1)
+		return []emoteItem{{"[赞]", "u/zan"}}, nil
+	}
+	drop := func(func()) {}
+	p := &emotePanel{}
+	p.want(fetch, drop)
+	for i := 0; i < 200 && reads.Load() == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !p.loading() {
+		t.Fatal("not loading while read")
+	}
+	p.loadingAt = time.Now().Add(-emoteReadFor)
+	if p.loading() {
+		t.Fatal("still loading, its answer long dropped")
+	}
+	var q mainQueue
+	p.want(fetch, q.update)
+	q.wait()
+	if reads.Load() != 2 || len(p.items) != 1 || p.loading() {
+		t.Errorf("reads %d, items %+v, loading %v", reads.Load(), p.items, p.loading())
 	}
 }
 

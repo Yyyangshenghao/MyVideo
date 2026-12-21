@@ -336,9 +336,11 @@ func readChat(ctx context.Context, r site.DanmakuReader, d *site.Detail, key str
 func (pw *playerWindow) danmakuInput(c *ui.Context) (typing bool) {
 	sender, auth := pw.chatSender()
 	if sender == nil || pw.detail == nil {
+		pw.emoteOpen = false
 		return false
 	}
 	if _, in := auth.Account(); !in {
+		pw.emoteOpen = false
 		if iconButton(c.Key("dm-login"), iconLogin, "登录"+pw.site.Name()+"后发弹幕", nil).Clicked() {
 			// The login is a sheet of the browser window.
 			pw.app.loginTo(pw.app.platformFor(pw.site.ID()))

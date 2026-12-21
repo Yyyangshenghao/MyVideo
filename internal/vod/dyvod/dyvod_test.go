@@ -580,3 +580,56 @@ func TestEmotePanels(t *testing.T) {
 		t.Errorf("live: %v %v", inRoom, err)
 	}
 }
+
+// slowEmojis is Douyin's emoji read slowly, till let go.
+type slowEmojis struct {
+	*fake
+	release chan struct{}
+}
+
+func (s *slowEmojis) Emojis() (map[string]string, error) {
+	<-s.release
+	return map[string]string{"[赞]": "https://e/zan.png"}, nil
+}
+
+func (s *slowEmojis) LivePoll(dy.Live) func(context.Context) ([]dy.LiveMessage, time.Duration, error) {
+	return func(context.Context) ([]dy.LiveMessage, time.Duration, error) {
+		return []dy.LiveMessage{{User: "u", Text: "好[赞]"}}, 10 * time.Millisecond, nil
+	}
+}
+
+// The room's chat, polled, never waits for Douyin's emoji: those not read
+// yet are read aside, and the danmaku after have their pictures.
+func TestLiveChatEmotesNeverWait(t *testing.T) {
+	s := &slowEmojis{fake: &fake{}, release: make(chan struct{})}
+	p := newProvider(s)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan live.Danmaku, 100)
+	go p.LiveChatReader().ReadDanmaku(ctx, &live.Detail{ID: "1", ChatID: "2"}, func(dm live.Danmaku) {
+		select {
+		case got <- dm:
+		default:
+		}
+	})
+	select {
+	case dm := <-got:
+		if dm.Emotes != nil {
+			t.Fatalf("emoji before they were read: %v", dm.Emotes)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the chat waited for the emoji to be read")
+	}
+	close(s.release)
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case dm := <-got:
+			if dm.Emotes["[赞]"] == "https://e/zan.png" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the danmaku after never had the pictures")
+		}
+	}
+}

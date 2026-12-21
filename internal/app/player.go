@@ -552,10 +552,13 @@ func (pw *playerWindow) controls(c *ui.Context) {
 		inputW := float32(196 + barIconInset)
 		if s, _ := pw.chatSender(); s != nil {
 			if _, ok := s.(site.EmoteLister); ok {
-				inputW += 34 // the emoji picker's button
+				inputW += 34 + 4 // the emoji picker's button, and the row's gap before it
 			}
 		}
 		showInput := showDm && fit.take(inputW)
+		if !showInput {
+			pw.emoteOpen = false // its button gone, the picker does not come back by itself
+		}
 
 		if barPlay(c, pw.playing()).Disabled(!pw.pausable()).Clicked() {
 			pw.togglePlay()

@@ -29,9 +29,9 @@ type emoteItem struct {
 // emotePanel is a platform's emoji, for what they are written in, read
 // once a run: again only after a read that failed, a while on.
 type emotePanel struct {
-	items   []emoteItem
-	loading bool
-	failed  time.Time // when the last read failed
+	items     []emoteItem
+	loadingAt time.Time // when the read under way began; zero for none
+	failed    time.Time // when the last read failed
 }
 
 // emotePanels are the panels by what they are for, as "live/huya" or
@@ -51,19 +51,33 @@ func emotePanelFor(key string) *emotePanel {
 // emoteRetry is how long after a read that failed the panel is read again.
 const emoteRetry = 30 * time.Second
 
+// emoteReadFor is how long a read is waited for. Its answer may never
+// come, the window that asked closed meanwhile (its Update drops what is
+// posted then): the panel, shared by all of the platform's windows, is
+// read again after that rather than stay loading.
+const emoteReadFor = 20 * time.Second
+
+// loading reports whether a read is under way.
+func (p *emotePanel) loading() bool {
+	return !p.loadingAt.IsZero() && time.Since(p.loadingAt) < emoteReadFor
+}
+
 // want reads the panel with fetch, off the main thread, unless it is read,
 // being read, or failed just now; post runs the answer on the main thread.
 func (p *emotePanel) want(fetch func(context.Context) ([]emoteItem, error), post func(func())) {
-	if len(p.items) > 0 || p.loading || time.Since(p.failed) < emoteRetry {
+	if len(p.items) > 0 || p.loading() || time.Since(p.failed) < emoteRetry {
 		return
 	}
-	p.loading = true
+	began := time.Now()
+	p.loadingAt = began
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), emoteReadFor-5*time.Second)
 		defer cancel()
 		items, err := fetch(ctx)
 		post(func() {
-			p.loading = false
+			if p.loadingAt == began { // not a read given up on, a later one under way
+				p.loadingAt = time.Time{}
+			}
 			if err != nil || len(items) == 0 {
 				p.failed = time.Now()
 				return
@@ -134,7 +148,7 @@ func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emote
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: 4}, Exit: &ui.Motion{Scale: 0.98}})
 		panel.Children(func() {
 			switch {
-			case len(p.items) == 0 && p.loading:
+			case len(p.items) == 0 && p.loading():
 				ui.Text(c, "正在读取表情…").FontSize(13).TextColor(colFaint).Padding(12)
 			case len(p.items) == 0:
 				ui.Text(c, "表情没读到，稍后再试").FontSize(13).TextColor(colFaint).Padding(12)

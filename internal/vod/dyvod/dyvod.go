@@ -686,6 +686,19 @@ func (p *Provider) emojis() map[string]string {
 	return m
 }
 
+// emojisNow are Douyin's emoji if read already, never waiting: one not
+// read, nor tried lately, is read on a goroutine of its own, for those
+// that come after. A room's chat, polled, must not stand still for it.
+func (p *Provider) emojisNow() map[string]string {
+	p.mu.Lock()
+	m, stale := p.emoji, p.emoji == nil && time.Since(p.emojiTried) >= time.Minute
+	p.mu.Unlock()
+	if stale {
+		go p.emojis()
+	}
+	return m
+}
+
 // comments are cs as vod's, with the pictures of the emoji they name.
 func (p *Provider) comments(cs []dy.Comment) []vod.Comment {
 	out := comments(cs)
@@ -697,15 +710,19 @@ func (p *Provider) comments(cs []dy.Comment) []vod.Comment {
 
 // emotesIn are the pictures of the emoji text names; nil for none, or
 // while Douyin's cannot be read.
-func (p *Provider) emotesIn(text string) map[string]string {
-	var m, names map[string]string
+func (p *Provider) emotesIn(text string) map[string]string { return emotesWith(text, p.emojis) }
+
+// emotesWith is emotesIn with Douyin's emoji from names, asked for only
+// when text names one.
+func emotesWith(text string, names func() map[string]string) map[string]string {
+	var m, all map[string]string
 	for _, name := range emojiName.FindAllString(text, -1) {
-		if names == nil {
-			if names = p.emojis(); names == nil {
+		if all == nil {
+			if all = names(); all == nil {
 				return nil
 			}
 		}
-		if u := names[name]; u != "" {
+		if u := all[name]; u != "" {
 			if m == nil {
 				m = map[string]string{}
 			}
