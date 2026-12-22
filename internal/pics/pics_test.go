@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -563,5 +564,57 @@ func TestFeedPostersDoNotPileUp(t *testing.T) {
 	}
 	if m.held < 4*poster {
 		t.Errorf("holds %d posters: going back a few decodes them again", m.held/poster)
+	}
+}
+
+// Swiping Douyin's feed, six workers decoded 图文 photos of 24 MB each at
+// once, and the heap went from 50 to 140 MB. A picture decodes once what
+// decodes already leaves room for it.
+func TestDecodesWithinBudget(t *testing.T) {
+	data := picture(t, 64, 64) // 16 KB whole
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }))
+	defer s.Close()
+	m, _ := testCache(t)
+	m.decoding = newGate(20 << 10)
+	m.decoding.acquire(8 << 10) // another picture decoding: 16 KB more won't fit
+	m.request(s.URL, 0, nil)
+	time.Sleep(100 * time.Millisecond)
+	if src, _, _ := m.request(s.URL, 0, nil); src != nil {
+		t.Fatal("decoded past the budget")
+	}
+	m.decoding.release(8 << 10)
+	get(t, m, s.URL, 0)
+}
+
+// A picture bigger than the budget decodes alone; one that fits beside
+// what decodes goes at once.
+func TestGate(t *testing.T) {
+	g := newGate(10)
+	g.acquire(30) // alone: through
+	done := make(chan bool)
+	go func() { g.acquire(1); done <- true }()
+	select {
+	case <-done:
+		t.Fatal("let through past the budget")
+	case <-time.After(50 * time.Millisecond):
+	}
+	g.release(30)
+	waitFor(t, "the one waiting to go", done)
+	go func() { g.acquire(9); done <- true }() // 1 + 9 fits
+	waitFor(t, "one that fits to go", done)
+}
+
+// A decoder panicking on a spoiled picture fails that picture, not the app,
+// as its size is read for the budget too.
+func TestDecodePanicFailsPicture(t *testing.T) {
+	image.RegisterFormat("panics", "PANICS",
+		func(io.Reader) (image.Image, error) { panic("decode") },
+		func(io.Reader) (image.Config, error) { panic("config") })
+	m, _ := testCache(t)
+	if _, _, err := m.decode([]byte("PANICS on this"), 0); err == nil {
+		t.Fatal("decoded what panics")
+	}
+	if m.decoding.held != 0 {
+		t.Errorf("holds %d of the budget after", m.decoding.held)
 	}
 }

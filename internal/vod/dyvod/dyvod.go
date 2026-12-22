@@ -146,7 +146,11 @@ const (
 // picksTabs are the 精选 tabs the browser lists, of dy.Tabs.
 var picksTabs = []string{"全部", "游戏", "二次元", "影视", "知识", "美食", "生活vlog"}
 
-func (*Provider) Feeds() []vod.Feed {
+// Feeds are the same every time; the browser asks each frame, so they are
+// made once. Clipped, a caller appending makes a copy of its own.
+func (*Provider) Feeds() []vod.Feed { f := allFeeds(); return f[:len(f):len(f)] }
+
+var allFeeds = sync.OnceValue(func() []vod.Feed {
 	// In groups, as the browser shows them two levels deep: 视频, 精选,
 	// then 直播 of the live side, and 我的 last.
 	const video, picks, mine = "视频", "精选", "我的"
@@ -166,7 +170,7 @@ func (*Provider) Feeds() []vod.Feed {
 		}
 	}
 	return feeds
-}
+})
 
 func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, error) {
 	if feedID == feedRecommend {

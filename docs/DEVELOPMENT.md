@@ -27,7 +27,7 @@ internal/sites          平台列表（虎牙、B 站、抖音），顺序即界
 internal/site           直播站点接口，每个平台一个包（huya、bilibili、douyin）
 internal/vod            点播接口和类型；bilivod、dyvod 是 B 站、抖音的适配器
 internal/webpage        隐藏在窗口下的站点网页（WebKit），登录和需要签名的写操作经它走
-internal/pics           网络图片：MyGo ui/netimage 的副本，只把解码后图片的内存上限从 128 MB 降到 16 MB
+internal/pics           网络图片：MyGo ui/netimage 的副本，解码后图片的内存上限从 128 MB 降到 16 MB，同时解码的原图合计不超过 32 MB
 internal/bili, dy, sign, media, netproxy   从 MyDouyin 原样复制，规则见 VENDORED.md
 internal/devtools       开发监控插件，只在开发版编译
 cmd/sitecheck           命令行调站点接口，检查接口是否还能用

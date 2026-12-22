@@ -115,7 +115,11 @@ const (
 	feedLiked      = "liked"
 )
 
-func (*Provider) Feeds() []vod.Feed {
+// Feeds are the same every time; the browser asks each frame, so they are
+// made once. Clipped, a caller appending makes a copy of its own.
+func (*Provider) Feeds() []vod.Feed { f := allFeeds(); return f[:len(f):len(f)] }
+
+var allFeeds = sync.OnceValue(func() []vod.Feed {
 	const video, mine = "视频", "我的"
 	feeds := []vod.Feed{
 		{ID: feedRecommend, Name: "推荐", Group: video},
@@ -133,7 +137,7 @@ func (*Provider) Feeds() []vod.Feed {
 		vod.Feed{ID: feedLiked, Name: "点赞", NeedsLogin: true, Group: mine},
 	)
 	return feeds
-}
+})
 
 // page reads a cursor that counts pages from 1.
 func page(cursor string) int {

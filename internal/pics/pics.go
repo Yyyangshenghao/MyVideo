@@ -141,6 +141,12 @@ const (
 	abandoned = 2 * time.Second
 	// onScreen is how long after its last showing a picture may still show.
 	onScreen = 2 * time.Second
+	// decodeBudget bounds the bytes of the full-size pictures decoding at
+	// once, before each is scaled down: a 图文 post's photo (2160×2880)
+	// takes 24 MB whole, and the six workers decoding such at once took
+	// the heap from 50 to 140 MB swiping Douyin's feed, which Go then kept
+	// from the system for minutes. One bigger than this decodes alone.
+	decodeBudget = 32 << 20
 	// maxBytes and maxPixels bound what one picture may ask of the phone.
 	maxBytes  = 64 << 20
 	maxPixels = 64 << 20
@@ -205,12 +211,14 @@ type cache struct {
 	disk sync.Mutex
 	// limit is memoryLimit, smaller in tests.
 	limit int64
+	// decoding holds the workers decoding past decodeBudget.
+	decoding *gate
 }
 
 var shared = newCache()
 
 func newCache() *cache {
-	return &cache{entries: map[key]*entry{}, now: time.Now, limit: memoryLimit}
+	return &cache{entries: map[key]*entry{}, now: time.Now, limit: memoryLimit, decoding: newGate(decodeBudget)}
 }
 
 // request returns the picture, and starts bringing it if it's not there. c may
@@ -309,11 +317,11 @@ func (m *cache) bring(e *entry) {
 	var src ui.ImageSource
 	size := int64(0)
 	if err == nil && !e.preload {
-		src, size, err = safeDecode(r.data, e.key.side)
+		src, size, err = m.decode(r.data, e.key.side)
 		if err != nil && r.fallback != nil {
 			// A 200 of what's no picture, as a captive portal's page: what it
 			// had stands.
-			src, size, err = safeDecode(r.fallback, e.key.side)
+			src, size, err = m.decode(r.fallback, e.key.side)
 			r.store = nil
 		} else if err != nil && r.fromDisk {
 			// Spoiled: the next time asks the server.
@@ -364,6 +372,61 @@ func isPicture(data []byte) bool {
 		return true
 	}
 	return bytes.Contains(data[:min(len(data), 4096)], []byte("<svg"))
+}
+
+// decode is safeDecode, once the full-size picture fits decodeBudget
+// beside those decoding.
+func (m *cache) decode(data []byte, side int) (ui.ImageSource, int64, error) {
+	n := fullSize(data)
+	m.decoding.acquire(n)
+	defer m.decoding.release(n)
+	return safeDecode(data, side)
+}
+
+// fullSize is the bytes data's picture takes whole, as RGBA; 0 for what
+// safeDecode fails at once: too big, no picture, or one a decoder panics on.
+func fullSize(data []byte) (n int64) {
+	defer func() {
+		if recover() != nil {
+			n = 0
+		}
+	}()
+	c, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || int64(c.Width)*int64(c.Height) > maxPixels {
+		return 0
+	}
+	return int64(c.Width) * int64(c.Height) * 4
+}
+
+// gate lets through what fits its budget beside what it let through, and
+// anything when it holds nothing.
+type gate struct {
+	mu     sync.Mutex
+	freed  *sync.Cond
+	budget int64
+	held   int64
+}
+
+func newGate(budget int64) *gate {
+	g := &gate{budget: budget}
+	g.freed = sync.NewCond(&g.mu)
+	return g
+}
+
+func (g *gate) acquire(n int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for g.held > 0 && g.held+n > g.budget {
+		g.freed.Wait()
+	}
+	g.held += n
+}
+
+func (g *gate) release(n int64) {
+	g.mu.Lock()
+	g.held -= n
+	g.mu.Unlock()
+	g.freed.Broadcast()
 }
 
 // safeDecode decodes what came from anywhere, which a decoder may panic on, and
