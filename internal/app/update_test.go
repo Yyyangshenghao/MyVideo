@@ -66,6 +66,7 @@ func TestReleaseNotes(t *testing.T) {
 func TestLatestRelease(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"tag_name":"v0.3.0","body":"- 新功能","html_url":"https://github.com/o/r/releases/tag/v0.3.0","assets":[
+			{"name":"myvideo-0.3.0-windows-amd64-portable.zip","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-windows-amd64-portable.zip"},
 			{"name":"myvideo-setup-0.3.0-amd64.exe","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-amd64.exe"},
 			{"name":"myvideo-setup-0.3.0-arm64.exe","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-setup-0.3.0-arm64.exe"},
 			{"name":"myvideo-0.3.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.3.0/myvideo-0.3.0-arm64.dmg"},
@@ -84,7 +85,7 @@ func TestLatestRelease(t *testing.T) {
 		{"0.3.0", "windows", "amd64", ""},
 		{"0.10.0", "windows", "amd64", ""},
 	} {
-		r, err := latestRelease(ctx, srv.Client(), srv.URL, tc.current, tc.goos, tc.goarch)
+		r, err := latestRelease(ctx, srv.Client(), srv.URL, tc.current, tc.goos, tc.goarch, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,5 +114,23 @@ func TestNewerVersion(t *testing.T) {
 		if got := newerVersion(tc.a, tc.b); got != tc.want {
 			t.Errorf("newerVersion(%q, %q) = %v", tc.a, tc.b, got)
 		}
+	}
+}
+
+// A portable copy is offered the portable zip, not the installer.
+func TestLatestReleasePortable(t *testing.T) {
+	const url = "https://github.com/o/r/releases/download/v0.3.0/"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v0.3.0","html_url":"https://github.com/o/r/releases/tag/v0.3.0","assets":[
+			{"name":"myvideo-setup-0.3.0-arm64.exe","browser_download_url":"` + url + `myvideo-setup-0.3.0-arm64.exe"},
+			{"name":"myvideo-0.3.0-windows-arm64-portable.zip","browser_download_url":"` + url + `myvideo-0.3.0-windows-arm64-portable.zip"}]}`))
+	}))
+	defer srv.Close()
+	r, err := latestRelease(context.Background(), srv.Client(), srv.URL, "0.2.10", "windows", "arm64", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := url + "myvideo-0.3.0-windows-arm64-portable.zip"; r == nil || r.URL != want {
+		t.Errorf("got %+v, want %s", r, want)
 	}
 }

@@ -185,12 +185,16 @@ func (a *App) selectVOD(i int) {
 }
 
 // dataDir is where MyVideo keeps sessions, as ~/Library/Application Support/MyVideo/<name>.
+// A portable copy keeps them beside it (portable.go).
 func dataDir(name string) string {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return ""
+	dir := filepath.Join(portableDir, name)
+	if portableDir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return ""
+		}
+		dir = filepath.Join(base, "MyVideo", name)
 	}
-	dir := filepath.Join(base, "MyVideo", name)
 	if os.MkdirAll(dir, 0o700) != nil {
 		return ""
 	}
@@ -203,6 +207,7 @@ func Run() error {
 		log.Println("myvideo: already running")
 		return nil
 	}
+	startPortable()    // before anything is read or written
 	startLog(logDir()) // after the lock: a second instance would rotate the first's log
 	clearTimeshifts()  // after the lock too: what a run before left recorded
 	tuneGC()

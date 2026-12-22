@@ -38,8 +38,12 @@ type recording interface {
 	Close()
 }
 
-// timeshiftDir is where rooms are recorded, the system's cache folder's.
+// timeshiftDir is where rooms are recorded, the system's cache folder's,
+// or a portable copy's own.
 func timeshiftDir() string {
+	if portableDir != "" {
+		return filepath.Join(portableDir, "cache", "timeshift")
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return ""

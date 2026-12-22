@@ -124,6 +124,17 @@ func SetClient(c *http.Client) {
 	shared.client = c
 }
 
+// SetDir sets the folder pictures are kept in on disk, before any is asked
+// for; "" is the system's cache folder's.
+func SetDir(dir string) {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	shared.dir = dir
+}
+
+// Dir is the folder pictures are kept in on disk.
+func Dir() string { return shared.directory() }
+
 const (
 	fadeTime    = 180 * time.Millisecond
 	defaultSide = 2048

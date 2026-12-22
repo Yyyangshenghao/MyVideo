@@ -66,7 +66,7 @@ func (a *App) watchUpdates() {
 		return
 	}
 	a.upd.check = func(ctx context.Context) (*release, error) {
-		return latestRelease(ctx, http.DefaultClient, "https://api.github.com/repos/"+releaseRepo+"/releases/latest", current, runtime.GOOS, runtime.GOARCH)
+		return latestRelease(ctx, http.DefaultClient, "https://api.github.com/repos/"+releaseRepo+"/releases/latest", current, runtime.GOOS, runtime.GOARCH, portableDir != "")
 	}
 	go func() {
 		for {
@@ -92,8 +92,8 @@ type ghRelease struct {
 }
 
 // latestRelease reads the release at api, and returns it when it is newer
-// than current, with the download for goos/goarch.
-func latestRelease(ctx context.Context, client *http.Client, api, current, goos, goarch string) (*release, error) {
+// than current, with the download for goos/goarch, a portable copy's if so.
+func latestRelease(ctx context.Context, client *http.Client, api, current, goos, goarch string, portable bool) (*release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, api, nil)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func latestRelease(ctx context.Context, client *http.Client, api, current, goos,
 		return nil, nil
 	}
 	r := &release{Version: v, Notes: strings.TrimSpace(gr.Body), URL: gr.Page}
-	if want := installerName(v, goos, goarch); want != "" {
+	if want := installerName(v, goos, goarch, portable); want != "" {
 		for _, as := range gr.Assets {
 			if as.Name == want && as.URL != "" {
 				r.URL = as.URL
@@ -127,11 +127,15 @@ func latestRelease(ctx context.Context, client *http.Client, api, current, goos,
 }
 
 // installerName is the file of version v that installs MyVideo on
-// goos/goarch, as mygo build names it; "" on Linux, whose user picks a
-// package on the release's page.
-func installerName(v, goos, goarch string) string {
+// goos/goarch, as mygo build names it, or the zip a portable copy came in
+// (scripts/package.sh); "" on Linux, whose user picks a package on the
+// release's page.
+func installerName(v, goos, goarch string, portable bool) string {
 	switch goos {
 	case "windows":
+		if portable {
+			return "myvideo-" + v + "-windows-" + goarch + "-portable.zip"
+		}
 		return "myvideo-setup-" + v + "-" + goarch + ".exe"
 	case "darwin":
 		return "myvideo-" + v + "-" + goarch + ".dmg"
@@ -230,10 +234,19 @@ func (a *App) downloadUpdate() {
 	}
 	a.upd.dialogOpen = false
 	if strings.Contains(r.URL, "/releases/download/") {
-		a.toast("正在浏览器中下载 v" + r.Version + "，下载好后运行安装包完成更新")
+		a.toast("正在浏览器中下载 v" + r.Version + "，" + updateHow(portableDir != "", "下载好后运行安装包完成更新", "下载好后退出 MyVideo，解压覆盖原文件夹"))
 	} else {
 		a.toast("已在浏览器中打开 v" + r.Version + " 的下载页")
 	}
+}
+
+// updateHow says how to update: installed's, or, for a copy that is
+// portable, portable's.
+func updateHow(isPortable bool, installed, portable string) string {
+	if isPortable {
+		return portable
+	}
+	return installed
 }
 
 // updateButton sits in the title bar while a newer version waits: a
@@ -295,7 +308,8 @@ func (a *App) updateDialog(c *ui.Context) {
 			} else {
 				ui.Text(c, "包含功能改进与问题修复。").FontSize(13).TextColor(t.TextMuted)
 			}
-			ui.Text(c, "安装包会在浏览器中下载，运行它即可覆盖安装，设置和登录都会保留。").FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, updateHow(portableDir != "", "安装包会在浏览器中下载，运行它即可覆盖安装，设置和登录都会保留。",
+				"便携版 zip 会在浏览器中下载，退出 MyVideo 后解压覆盖原文件夹，data 里的设置和登录都会保留。")).FontSize(12).TextColor(t.TextMuted)
 
 			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 				ui.Spacer(c)
