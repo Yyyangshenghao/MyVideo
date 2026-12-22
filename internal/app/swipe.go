@@ -24,6 +24,10 @@ type swipeQueue struct {
 	idx   int
 	dir   int                    // which way it last went: 1 down, -1 up (0: not yet, as down)
 	ready map[string]*readyVideo // the videos about idx opened ahead, by ID
+	// cold are the rooms opened ahead that went stale, let go of and not
+	// opened again (a paused room's stream still comes in): what they
+	// read, for going to them to open from.
+	cold map[string]*swipeRoom
 }
 
 // readyVideo is a video of the list opened ahead of being gone to, as
@@ -73,6 +77,7 @@ func (q *swipeQueue) closeWarm() {
 		r.close()
 		delete(q.ready, id)
 	}
+	q.cold = nil
 }
 
 // takeWarm hands over the opened video id, if it is ready.
@@ -141,7 +146,6 @@ func (vw *videoWindow) preloadNext() {
 		}
 	}
 	opening := false
-	var stale *swipeRoom
 	for id, r := range q.ready {
 		switch {
 		case !want[id]:
@@ -151,24 +155,29 @@ func (vw *videoWindow) preloadNext() {
 			opening = true
 		case r.room != nil && r.pl != nil && time.Since(r.at) > liveStale:
 			// A room's picture paused this long is behind its live edge,
-			// and its segments gone from the proxy: opened anew from the
-			// lines it read, it shows what is on air as it is gone to.
+			// and its stream comes in paused all the same: let go of, and
+			// not opened again, else it is read the whole time the video
+			// plays. Gone to, it opens from the lines it read.
 			r.close()
 			delete(q.ready, id)
-			stale = r.room
+			if q.cold == nil {
+				q.cold = map[string]*swipeRoom{}
+			}
+			q.cold[id] = r.room
+		}
+	}
+	for id := range q.cold {
+		if !want[id] {
+			delete(q.cold, id)
 		}
 	}
 	if opening {
 		return // one at a time: the one playing needs the network too
 	}
 	for _, v := range order {
-		if q.ready[v.ID] == nil {
+		if q.ready[v.ID] == nil && q.cold[v.ID] == nil {
 			if v.LiveRoom != "" {
-				var prev *swipeRoom
-				if stale != nil && stale.id == v.ID {
-					prev = stale
-				}
-				vw.openRoomAhead(q, v, live, prev)
+				vw.openRoomAhead(q, v, live)
 			} else {
 				vw.open(q, v.ID)
 			}

@@ -329,9 +329,11 @@ func TestRoomAheadWaitedFor(t *testing.T) {
 	}
 }
 
-// A room opened ahead a while, paused behind its live edge, is opened anew
-// from the lines it read, so that it shows what is on air.
-func TestStaleRoomAheadReopened(t *testing.T) {
+// A room opened ahead a while, paused behind its live edge, is let go of
+// and not opened again, its stream coming in paused all the same as the
+// video plays on; gone to, it opens from what it read, its detail not
+// read again.
+func TestStaleRoomAheadLetGo(t *testing.T) {
 	opened := openedLive(t)
 	s := &lineSite{}
 	vw, q := aheadWindow(s)
@@ -344,9 +346,75 @@ func TestStaleRoomAheadReopened(t *testing.T) {
 	if !oldPl.closed {
 		t.Fatal("the stale stream is kept")
 	}
-	q.until(t, "opened it anew", func() bool { r := vw.swipe.ready["live:7"]; return r != nil && r != old && r.pl != nil })
-	if *opened != 2 || s.count(&s.details) != 1 || s.count(&s.streams) != 1 || len(vw.swipe.ready) != 1 {
+	vw.preloadNext()
+	if len(vw.swipe.ready) != 0 || *opened != 1 {
+		t.Fatalf("opened again: ready %v, opened %d", vw.swipe.ready, *opened)
+	}
+	vw.show(1)
+	q.until(t, "played the room", func() bool { return vw.player != nil })
+	if *opened != 2 || s.count(&s.details) != 1 || s.count(&s.streams) != 2 || vw.room.detail == nil {
 		t.Fatalf("opened %d, %d details %d streams", *opened, s.count(&s.details), s.count(&s.streams))
+	}
+	if len(vw.swipe.cold) != 0 {
+		t.Fatalf("still cold: %v", vw.swipe.cold)
+	}
+}
+
+// A stale room the feed brought, never read, is played from the feed's
+// lines again as it is gone to, and read as it plays.
+func TestStaleFeedRoomPlaysFromItsStreams(t *testing.T) {
+	lines := useOpenedLines(t)
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.swipe.list.items[1] = feedRoom
+	vw.preloadNext()
+	q.until(t, "opened the room ahead", func() bool { r := vw.swipe.ready["live:7"]; return r != nil && r.pl != nil })
+	vw.swipe.ready["live:7"].at = time.Now().Add(-liveStale - time.Second)
+	vw.preloadNext()
+	vw.show(1)
+	q.until(t, "played and read the room", func() bool { return vw.player != nil && vw.room.detail != nil })
+	if lines.triedSoFar() != "f1 f1" || s.count(&s.streams) != 0 {
+		t.Fatalf("tried %s, %d streams", lines.triedSoFar(), s.count(&s.streams))
+	}
+}
+
+// flakySite is lineSite whose detail fails, not off air, the first fails times.
+type flakySite struct {
+	*lineSite
+	fails int
+}
+
+func (s *flakySite) Detail(ctx context.Context, id string) (*site.Detail, error) {
+	s.mu.Lock()
+	fail := s.fails > 0
+	s.fails--
+	s.mu.Unlock()
+	if fail {
+		s.mu.Lock()
+		s.details++
+		s.mu.Unlock()
+		return nil, errors.New("超时")
+	}
+	return s.lineSite.Detail(ctx, id)
+}
+
+// A room playing from the feed's lines whose read fails is read again,
+// or it would play on with no chat.
+func TestFeedRoomDetailReadAgain(t *testing.T) {
+	useOpenedLines(t)
+	old := roomDetailRetry
+	roomDetailRetry = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { roomDetailRetry = old })
+	s := &flakySite{lineSite: &lineSite{}, fails: 2}
+	vw, q := aheadWindow(s.lineSite)
+	vw.app.platforms[0].live = s
+	vw.swipe.list.items[1] = feedRoom
+	vw.player.Close()
+	vw.player = nil
+	vw.show(1)
+	q.until(t, "read the room after it failed", func() bool { return vw.room != nil && vw.room.detail != nil })
+	if n := s.count(&s.details); n != 3 {
+		t.Fatalf("%d details", n)
 	}
 }
 
@@ -446,7 +514,7 @@ func TestFeedRoomPlaysFromItsStreams(t *testing.T) {
 func TestFeedStreamsFailRoomRead(t *testing.T) {
 	lines := useOpenedLines(t, "f1", "f2")
 	s := &lineSite{}
-	rm, pl, line := prepareRoom(context.Background(), s, feedRoom, nil, "最高")
+	rm, pl, line := prepareRoom(context.Background(), s, feedRoom, "最高")
 	if pl == nil || rm.detail == nil || line != 0 || lines.triedSoFar() != "f1 f2 l1" {
 		t.Fatalf("pl %v detail %v line %d tried %s", pl != nil, rm != nil && rm.detail != nil, line, lines.triedSoFar())
 	}
@@ -483,4 +551,30 @@ func TestFeedRoomOffAirPassedBy(t *testing.T) {
 	vw.player = nil
 	vw.show(1)
 	q.until(t, "passed the room by", func() bool { return vw.swipe.idx == 2 })
+}
+
+// Swiped on from a room while a line of it is tried, the next video does
+// not say the room's line is being tried.
+func TestLeftRoomSaysNoLine(t *testing.T) {
+	lines := useOpenedLines(t)
+	lines.hang = true
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.player.Close()
+	vw.player = nil
+	vw.show(1)
+	q.until(t, "tried a line", func() bool { return lines.triedSoFar() != "" })
+	vw.show(0)
+	for done := time.After(100 * time.Millisecond); ; {
+		select {
+		case f := <-q:
+			f()
+			continue
+		case <-done:
+		}
+		break
+	}
+	if strings.Contains(vw.status, "线路") {
+		t.Fatalf("the video says %q", vw.status)
+	}
 }

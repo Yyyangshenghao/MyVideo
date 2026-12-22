@@ -200,6 +200,22 @@ func roomScenario(t *testing.T, side bool) hudScenario {
 	}}
 }
 
+// roomOpeningScenario is a room in the swipe page as it opens: its cover,
+// and the pill saying it is being entered over it.
+func roomOpeningScenario(t *testing.T) hudScenario {
+	vw, _ := roomWindow()
+	vw.player.Close()
+	vw.player, vw.status, vw.loadAt = nil, "正在进入直播间…", time.Now().Add(-time.Hour)
+	return hudScenario{name: "抖音刷视频·直播间打开中", w: hudTestW, h: 720, view: func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c) })
+	}, after: func(tt *ui.Tester) {
+		if !tt.HasText("正在进入直播间…") {
+			t.Error("no pill saying the room is being entered")
+		}
+	}}
+}
+
 // chatVOD is a platform whose account reads its rooms' chat, as Douyin's.
 type chatVOD struct{ hudVOD }
 
@@ -427,6 +443,7 @@ func TestHUDControlsReachable(t *testing.T) {
 		liveCardScenario(t),
 		roomScenario(t, false),
 		roomScenario(t, true),
+		roomOpeningScenario(t),
 		albumScenario(t),
 		authorScenario(t),
 		{name: "抖音刷视频·作者直播中", w: hudTestW, h: 720, view: func() func(c *ui.Context) {
@@ -439,21 +456,22 @@ func TestHUDControlsReachable(t *testing.T) {
 	}
 	// Each must show at least these, or the check proves nothing.
 	want := map[string][]string{
-		"抖音刷视频":       {"进度", "播放", "上一条（↑）", "下一条（↓）", "回到主窗口", "作者", "搜索 话题"},
-		"抖音刷视频·侧栏":    {"播放", "下一条（↓）", "回到主窗口"},
-		"B 站视频·弹幕":    {"进度", "播放", "回到主窗口"},
-		"B 站视频·侧栏·弹幕": {"播放", "回到主窗口"},
-		"直播窗口":        {"回到主窗口"},
-		"直播窗口·暂停":     {"继续播放", "播放（空格）", "回到主窗口"},
-		"直播窗口·回看":     {"进度", "回到直播", "回到主窗口"},
-		"直播窗口·表情":     {"回到主窗口", "表情"},
-		"直播窗口·侧栏":     {"回到主窗口", "关闭侧栏", "侧栏：直播弹幕", "关闭弹幕（D）"},
-		"抖音刷视频·直播·侧栏": {"暂停", "下一条（↓）", "进入直播间", "关闭侧栏", "侧栏"},
-		"抖音刷视频·直播间":   {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},
-		"抖音刷视频·直播":    {"暂停", "上一条（↑）", "下一条（↓）", "关闭弹幕（D）", "进入直播间", "主播", "清晰度", "回到主窗口"},
-		"抖音刷视频·作者主页":  {"播放", "下一条（↓）", "返回", "关注", "完整主页", "作品排序", "置顶的", "第三个"},
-		"抖音刷视频·作者直播中": {"播放", "下一条（↓）", "作者 正在直播，进入主页", "正在直播，进入直播间", "完整主页"},
-		"抖音刷视频·图文":    {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
+		"抖音刷视频":        {"进度", "播放", "上一条（↑）", "下一条（↓）", "回到主窗口", "作者", "搜索 话题"},
+		"抖音刷视频·侧栏":     {"播放", "下一条（↓）", "回到主窗口"},
+		"B 站视频·弹幕":     {"进度", "播放", "回到主窗口"},
+		"B 站视频·侧栏·弹幕":  {"播放", "回到主窗口"},
+		"直播窗口":         {"回到主窗口"},
+		"直播窗口·暂停":      {"继续播放", "播放（空格）", "回到主窗口"},
+		"直播窗口·回看":      {"进度", "回到直播", "回到主窗口"},
+		"直播窗口·表情":      {"回到主窗口", "表情"},
+		"直播窗口·侧栏":      {"回到主窗口", "关闭侧栏", "侧栏：直播弹幕", "关闭弹幕（D）"},
+		"抖音刷视频·直播·侧栏":  {"暂停", "下一条（↓）", "进入直播间", "关闭侧栏", "侧栏"},
+		"抖音刷视频·直播间打开中": {"上一条（↑）", "下一条（↓）", "回到主窗口"},
+		"抖音刷视频·直播间":    {"重试", "进入直播间", "上一条（↑）", "下一条（↓）"},
+		"抖音刷视频·直播":     {"暂停", "上一条（↑）", "下一条（↓）", "关闭弹幕（D）", "进入直播间", "主播", "清晰度", "回到主窗口"},
+		"抖音刷视频·作者主页":   {"播放", "下一条（↓）", "返回", "关注", "完整主页", "作品排序", "置顶的", "第三个"},
+		"抖音刷视频·作者直播中":  {"播放", "下一条（↓）", "作者 正在直播，进入主页", "正在直播，进入直播间", "完整主页"},
+		"抖音刷视频·图文":     {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {

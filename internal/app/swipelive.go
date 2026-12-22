@@ -36,6 +36,7 @@ type swipeRoom struct {
 	offline    bool      // the streamer went off air
 	fed        bool      // its lines were the feed's (vod.Video.LiveStreams): read again, they are the room's
 	reading    bool      // its detail is being read, after it played from the feed's lines
+	detailErrs int       // the reads of its detail that failed in a row
 	drops      int       // the stream's drops since it last played a while
 	playedAt   time.Time // when the stream last started to play
 	pausedAt   time.Time // when it was paused: paused a while, it plays on at the live edge
@@ -72,9 +73,8 @@ func (vw *videoWindow) newRoom() *swipeRoom {
 // openRoomAhead opens room v of q ahead, as open a video (swipe.go): its
 // stream paused on its first picture in the one slot readyAhead keeps, so
 // that a swipe to it plays at once rather than over its card. Its chat is
-// read only once gone to. prev, a room opened ahead before that went
-// stale, gives the lines it read.
-func (vw *videoWindow) openRoomAhead(q *swipeQueue, v vod.Video, s site.Site, prev *swipeRoom) {
+// read only once gone to.
+func (vw *videoWindow) openRoomAhead(q *swipeQueue, v vod.Video, s site.Site) {
 	if q.ready == nil {
 		q.ready = map[string]*readyVideo{}
 	}
@@ -83,7 +83,7 @@ func (vw *videoWindow) openRoomAhead(q *swipeQueue, v vod.Video, s site.Site, pr
 	q.ready[v.ID] = r
 	pref := vw.app.liveQualityFor(s.ID())
 	go func() {
-		rm, pl, line := prepareRoom(ctx, s, v, prev, pref)
+		rm, pl, line := prepareRoom(ctx, s, v, pref)
 		vw.update(func() {
 			if q.ready[v.ID] != r || ctx.Err() != nil {
 				if pl != nil {
@@ -104,17 +104,12 @@ func (vw *videoWindow) openRoomAhead(q *swipeQueue, v vod.Video, s site.Site, pr
 	}()
 }
 
-// prepareRoom opens room v's stream, from prev's lines when it has them,
-// and leaves it paused on its first picture; pl is nil if it would not
-// open (off air among others: gone to, it is read anew and passed by).
-func prepareRoom(ctx context.Context, s site.Site, v vod.Video, prev *swipeRoom, pref string) (rm *swipeRoom, pl *streamPlayer, line int) {
+// prepareRoom opens room v's stream and leaves it paused on its first
+// picture; pl is nil if it would not open (off air among others: gone to,
+// it is read anew and passed by).
+func prepareRoom(ctx context.Context, s site.Site, v vod.Video, pref string) (rm *swipeRoom, pl *streamPlayer, line int) {
 	rm = &swipeRoom{id: v.ID, site: s}
-	if prev != nil {
-		rm.detail, rm.qualities, rm.quality, rm.stream, rm.fed = prev.detail, prev.qualities, prev.quality, prev.stream, prev.fed
-	}
-	if len(rm.stream.URLs) == 0 && rm.detail == nil {
-		rm.qualities, rm.quality, rm.stream, rm.fed = feedStream(v, rm.quality, pref)
-	}
+	rm.qualities, rm.quality, rm.stream, rm.fed = feedStream(v, "", pref)
 	for {
 		if len(rm.stream.URLs) == 0 {
 			var err error
@@ -192,10 +187,15 @@ func openRoomLines(ctx context.Context, st site.Stream, from int, tried func(i, 
 // takeRoomAhead plays rm, just gone to, from what was opened of it ahead,
 // and reports whether it did; waiting for it while it opens is as good.
 // One gone stale meanwhile (the window paused) hands over what it read,
-// for loadRoom to open its stream anew.
+// for loadRoom to open its stream anew, as does one let go of stale.
 func (vw *videoWindow) takeRoomAhead(ctx context.Context, rm *swipeRoom) bool {
 	q := vw.swipe
 	if q == nil {
+		return false
+	}
+	if old := q.cold[rm.id]; old != nil {
+		delete(q.cold, rm.id)
+		rm.readFrom(old)
 		return false
 	}
 	if r := q.opening(rm.id); r != nil {
@@ -218,15 +218,24 @@ func (vw *videoWindow) takeRoomAhead(ctx context.Context, rm *swipeRoom) bool {
 		r.close()
 		return false
 	}
-	rm.detail, rm.qualities, rm.quality, rm.fed = r.room.detail, r.room.qualities, r.room.quality, r.room.fed
 	if time.Since(r.at) > liveStale {
 		r.close()
+		rm.readFrom(r.room)
 		return false
 	}
-	rm.stream = r.room.stream
+	rm.detail, rm.qualities, rm.quality, rm.fed, rm.stream = r.room.detail, r.room.qualities, r.room.quality, r.room.fed, r.room.stream
 	vw.startRoomChat(rm)
 	vw.playRoom(rm, r.pl, r.cand)
 	return true
+}
+
+// readFrom takes what old, the room opened ahead and let go of, read, for
+// loadRoom to open it anew: its detail and qualities, so that only its
+// lines are read again; with none, the feed's lines, played anew as on
+// first going to it.
+func (rm *swipeRoom) readFrom(old *swipeRoom) {
+	rm.detail, rm.qualities, rm.quality = old.detail, old.qualities, old.quality
+	rm.fed = old.fed && old.detail != nil
 }
 
 // closeRoom lets go of the room's chat, as the window goes on to another
@@ -292,7 +301,11 @@ func (vw *videoWindow) loadRoom(ctx context.Context, line int, sameStream bool) 
 				})
 			}
 			pl, i, err := openRoomLines(ctx, stream, line, func(i, n int) {
-				vw.update(func() { vw.status = fmt.Sprintf("正在连接直播（线路 %d/%d）…", i+1, n) })
+				vw.update(func() {
+					if ctx.Err() == nil && vw.room == rm {
+						vw.status = fmt.Sprintf("正在连接直播（线路 %d/%d）…", i+1, n)
+					}
+				})
 			})
 			if ctx.Err() != nil {
 				return
@@ -315,6 +328,12 @@ func (vw *videoWindow) loadRoom(ctx context.Context, line int, sameStream bool) 
 		}
 	}()
 }
+
+// A room's detail read failing is read again after roomDetailRetry(n)
+// for the nth failure in a row, up to roomDetailTries times.
+const roomDetailTries = 5
+
+var roomDetailRetry = func(n int) time.Duration { return min(time.Second<<n, 30*time.Second) }
 
 // readRoomDetail reads the room playing from the feed's lines, for its
 // chat, how many watch and the qualities the bar picks from; found off air
@@ -341,10 +360,25 @@ func (vw *videoWindow) readRoomDetail(rm *swipeRoom) {
 				vw.roomOffline(rm)
 				return
 			}
-			if err != nil || vw.room != rm || rm.detail != nil {
-				return // off air as it plays among others: the stream says so as it stops
+			if vw.room != rm || rm.detail != nil {
+				return
 			}
-			rm.detail, rm.qualities = d, qs
+			if err != nil {
+				// Off air as it plays: the stream says so as it stops. Else
+				// read again a while after, or it plays on with no chat.
+				if !errors.Is(err, site.ErrOffline) && rm.detailErrs < roomDetailTries {
+					rm.detailErrs++
+					time.AfterFunc(roomDetailRetry(rm.detailErrs), func() {
+						vw.update(func() {
+							if vw.room == rm {
+								vw.readRoomDetail(rm)
+							}
+						})
+					})
+				}
+				return
+			}
+			rm.detail, rm.qualities, rm.detailErrs = d, qs, 0
 			vw.startRoomChat(rm)
 		})
 	}()
