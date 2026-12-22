@@ -190,7 +190,7 @@ func (a *App) vodQualityRow(c *ui.Context, p *platform) {
 // feedFilterRow is 推荐过滤 in the page of a platform whose swipe feed
 // can skip things.
 func (a *App) feedFilterRow(c *ui.Context, p *platform) {
-	settingRow(c, "setting-feed-filter", "推荐过滤", "刷推荐时跳过点亮的内容，之后加载的生效；不过滤直播时，直播间显示成卡片，点进去在直播窗口里看", func() {
+	settingRow(c, "setting-feed-filter", "推荐过滤", "刷推荐时跳过点亮的内容，之后加载的生效；不过滤直播时，直播间直接在推荐里播放，发弹幕点「进入直播间」", func() {
 		if feedFilterChips(c, "setting-feed-filter", &a.feedFilter) {
 			a.syncFeedFilter()
 			a.savePrefs()
