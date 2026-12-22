@@ -51,11 +51,14 @@ type streamPlayer struct {
 	height int
 	// shownNative is whether its layer has shown a picture, logged once.
 	shownNative bool
-	vod         bool // seekable, and ends
-	ended       bool
-	paused      bool
-	closed      bool
-	err         error
+	// placedAt is when its layer last came into a window's sight
+	// (nativeSurface.picture); zero while it is out of it.
+	placedAt time.Time
+	vod      bool // seekable, and ends
+	ended    bool
+	paused   bool
+	closed   bool
+	err      error
 	// waitFrom is since when the playing stream has shown no new picture.
 	waitFrom, lastUpdate time.Time
 	lastPos              time.Duration
@@ -165,16 +168,33 @@ func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live,
 }
 
 // pictureShown is whether p shows a picture of its own yet: its layer
-// ready to display one, or its first frame in pixels. Media Foundation's
-// engine draws its own and is taken to.
+// ready to display one and in sight long enough to have, or its first
+// frame in pixels. Media Foundation's engine draws its own and is taken to.
 func (p *streamPlayer) pictureShown() bool {
 	switch {
 	case p.engine != nil:
 		return true
 	case p.native:
-		return p.layer != nil && p.layer.Ready()
+		return p.layer != nil && layerReady(p.layer) && layerSettled(p.placedAt, time.Now())
 	}
 	return p.bitmap != nil
+}
+
+// layerReady is whether l has a picture to display (a var for tests: a
+// layer is only made in a window).
+var layerReady = func(l *media.Layer) bool { return l.Ready() }
+
+// layerSettle is how long a layer is in sight before its picture is taken
+// to show. A video opened ahead is ready for display before its layer is
+// ever placed in the window; placed as the swipe hands it over, the layer
+// showed its black background a frame or more before the picture, and the
+// cover over it went as it came: the swipe flashed black.
+const layerSettle = 120 * time.Millisecond
+
+// layerSettled is whether a layer placed in sight at placedAt (zero: not
+// in sight) has been there layerSettle by now.
+func layerSettled(placedAt, now time.Time) bool {
+	return !placedAt.IsZero() && now.Sub(placedAt) >= layerSettle
 }
 
 // newNativePlayer is a player of live, opened for a layer to show its

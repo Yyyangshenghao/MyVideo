@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"myvideo/internal/media"
 	"myvideo/internal/site"
 	"myvideo/internal/vod"
 )
@@ -33,23 +34,199 @@ type swipeRoom struct {
 	chat       *liveDanmaku
 	chatCancel context.CancelFunc
 	offline    bool      // the streamer went off air
+	fed        bool      // its lines were the feed's (vod.Video.LiveStreams): read again, they are the room's
+	reading    bool      // its detail is being read, after it played from the feed's lines
 	drops      int       // the stream's drops since it last played a while
 	playedAt   time.Time // when the stream last started to play
 	pausedAt   time.Time // when it was paused: paused a while, it plays on at the live edge
 }
 
+// swipeLineTimeout is how long a line of a room in the swipe page may take
+// to show a picture while there are more to try, as MyDouyin waits: a line
+// that will not play (an FLV AVFoundation cannot open) gives way sooner.
+var swipeLineTimeout = 8 * time.Second
+
 // liveStale is how long a room may stay paused before playing on reads it
 // anew, at its live edge, rather than from where it stopped.
 const liveStale = 20 * time.Second
 
+// liveSite is the live site the platform's rooms are read from; nil when
+// it has none.
+func (vw *videoWindow) liveSite() site.Site {
+	if p := vw.app.platformFor(vw.st.p.ID()); p != nil {
+		return p.live
+	}
+	return nil
+}
+
 // newRoom is the room of the video showing; nil when the platform has no
 // live site to read it from.
 func (vw *videoWindow) newRoom() *swipeRoom {
-	p := vw.app.platformFor(vw.st.p.ID())
-	if p == nil || p.live == nil {
+	s := vw.liveSite()
+	if s == nil {
 		return nil
 	}
-	return &swipeRoom{id: vw.video.ID, site: p.live, chat: newLiveDanmaku(&vw.app.danmaku)}
+	return &swipeRoom{id: vw.video.ID, site: s, chat: newLiveDanmaku(&vw.app.danmaku)}
+}
+
+// openRoomAhead opens room v of q ahead, as open a video (swipe.go): its
+// stream paused on its first picture in the one slot readyAhead keeps, so
+// that a swipe to it plays at once rather than over its card. Its chat is
+// read only once gone to. prev, a room opened ahead before that went
+// stale, gives the lines it read.
+func (vw *videoWindow) openRoomAhead(q *swipeQueue, v vod.Video, s site.Site, prev *swipeRoom) {
+	if q.ready == nil {
+		q.ready = map[string]*readyVideo{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &readyVideo{cancel: cancel}
+	q.ready[v.ID] = r
+	pref := vw.app.liveQualityFor(s.ID())
+	go func() {
+		rm, pl, line := prepareRoom(ctx, s, v, prev, pref)
+		vw.update(func() {
+			if q.ready[v.ID] != r || ctx.Err() != nil {
+				if pl != nil {
+					pl.Close() // let go of meanwhile
+				}
+				return
+			}
+			if pl == nil {
+				r.failed = true
+			} else {
+				pl.enableNative()
+				r.room, r.pl, r.cand, r.at = rm, pl, line, time.Now()
+			}
+			if r.then != nil {
+				r.then()
+			}
+		})
+	}()
+}
+
+// prepareRoom opens room v's stream, from prev's lines when it has them,
+// and leaves it paused on its first picture; pl is nil if it would not
+// open (off air among others: gone to, it is read anew and passed by).
+func prepareRoom(ctx context.Context, s site.Site, v vod.Video, prev *swipeRoom, pref string) (rm *swipeRoom, pl *streamPlayer, line int) {
+	rm = &swipeRoom{id: v.ID, site: s}
+	if prev != nil {
+		rm.detail, rm.qualities, rm.quality, rm.stream, rm.fed = prev.detail, prev.qualities, prev.quality, prev.stream, prev.fed
+	}
+	if len(rm.stream.URLs) == 0 && rm.detail == nil {
+		rm.qualities, rm.quality, rm.stream, rm.fed = feedStream(v, rm.quality, pref)
+	}
+	for {
+		if len(rm.stream.URLs) == 0 {
+			var err error
+			if rm.detail, rm.qualities, rm.quality, rm.stream, err = roomStream(ctx, s, v.LiveRoom, rm.detail, rm.qualities, rm.quality, pref); err != nil {
+				return nil, nil, 0
+			}
+		}
+		pl, i, err := openRoomLines(ctx, rm.stream, 0, nil)
+		if err == nil {
+			pl.preroll(ctx)
+			pl.Pause()
+			return rm, pl, i
+		}
+		if ctx.Err() != nil || !rm.fed || rm.detail != nil {
+			return nil, nil, 0
+		}
+		rm.stream = site.Stream{} // the feed's lines would not open: the room's
+	}
+}
+
+// feedStream is room v's stream as the feed brought it: its qualities, the
+// one quality names (else pref picks) and its lines; ok is false when the
+// feed brought none, for the room to be read. The qualities' Data are the
+// feed's, not the live site's: the room read (roomStream with no detail)
+// reads its own.
+func feedStream(v vod.Video, quality, pref string) (qs []site.Quality, name string, st site.Stream, ok bool) {
+	for _, ls := range v.LiveStreams {
+		qs = append(qs, site.Quality{Name: ls.Name, Data: ls})
+	}
+	if len(qs) == 0 {
+		return nil, "", site.Stream{}, false
+	}
+	if !hasQuality(qs, quality) {
+		quality = pickLiveQuality(qs, pref)
+	}
+	for _, q := range qs {
+		if ls := q.Data.(vod.LiveStream); q.Name == quality {
+			return qs, q.Name, site.Stream{URLs: ls.URLs, Headers: ls.Headers}, true
+		}
+	}
+	return nil, "", site.Stream{}, false
+}
+
+// openRoomLines opens st's lines from from on until one shows a picture,
+// each but the last given swipeLineTimeout; tried, if not nil, is told of
+// each as it is tried.
+func openRoomLines(ctx context.Context, st site.Stream, from int, tried func(i, n int)) (*streamPlayer, int, error) {
+	err := errors.New("所有线路都连不上")
+	for i := from; i < len(st.URLs); i++ {
+		if tried != nil {
+			tried(i, len(st.URLs))
+		}
+		wait := lineTimeout
+		if i < len(st.URLs)-1 {
+			wait = swipeLineTimeout
+		}
+		lctx, lcancel := context.WithTimeout(ctx, wait)
+		pl, lerr := liveOpener(lctx, st.URLs[i], media.StreamOptions{Headers: st.Headers})
+		lcancel()
+		if ctx.Err() != nil {
+			if pl != nil {
+				pl.Close()
+			}
+			return nil, 0, ctx.Err()
+		}
+		if lerr != nil {
+			log.Printf("room line %d/%d: %v", i+1, len(st.URLs), lerr)
+			continue
+		}
+		return pl, i, nil
+	}
+	return nil, 0, err
+}
+
+// takeRoomAhead plays rm, just gone to, from what was opened of it ahead,
+// and reports whether it did; waiting for it while it opens is as good.
+// One gone stale meanwhile (the window paused) hands over what it read,
+// for loadRoom to open its stream anew.
+func (vw *videoWindow) takeRoomAhead(ctx context.Context, rm *swipeRoom) bool {
+	q := vw.swipe
+	if q == nil {
+		return false
+	}
+	if r := q.opening(rm.id); r != nil {
+		r.then = func() {
+			if ctx.Err() != nil || vw.room != rm {
+				return // the window went on meanwhile: it stays ready for it
+			}
+			if !vw.takeRoomAhead(ctx, rm) {
+				delete(q.ready, rm.id)
+				vw.loadRoom(ctx, 0, false)
+			}
+		}
+		return true
+	}
+	r := q.takeWarm(rm.id)
+	if r == nil {
+		return false
+	}
+	if r.room == nil {
+		r.close()
+		return false
+	}
+	rm.detail, rm.qualities, rm.quality, rm.fed = r.room.detail, r.room.qualities, r.room.quality, r.room.fed
+	if time.Since(r.at) > liveStale {
+		r.close()
+		return false
+	}
+	rm.stream = r.room.stream
+	vw.startRoomChat(rm)
+	vw.playRoom(rm, r.pl, r.cand)
+	return true
 }
 
 // closeRoom lets go of the room's chat, as the window goes on to another
@@ -74,6 +251,11 @@ func (vw *videoWindow) loadRoom(ctx context.Context, line int, sameStream bool) 
 			return
 		}
 		vw.room = rm
+		rm.offline = false
+		vw.status = "正在进入直播间…"
+		if !sameStream && line == 0 && vw.takeRoomAhead(ctx, rm) {
+			return
+		}
 	}
 	rm.offline = false
 	vw.status = "正在进入直播间…"
@@ -83,46 +265,88 @@ func (vw *videoWindow) loadRoom(ctx context.Context, line int, sameStream bool) 
 	if !sameStream || len(stream.URLs) == 0 {
 		stream, line = site.Stream{}, 0
 	}
+	fed := false
+	if len(stream.URLs) == 0 && detail == nil && !rm.fed {
+		// First gone to: the lines the feed brought, as MyDouyin plays
+		// them, the room read once it plays (readRoomDetail), not before.
+		if qs, q, st, ok := feedStream(vw.video, quality, pref); ok {
+			rm.qualities, rm.quality, rm.stream, rm.fed = qs, q, st, true
+			stream, fed = st, true
+			vw.readRoomDetail(rm) // meanwhile: a room gone off air is passed by without its lines timing out
+		}
+	}
 	go func() {
-		if len(stream.URLs) == 0 {
-			var err error
-			detail, qualities, quality, stream, err = roomStream(ctx, s, roomID, detail, qualities, quality, pref)
-			if err != nil {
+		for {
+			if len(stream.URLs) == 0 {
+				var err error
+				detail, qualities, quality, stream, err = roomStream(ctx, s, roomID, detail, qualities, quality, pref)
+				if err != nil {
+					vw.roomFailed(ctx, rm, err)
+					return
+				}
+				vw.update(func() {
+					if ctx.Err() == nil && vw.room == rm {
+						rm.detail, rm.qualities, rm.quality, rm.stream = detail, qualities, quality, stream
+						vw.startRoomChat(rm)
+					}
+				})
+			}
+			pl, i, err := openRoomLines(ctx, stream, line, func(i, n int) {
+				vw.update(func() { vw.status = fmt.Sprintf("正在连接直播（线路 %d/%d）…", i+1, n) })
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			if err == nil {
+				vw.update(func() {
+					if ctx.Err() != nil || vw.room != rm {
+						pl.Close()
+						return
+					}
+					vw.playRoom(rm, pl, i)
+				})
+				return
+			}
+			if !fed {
 				vw.roomFailed(ctx, rm, err)
 				return
 			}
-			vw.win.Update(func() {
-				if ctx.Err() == nil && vw.room == rm {
-					rm.detail, rm.qualities, rm.quality, rm.stream = detail, qualities, quality, stream
-					vw.startRoomChat(rm)
-				}
-			})
+			fed, stream, line = false, site.Stream{}, 0 // the feed's lines would not open: the room's
 		}
-		for i := line; i < len(stream.URLs); i++ {
-			vw.setStatus(fmt.Sprintf("正在连接直播（线路 %d/%d）…", i+1, len(stream.URLs)))
-			lctx, lcancel := context.WithTimeout(ctx, lineTimeout)
-			pl, err := openStream(lctx, stream.URLs[i], stream.Headers, true)
-			lcancel()
-			if ctx.Err() != nil {
-				if pl != nil {
-					pl.Close()
-				}
+	}()
+}
+
+// readRoomDetail reads the room playing from the feed's lines, for its
+// chat, how many watch and the qualities the bar picks from; found off air
+// before it plays, it is passed by as loadRoom would.
+func (vw *videoWindow) readRoomDetail(rm *swipeRoom) {
+	if rm.detail != nil || rm.reading {
+		return
+	}
+	rm.reading = true
+	s, roomID := rm.site, vw.video.LiveRoom
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		d, err := s.Detail(ctx, roomID)
+		var qs []site.Quality
+		if err == nil {
+			qs, err = s.Qualities(ctx, d)
+		}
+		vw.update(func() {
+			rm.reading = false
+			if errors.Is(err, site.ErrOffline) && vw.room == rm && vw.player == nil && vw.err == nil {
+				vw.stop()
+				vw.status = ""
+				vw.roomOffline(rm)
 				return
 			}
-			if err != nil {
-				log.Printf("%s room line %d: %v", vw.key, i+1, err)
-				continue
+			if err != nil || vw.room != rm || rm.detail != nil {
+				return // off air as it plays among others: the stream says so as it stops
 			}
-			vw.win.Update(func() {
-				if ctx.Err() != nil || vw.room != rm {
-					pl.Close()
-					return
-				}
-				vw.playRoom(rm, pl, i)
-			})
-			return
-		}
-		vw.roomFailed(ctx, rm, errors.New("所有线路都连不上"))
+			rm.detail, rm.qualities = d, qs
+			vw.startRoomChat(rm)
+		})
 	}()
 }
 
@@ -172,6 +396,9 @@ func (vw *videoWindow) playRoom(rm *swipeRoom, pl *streamPlayer, i int) {
 	}
 	vw.player, vw.status, vw.err = pl, "", nil
 	rm.line, rm.playedAt, rm.pausedAt = i, time.Now(), time.Time{}
+	if rm.detail == nil {
+		vw.readRoomDetail(rm)
+	}
 }
 
 // roomFailed shows err, or that the streamer is off air.
@@ -179,7 +406,7 @@ func (vw *videoWindow) roomFailed(ctx context.Context, rm *swipeRoom, err error)
 	if ctx.Err() != nil {
 		return
 	}
-	vw.win.Update(func() {
+	vw.update(func() {
 		if ctx.Err() != nil || vw.room != rm {
 			return
 		}
@@ -283,15 +510,26 @@ func (vw *videoWindow) pausePlayer() {
 	}
 }
 
-// roomPicture is the room's stream with its chat over it, or its card
-// while it opens, is off air or would not open.
+// roomPicture is the room's stream with its chat over it, its cover while
+// it opens, or its card when it is off air or would not open.
 func (vw *videoWindow) roomPicture(c *ui.Context) {
 	pl, rm := vw.player, vw.room
 	if pl == nil || rm == nil {
+		if vw.err == nil && (rm == nil || !rm.offline) {
+			// Opening, as a video does: its cover, which the swipe showed
+			// coming in, as MyDouyin's playbackCover, the wait said only if
+			// it lasts (stillView); the card is for what keeps it.
+			vw.stillView(c)
+			return
+		}
 		vw.liveCard(c)
 		return
 	}
 	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
+	if !pl.pictureShown() {
+		stagePoster(c, vw.video) // the layer has no picture yet: the cover, not its black
+		c.After(16 * time.Millisecond)
+	}
 	if err := pl.Err(); err != nil {
 		log.Printf("%s room line %d: %v", vw.key, rm.line+1, err)
 		vw.roomDropped(rm)
@@ -301,8 +539,8 @@ func (vw *videoWindow) roomPicture(c *ui.Context) {
 	rm.chat.view(c, dmHost{vw.app, vw.say})
 }
 
-// liveCard is the room's card on the stage while its stream opens: its
-// cover, the streamer, how many watch, and what keeps it.
+// liveCard is the room's card on the stage when its stream does not play:
+// its cover, the streamer, how many watch, and what keeps it.
 func (vw *videoWindow) liveCard(c *ui.Context) {
 	v := vw.video
 	rm := vw.room

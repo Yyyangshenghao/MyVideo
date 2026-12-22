@@ -38,6 +38,8 @@ type readyVideo struct {
 	cand   int
 	pl     *streamPlayer // nil while it opens
 	failed bool          // it would not open: going to it opens it anew
+	room   *swipeRoom    // a room on air opened ahead (swipelive.go): what it plays, its chat not read till gone to
+	at     time.Time     // when the room's stream opened: a live picture goes stale paused
 	cancel context.CancelFunc
 	then   func() // what the window gone to it meanwhile does once it opened, or failed
 }
@@ -128,29 +130,48 @@ func (vw *videoWindow) preloadNext() {
 		return
 	}
 	want := map[string]bool{}
-	var order []string
+	var order []vod.Video
+	live := vw.liveSite()
 	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
-		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].LiveRoom == "" && q.list.items[i].Pictures == 0 {
-			id := q.list.items[i].ID
-			want[id] = true
-			order = append(order, id)
+		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].Pictures == 0 &&
+			(q.list.items[i].LiveRoom == "" || live != nil) {
+			v := q.list.items[i]
+			want[v.ID] = true
+			order = append(order, v)
 		}
 	}
 	opening := false
+	var stale *swipeRoom
 	for id, r := range q.ready {
-		if !want[id] {
+		switch {
+		case !want[id]:
 			r.close()
 			delete(q.ready, id)
-		} else if r.pl == nil && !r.failed {
+		case r.pl == nil && !r.failed:
 			opening = true
+		case r.room != nil && r.pl != nil && time.Since(r.at) > liveStale:
+			// A room's picture paused this long is behind its live edge,
+			// and its segments gone from the proxy: opened anew from the
+			// lines it read, it shows what is on air as it is gone to.
+			r.close()
+			delete(q.ready, id)
+			stale = r.room
 		}
 	}
 	if opening {
 		return // one at a time: the one playing needs the network too
 	}
-	for _, id := range order {
-		if q.ready[id] == nil {
-			vw.open(q, id)
+	for _, v := range order {
+		if q.ready[v.ID] == nil {
+			if v.LiveRoom != "" {
+				var prev *swipeRoom
+				if stale != nil && stale.id == v.ID {
+					prev = stale
+				}
+				vw.openRoomAhead(q, v, live, prev)
+			} else {
+				vw.open(q, v.ID)
+			}
 			return
 		}
 	}

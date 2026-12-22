@@ -493,7 +493,8 @@ func TestLinks(t *testing.T) {
 // 推荐's rooms on air are left out unless the app asks for them; ended
 // rooms never come.
 func TestLiveInFeed(t *testing.T) {
-	room := dy.Video{ID: "live:7", Desc: "唱歌", Author: "主播", Cover: "c", Live: &dy.Live{RoomID: "7", WebRID: "123", Viewers: "1.2万"}}
+	room := dy.Video{ID: "live:7", Desc: "唱歌", Author: "主播", Cover: "c", Live: &dy.Live{RoomID: "7", WebRID: "123", Viewers: "1.2万",
+		Streams: []dy.LiveStream{{Name: "原画", URL: "o.m3u8", FLV: "o.flv", BackupURL: "o2.m3u8"}, {Name: "标清"}}}}
 	ended := dy.Video{ID: "live:8", Live: &dy.Live{RoomID: "8", WebRID: "456", Ended: true}}
 	f := &fake{feed: []dy.Video{clip("1"), room, ended}}
 	p := newProvider(f)
@@ -510,6 +511,10 @@ func TestLiveInFeed(t *testing.T) {
 	got := pg.Videos[1]
 	if got.LiveRoom != "123" || got.Title != "唱歌" || got.Reason != "1.2万人在看" || got.Author.Name != "主播" {
 		t.Errorf("room %+v", got)
+	}
+	// Its streams come with it, FLV first, so that it plays at once.
+	if ls := got.LiveStreams; len(ls) != 1 || ls[0].Name != "原画" || strings.Join(ls[0].URLs, " ") != "o.flv o.m3u8 o2.m3u8" || ls[0].Headers["Referer"] == "" {
+		t.Errorf("streams %+v", ls)
 	}
 	if pg.Videos[0].LiveRoom != "" {
 		t.Error("a video has a room")

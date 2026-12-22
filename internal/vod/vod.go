@@ -38,6 +38,10 @@ type Video struct {
 	// LiveRoom is, for a room on air a feed brought (FeedFilterer), the
 	// room's ID on the platform's live site, where it plays; "" for a video.
 	LiveRoom string
+	// LiveStreams are, for a room on air, its streams as the feed brought
+	// them, finest first, so that it plays without reading the room first;
+	// nil when the feed brings none.
+	LiveStreams []LiveStream
 	// Pictures is, for a 图文 post (Detail.Album), how many pictures it
 	// has; 0 for a video.
 	Pictures int
@@ -621,4 +625,12 @@ type Auth interface {
 	LoginQR(ctx context.Context) (QR, error)
 	PollQR(ctx context.Context, key string) (QRState, error)
 	Logout(ctx context.Context) error
+}
+
+// LiveStream is a quality of a room on air as a feed brings it: its lines,
+// the one to try first first, and the headers they want.
+type LiveStream struct {
+	Name    string
+	URLs    []string
+	Headers map[string]string
 }

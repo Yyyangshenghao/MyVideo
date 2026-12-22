@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"myvideo/internal/media"
 	"myvideo/internal/site"
 	"myvideo/internal/vod"
 )
@@ -27,8 +29,9 @@ func (p detailCounter) Detail(context.Context, string) (*vod.Detail, error) {
 }
 func (p detailCounter) SetFeedFilter(f vod.FeedFilter) { *p.filter = f }
 
-// A room on air in a swipe list shows its card: nothing reads it as a
-// video, neither as it shows nor ahead of it.
+// A room on air in a swipe list is not a video: nothing reads it as one,
+// neither as it shows nor ahead of it (a platform without live rooms
+// opens none ahead).
 func TestLiveRoomInSwipeIsNotAVideo(t *testing.T) {
 	n, f := 0, vod.FeedFilter{}
 	st := &vodState{p: detailCounter{fakeVOD{id: "douyin"}, &n, &f}}
@@ -39,7 +42,7 @@ func TestLiveRoomInSwipeIsNotAVideo(t *testing.T) {
 	if n != 0 || vw.status != "" || vw.player != nil {
 		t.Fatalf("the room was read as a video: %d reads, status %q", n, vw.status)
 	}
-	// Playing the video before it, the room is not opened ahead.
+	// Playing the video before it, the room is not read as a video ahead.
 	pl := fakePlayer(true)
 	pl.paused = false
 	vw.video, vw.player, vw.swipe.idx = vod.Video{ID: "v1"}, pl, 0
@@ -258,4 +261,226 @@ func TestRoomsReadAtNoted(t *testing.T) {
 	if _, ok := l.roomsAt["live:2"]; !ok || len(l.roomsAt) != 1 {
 		t.Fatalf("noted %v", l.roomsAt)
 	}
+}
+
+// openedLive opens every line as a stream whose picture moves at once.
+func openedLive(t *testing.T) *int {
+	n := 0
+	old := liveOpener
+	liveOpener = func(context.Context, string, media.StreamOptions) (*streamPlayer, error) {
+		n++
+		return &streamPlayer{live: &fakeLive{pos: time.Second}}, nil
+	}
+	t.Cleanup(func() { liveOpener = old })
+	return &n
+}
+
+// aheadWindow is a swipe page playing a video, a room on air next.
+func aheadWindow(s site.Site) (*videoWindow, postQueue) {
+	q := make(postQueue, 64)
+	a := &App{platforms: []*platform{{id: "douyin", live: s}}}
+	room := vod.Video{ID: "live:7", Title: "唱歌", LiveRoom: "123"}
+	l := fixedList([]vod.Video{{ID: "v1"}, room})
+	pl := fakePlayer(true)
+	pl.paused = false
+	n, f := 0, vod.FeedFilter{}
+	vw := &videoWindow{app: a, st: &vodState{p: detailCounter{fakeVOD{id: "douyin"}, &n, &f}}, key: "k", video: l.items[0],
+		volume: 1, speed: 1, ctx: context.Background(), player: pl, embed: &swipePane{}, post: q.post,
+		swipe: &swipeQueue{list: l, ready: map[string]*readyVideo{}}}
+	return vw, q
+}
+
+// The room after the video playing is opened ahead, paused on its first
+// picture in the one slot kept ahead, so that swiping to it plays its
+// stream at once rather than its card loading; its chat waits till then.
+func TestRoomOpenedAhead(t *testing.T) {
+	opened := openedLive(t)
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.preloadNext()
+	var r *readyVideo
+	q.until(t, "opened the room ahead", func() bool { r = vw.swipe.ready["live:7"]; return r != nil && r.pl != nil })
+	if len(vw.swipe.ready) != 1 || !r.pl.Paused() || r.room.chatCancel != nil || *opened != 1 {
+		t.Fatalf("ready %v paused %v chat %v opened %d", vw.swipe.ready, r.pl.Paused(), r.room.chatCancel != nil, *opened)
+	}
+	ahead := r.pl
+	vw.show(1)
+	if vw.player != ahead || ahead.Paused() || vw.status != "" || vw.room == nil || vw.room.detail == nil || vw.room.playedAt.IsZero() {
+		t.Fatalf("not handed over: player %v status %q room %+v", vw.player == ahead, vw.status, vw.room)
+	}
+	if s.count(&s.details) != 1 || s.count(&s.streams) != 1 || *opened != 1 || len(vw.swipe.ready) != 0 {
+		t.Fatalf("read anew: %d details %d streams %d opened", s.count(&s.details), s.count(&s.streams), *opened)
+	}
+}
+
+// Swiped to while it still opens, the room is waited for, not opened twice.
+func TestRoomAheadWaitedFor(t *testing.T) {
+	opened := openedLive(t)
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.preloadNext()
+	vw.show(1)
+	if vw.player != nil {
+		t.Fatal("played before it opened")
+	}
+	q.until(t, "played the room opened ahead", func() bool { return vw.player != nil })
+	if *opened != 1 || s.count(&s.details) != 1 || vw.room.playedAt.IsZero() {
+		t.Fatalf("opened %d, %d details", *opened, s.count(&s.details))
+	}
+}
+
+// A room opened ahead a while, paused behind its live edge, is opened anew
+// from the lines it read, so that it shows what is on air.
+func TestStaleRoomAheadReopened(t *testing.T) {
+	opened := openedLive(t)
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.preloadNext()
+	q.until(t, "opened the room ahead", func() bool { r := vw.swipe.ready["live:7"]; return r != nil && r.pl != nil })
+	old := vw.swipe.ready["live:7"]
+	old.at = time.Now().Add(-liveStale - time.Second)
+	oldPl := old.pl
+	vw.preloadNext()
+	if !oldPl.closed {
+		t.Fatal("the stale stream is kept")
+	}
+	q.until(t, "opened it anew", func() bool { r := vw.swipe.ready["live:7"]; return r != nil && r != old && r.pl != nil })
+	if *opened != 2 || s.count(&s.details) != 1 || s.count(&s.streams) != 1 || len(vw.swipe.ready) != 1 {
+		t.Fatalf("opened %d, %d details %d streams", *opened, s.count(&s.details), s.count(&s.streams))
+	}
+}
+
+// A room opening shows its cover, as a video opening does and as the swipe
+// showed it coming in, not a card saying it is being entered: the wait is
+// said only once it lasts. Off air, it keeps its card.
+func TestRoomOpeningShowsCover(t *testing.T) {
+	vw, _ := roomWindow()
+	vw.player.Close()
+	vw.player, vw.status = nil, "正在进入直播间…"
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Box(c).Fill().Children(func() { vw.picture(c) })
+	}, hudTestW, 720)
+	tt.Frame()
+	if tt.HasText("正在进入直播间…") || tt.HasText("主播") {
+		t.Fatal("a room opening shows its card at once")
+	}
+	vw.room.offline = true
+	tt.Frame()
+	if !tt.HasText("直播已结束") {
+		t.Fatal("a room off air lost its card")
+	}
+}
+
+// openedLines opens the lines but those failing, as a stream whose picture
+// moves at once, noting each tried and how long it was given; hang lines
+// wait till given up on.
+type openedLines struct {
+	mu      sync.Mutex
+	failing map[string]bool
+	hang    bool
+	tried   []string
+	given   []time.Duration
+}
+
+func useOpenedLines(t *testing.T, failing ...string) *openedLines {
+	f := &openedLines{failing: map[string]bool{}}
+	for _, u := range failing {
+		f.failing[u] = true
+	}
+	old := liveOpener
+	liveOpener = func(ctx context.Context, u string, _ media.StreamOptions) (*streamPlayer, error) {
+		f.mu.Lock()
+		f.tried = append(f.tried, u)
+		if d, ok := ctx.Deadline(); ok {
+			f.given = append(f.given, time.Until(d))
+		}
+		fail, hang := f.failing[u], f.hang
+		f.mu.Unlock()
+		if hang {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		if fail {
+			return nil, errors.New("连不上")
+		}
+		return &streamPlayer{live: &fakeLive{pos: time.Second}}, nil
+	}
+	t.Cleanup(func() { liveOpener = old })
+	return f
+}
+
+func (f *openedLines) triedSoFar() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.tried, " ")
+}
+
+// feedRoom is a room as Douyin's feed brings it, with its streams.
+var feedRoom = vod.Video{ID: "live:7", Title: "唱歌", LiveRoom: "123", LiveStreams: []vod.LiveStream{
+	{Name: "原画", URLs: []string{"f1", "f2"}}, {Name: "标清", URLs: []string{"s1"}}}}
+
+// A room the feed brought with its streams plays from them, as MyDouyin
+// does, the room read only once it plays: for its chat and the qualities.
+func TestFeedRoomPlaysFromItsStreams(t *testing.T) {
+	lines := useOpenedLines(t)
+	s := &lineSite{}
+	vw, q := aheadWindow(s)
+	vw.swipe.list.items[1] = feedRoom
+	vw.preloadNext()
+	q.until(t, "opened the room ahead", func() bool { r := vw.swipe.ready["live:7"]; return r != nil && r.pl != nil })
+	if s.count(&s.details) != 0 || lines.triedSoFar() != "f1" {
+		t.Fatalf("read the room first: %d details, tried %s", s.count(&s.details), lines.triedSoFar())
+	}
+	vw.show(1)
+	if vw.player == nil || vw.room.quality != "原画" {
+		t.Fatalf("not played: %+v", vw.room)
+	}
+	q.until(t, "read the room as it played", func() bool { return vw.room.detail != nil })
+	if s.count(&s.details) != 1 || s.count(&s.streams) != 0 || len(vw.room.qualities) != 1 || vw.room.qualities[0].Data != nil {
+		t.Fatalf("%d details %d streams, qualities %+v", s.count(&s.details), s.count(&s.streams), vw.room.qualities)
+	}
+}
+
+// The feed's streams not opening, the room is read and its own played.
+func TestFeedStreamsFailRoomRead(t *testing.T) {
+	lines := useOpenedLines(t, "f1", "f2")
+	s := &lineSite{}
+	rm, pl, line := prepareRoom(context.Background(), s, feedRoom, nil, "最高")
+	if pl == nil || rm.detail == nil || line != 0 || lines.triedSoFar() != "f1 f2 l1" {
+		t.Fatalf("pl %v detail %v line %d tried %s", pl != nil, rm != nil && rm.detail != nil, line, lines.triedSoFar())
+	}
+}
+
+// Each line but the last gives way after swipeLineTimeout, as MyDouyin's do.
+func TestRoomLinesGiveWaySooner(t *testing.T) {
+	lines := useOpenedLines(t, "a", "b", "c")
+	_, _, err := openRoomLines(context.Background(), site.Stream{URLs: []string{"a", "b", "c"}}, 0, nil)
+	if err == nil || len(lines.given) != 3 {
+		t.Fatalf("err %v given %v", err, lines.given)
+	}
+	for i, g := range lines.given {
+		want := swipeLineTimeout
+		if i == 2 {
+			want = lineTimeout
+		}
+		if g > want || g < want-time.Second {
+			t.Errorf("line %d given %v, want %v", i+1, g, want)
+		}
+	}
+}
+
+// A room the feed brought gone off air is passed by as soon as it is read,
+// which it is as its streams open, not once they time out.
+func TestFeedRoomOffAirPassedBy(t *testing.T) {
+	lines := useOpenedLines(t)
+	lines.hang = true
+	s := &lineSite{offline: true}
+	vw, q := aheadWindow(s)
+	gone := vod.Video{ID: "live:9", LiveRoom: "9"}
+	vw.swipe.list = fixedList([]vod.Video{{ID: "v1"}, feedRoom, gone})
+	vw.player.Close()
+	vw.player = nil
+	vw.show(1)
+	q.until(t, "passed the room by", func() bool { return vw.swipe.idx == 2 })
 }

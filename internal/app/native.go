@@ -68,8 +68,11 @@ func (s *nativeSurface) begin(w *mygo.Window) {
 }
 
 func (s *nativeSurface) end() {
-	if p := s.prev; p != nil && p != s.player && p.layer != nil && s.win != nil {
-		p.layer.Hide(s.win.NativeHandle())
+	if p := s.prev; p != nil && p != s.player && p.layer != nil {
+		p.placedAt = time.Time{} // shown again, it settles again (pictureShown)
+		if s.win != nil {
+			p.layer.Hide(s.win.NativeHandle())
+		}
 	}
 	s.prev = nil
 }
@@ -101,11 +104,15 @@ func (s *nativeSurface) picture(c *ui.Context, p *streamPlayer, quiet bool) ui.E
 		}
 		// MyGo paints in zoomed content coordinates; the layer is in window points.
 		pts := func(r ui.Rect) ui.Rect { return ui.Rect{X: r.X * zoom, Y: r.Y * zoom, W: r.W * zoom, H: r.H * zoom} }
+		coming := p.placedAt.IsZero() || !layer.VisibleIn(win.NativeHandle())
 		if err := layer.PlaceIn(win.NativeHandle(), pts(r), pts(clip), false, 0, 0); err != nil {
 			p.fallback(err)
 			s.player = nil
 			win.Invalidate()
 			return
+		}
+		if coming { // attached or shown again: its picture comes a while after (layerSettle)
+			p.placedAt = time.Now()
 		}
 		// The hole is where the box was the frame before (fillAround), and
 		// the layer's view takes the window's new size a while after it (full

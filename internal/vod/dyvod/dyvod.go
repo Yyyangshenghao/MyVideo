@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -477,7 +478,32 @@ func liveVideo(v dy.Video) vod.Video {
 		reason = v.Live.Viewers + "人在看"
 	}
 	return vod.Video{ID: v.ID, Title: t, Cover: v.Cover, Author: vod.Author{ID: v.AuthorID, Name: v.Author, Avatar: v.Avatar},
-		Reason: reason, LiveRoom: v.Live.WebRID}
+		Reason: reason, LiveRoom: v.Live.WebRID, LiveStreams: liveStreams(v.Live)}
+}
+
+// liveHeaders are what Douyin's live CDN wants.
+var liveHeaders = map[string]string{
+	"Referer":    "https://live.douyin.com/",
+	"User-Agent": "Mozilla/5.0",
+}
+
+// liveStreams are a room's qualities as the feed brought them, each's FLV
+// first, as MyDouyin plays them: nearer the live edge, and quicker to show
+// (from the CDN's cached keyframe); then its HLS, then the backups.
+func liveStreams(l *dy.Live) []vod.LiveStream {
+	var out []vod.LiveStream
+	for _, st := range l.Streams {
+		var urls []string
+		for _, u := range []string{st.FLV, st.URL, st.BackupFLV, st.BackupURL} {
+			if u != "" && !slices.Contains(urls, u) {
+				urls = append(urls, u)
+			}
+		}
+		if st.Name != "" && len(urls) > 0 {
+			out = append(out, vod.LiveStream{Name: st.Name, URLs: urls, Headers: liveHeaders})
+		}
+	}
+	return out
 }
 
 // title is a description's first line, or 无标题.
