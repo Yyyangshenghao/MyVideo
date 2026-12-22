@@ -59,13 +59,20 @@ func liveAuthorWindow() *videoWindow {
 }
 
 // The rail's avatar of an uploader on air is marked so, in place of the +
-// that follows, and takes you to their room, as their page beside does.
+// that follows, but a click on it opens their page as on anyone's; only
+// there does their avatar take you to their room.
 func TestRailAvatarOnAir(t *testing.T) {
 	got := enteredRooms(t)
 	vw := liveAuthorWindow()
+	vw.sidebar = false // their page read but closed
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(appTheme)
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { vw.stage(c); vw.side_(c) })
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			vw.stage(c)
+			if vw.sidebar {
+				vw.side_(c)
+			}
+		})
 	}, hudTestW, 720)
 	tt.Frame()
 	tt.Move(hudTestW/3, 360) // the HUD shows
@@ -74,13 +81,50 @@ func TestRailAvatarOnAir(t *testing.T) {
 	if _, ok := tt.Find("关注作者"); ok {
 		t.Error("the + to follow over the 直播 tag")
 	}
-	for _, label := range []string{"作者 正在直播，进入直播间", "正在直播，进入直播间"} {
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%v among %q", err, tt.Texts())
-		}
-		tt.Frame()
+	if err := tt.Click("作者 正在直播，进入主页"); err != nil {
+		t.Fatalf("%v among %q", err, tt.Texts())
 	}
-	if len(*got) != 2 || (*got)[0] != "huya/123" || (*got)[1] != "huya/123" {
+	tt.Frame()
+	if len(*got) != 0 {
+		t.Fatalf("the rail's avatar entered %q", *got)
+	}
+	if vw.author == nil || vw.author.id != "u" || !vw.sidebar {
+		t.Fatal("the rail's avatar did not open their page")
+	}
+	tt.Frame()
+	if err := tt.Click("正在直播，进入直播间"); err != nil {
+		t.Fatalf("%v among %q", err, tt.Texts())
+	}
+	if len(*got) != 1 || (*got)[0] != "huya/123" {
 		t.Errorf("entered %q", *got)
+	}
+}
+
+// The row under a video marks its uploader on air, but a click on their
+// avatar opens their page, as on the rest of the row.
+func TestAuthorRowOnAir(t *testing.T) {
+	got := enteredRooms(t)
+	vw := liveAuthorWindow()
+	vw.sidebar = false
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Column(c).Width(360).Children(func() { vw.authorRow(c, vw.detail) })
+	}, 360, 120)
+	tt.Frame()
+	if !tt.HasText("直播") {
+		t.Errorf("not marked on air among %q", tt.Texts())
+	}
+	if _, ok := tt.Find("正在直播，进入直播间"); ok {
+		t.Error("the row's avatar still a way into their room")
+	}
+	if err := tt.Click("作者主页"); err != nil {
+		t.Fatalf("%v among %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if len(*got) != 0 {
+		t.Errorf("entered %q", *got)
+	}
+	if !vw.sidebar {
+		t.Error("the row did not open their page")
 	}
 }

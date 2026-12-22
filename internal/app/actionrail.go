@@ -165,8 +165,8 @@ func (vw *videoWindow) bump(d **vod.Detail, field func(*vod.Stats) *int64, up bo
 
 // railAvatar is the author's round avatar, size wide, ringed in white,
 // with the red + that follows them over its bottom until they are followed;
-// while they are on air, marked so instead (onAirMark), a click taking
-// you to their room.
+// while they are on air, marked so instead (onAirMark), a click still
+// opening their page, where their avatar takes you to their room.
 func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Relation, ready bool, needLogin func() bool, size float32) {
 	vw.loadUploader(author)
 	var pr *vod.Profile
@@ -182,7 +182,7 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 	ui.Box(c.Key("rail-author")).Size(size, h).Shrink(0).Margin(0, 0, 2, 0).Children(func() {
 		tip := author.Name
 		if pr != nil {
-			tip = author.Name + " 正在直播，进入直播间"
+			tip = author.Name + " 正在直播，进入主页"
 		}
 		a := ui.ButtonBase(c.Key("rail-avatar")).Absolute().Top(0).Left(0).Size(size, size).Radius(size/2).Clip().
 			Background(ui.RGBA(255, 255, 255, 0.18)).Border(2, colOnMedia).Center().FocusRing(false).Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
@@ -199,11 +199,7 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 			ui.Box(c).Absolute().Top(0).Left(0).Size(size, size).IgnoreInput(true).Children(func() { onAirMark(c, size) })
 		}
 		if a.Clicked() {
-			if pr != nil {
-				vw.app.watchOnAir(vw.st.p.ID(), pr)
-			} else {
-				vw.openAuthor(author)
-			}
+			vw.openAuthor(author)
 		}
 		if !canFollow {
 			return

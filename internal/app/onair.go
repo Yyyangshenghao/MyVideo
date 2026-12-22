@@ -12,7 +12,9 @@ import (
 
 // An uploader on air now shows it on their avatar, after Douyin's: a ring
 // in colLive around it, another swelling out of it and fading, and 直播
-// on a red tag over its foot; a click on it takes you to their room.
+// on a red tag over its foot. On their page a click on it takes you to
+// their room; elsewhere (the rail, the row under a video) it only tells,
+// a click there opening their page as on anyone's.
 
 // enterRoom opens a live room; tests, which open no windows, replace it.
 var enterRoom = (*App).openRoom
@@ -56,14 +58,20 @@ func onAirAvatar(c *ui.Context, key string, onAir func(), size float32, face fun
 	}
 	b := ui.ButtonBase(c.Key(key)).Size(size, size).Shrink(0).Radius(size / 2).FocusRing(false).Cursor(ui.CursorPointer).
 		Label("正在直播，进入直播间").Tooltip("正在直播，进入直播间")
-	b.Children(func() {
+	b.Children(func() { onAirFace(c, size, face) })
+	if b.Clicked() {
+		onAir()
+	}
+}
+
+// onAirFace is the avatar face draws, size wide, breathing and marked on
+// air, taking no clicks of its own.
+func onAirFace(c *ui.Context, size float32, face func()) {
+	ui.Box(c).Size(size, size).Shrink(0).IgnoreInput(true).Children(func() {
 		s := onAirBreath(c)
 		ui.Box(c).Size(size, size).Scale(s, s).Children(face)
 		onAirMark(c, size)
 	})
-	if b.Clicked() {
-		onAir()
-	}
 }
 
 // The on-air mark's motion, all on one clock so its parts keep time: the
