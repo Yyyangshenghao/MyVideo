@@ -24,7 +24,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-latest
+    # Intel: macos-latest is arm64, whose runners were out of capacity for
+    # 0.3.0. There is no cgo, so either builds every platform.
+    runs-on: macos-15-intel
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
