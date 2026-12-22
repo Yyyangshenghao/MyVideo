@@ -6,7 +6,7 @@
 
 - Go 版本以 `go.mod` 为准。MyGo 的命令行是 Go tool（`go tool mygo …`），不用另装。
 - MyGo 用的是 MyDouyin 同款 fork（`go.mod` 的 `replace github.com/egoist/mygo => github.com/margbug01/mygo …`），带 D3D11 / Media Foundation 的视频修复和 `internal/media` 读的画面计数。升级时两边一起换。
-- 没有 cgo，任何平台都能交叉编译其他平台；打 .dmg 需要 macOS，打 Windows 安装包需要 NSIS（`brew install makensis`）。
+- 没有 cgo，任何平台都能交叉编译其他平台；打 .dmg 需要 macOS，打 Windows 安装包需要 NSIS（`brew install makensis`），打 AppImage 需要 mksquashfs（`brew install squashfs`）。
 
 ## 运行
 
@@ -33,6 +33,8 @@ internal/devtools       开发监控插件，只在开发版编译
 cmd/sitecheck           命令行调站点接口，检查接口是否还能用
 scripts/icon.go         由 resources/icon.png 生成各尺寸图标
 scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
+scripts/package.sh      把 mygo build 的产物收成发版文件，加上便携版、macOS zip、AppImage 和 SHA256SUMS
+scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 ```
 
 `internal/app` 的主要文件：
@@ -53,6 +55,7 @@ scripts/sync-mydouyin.sh  从 MyDouyin 重新复制 vendored 包
 | 主题与通用控件 | `theme.go`（颜色 token、`iconPill` 等）、窗口框 `chrome.go` |
 | 开发监控接入 | `devhooks.go`、`devtools_on.go` / `devtools_off.go` |
 | 内存 | Go 的 GC 力度 `gc.go`（GOGC 默认 50，环境变量 `GOGC` 可覆盖） |
+| 便携版 | `portable.go`（Windows 版 exe 旁有 `portable.txt` 时，数据都存到旁边的 `data`） |
 | 其他 | 链接解析 `links.go`、托盘 `tray.go`、快捷键 `hotkeys.go`、日志 `applog.go`、错误文案 `errors.go` |
 
 ## UI 约定
@@ -110,17 +113,19 @@ go build ./... && go test -short ./...
 
 ## CI
 
-`.github/workflows/ci.yml`：每次推送在 Linux、Windows 上跑 gofmt（Linux）、go vet、mygo vet、`go test -short`；Linux 还交叉 vet macOS 和 release 构建（`-tags mygo_nodownload,mygo_noinspector`）。macOS 只在 Actions › CI › Run workflow 手动触发时跑。只改文档（`*.md`、LICENSE、NOTICE）不触发。
+`.github/workflows/ci.yml`：每次推送在 Linux、Windows 上跑 gofmt（Linux）、go vet、mygo vet、`go test -short`；Linux 还交叉 vet macOS 和 release 构建（`-tags mygo_nodownload,mygo_noinspector`），并打一个 AppImage 检查能解开。macOS 只在 Actions › CI › Run workflow 手动触发时跑。只改文档（`*.md`、LICENSE、NOTICE）不触发。
 
 ## 打包与发版
 
 本地打包：
 
 ```bash
-go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
+export LC_ALL=en_US.UTF-8   # shell 没设 UTF-8 locale 时 makensis 会崩（bad_alloc）
+go tool mygo build -platform darwin/universal,darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
+scripts/package.sh dist
 ```
 
-产物在 `build.noindex/<平台>/`：macOS 是 .app 和 .dmg（ad hoc 签名，未公证），Windows 是 `MyVideo.exe` 和 NSIS 安装包 `myvideo-setup-<版本>-<架构>.exe`，Linux 是 tar.gz、deb、rpm。图标改 `resources/icon.png` 后跑 `go run scripts/icon.go`。
+产物在 `build.noindex/<平台>/`：macOS 是 .app 和 .dmg（ad hoc 签名，未公证），Windows 是 `MyVideo.exe` 和 NSIS 安装包 `myvideo-setup-<版本>-<架构>.exe`，Linux 是 tar.gz、deb、rpm。`scripts/package.sh` 把它们收到 `dist/`（必须为空），再加上 Windows 便携版 zip、macOS 通用版 dmg 和 zip、AppImage。AppImage 的 runtime 固定到带日期的版本并校验 SHA-256，升级时在 `scripts/appimage.sh` 里两处一起改。新的数据或缓存路径必须经 `dataDir` 或 `portableDir`，否则便携版会写到系统目录（`portable_test.go` 检查）；例外是 MyGo 自己的着色器缓存 `%LOCALAPPDATA%\MyGo`。图标改 `resources/icon.png` 后跑 `go run scripts/icon.go`。
 
 发版流程：
 
@@ -129,10 +134,10 @@ go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm
    ```bash
    git tag -a v0.2.3 -F notes.md && git push origin master v0.2.3
    ```
-3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，在 macOS runner 上打 macOS（arm64、amd64）、Windows（amd64、arm64）、Linux（amd64、arm64）的包，把 .dmg、安装包、deb、rpm、tar.gz 和 SHA256SUMS 发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑。
+3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，在 macOS runner 上打 macOS（arm64、amd64）、Windows（amd64、arm64）、Linux（amd64、arm64）的包，用 `scripts/package.sh` 收好所有文件和 SHA256SUMS，发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑。
 
 ## 更新检查与杀软误报
 
-应用内更新**只检查、不安装**（`update.go`）：读 GitHub 最新 Release，版本更新时标题栏出现按钮；点下载后把本平台安装包的直链交给浏览器（Windows 是 setup.exe，macOS 是 .dmg，Linux 打开 Release 页面），由用户自己运行安装。没有版本号的构建（`go run`）不检查。
+应用内更新**只检查、不安装**（`update.go`）：读 GitHub 最新 Release，版本更新时标题栏出现按钮；点下载后把本平台安装包的直链交给浏览器（Windows 是 setup.exe，便携版是便携版 zip，macOS 是 .dmg，Linux 打开 Release 页面），由用户自己运行安装。没有版本号的构建（`go run`）不检查。
 
 不要重新启用 `mygo.json` 的 `updates`（MyGo 自更新）。0.2.2 启用后，未签名的 exe 因为包含"下载并替换自身"的原生代码，被 Windows Defender 报为 `Trojan:Win32/Bearfoos.B!ml`；去掉后就不再报。只有给 Windows 包做了代码签名，才值得重新考虑。发版后如果被误报，到 https://www.microsoft.com/wdsi/filesubmission 提交误报。

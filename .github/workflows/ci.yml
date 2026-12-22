@@ -58,3 +58,15 @@ jobs:
       # -short leaves out the tests that reach the sites.
       - name: go test
         run: go test -short ./...
+
+      # A release makes the AppImages on macOS, where they cannot run: here
+      # one is made and unpacks itself, the app and its icon in it.
+      - name: AppImage
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y squashfs-tools
+          go tool mygo build -platform linux/amd64
+          image=$(scripts/appimage.sh amd64 "$RUNNER_TEMP/dist")
+          cd "$RUNNER_TEMP" && "$image" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun && test -s squashfs-root/.DirIcon
+          file -L squashfs-root/AppRun | grep 'ELF 64-bit.*x86-64'

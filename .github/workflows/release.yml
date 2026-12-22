@@ -49,26 +49,24 @@ jobs:
             echo "tag $TAG does not match mygo.json version $version"; exit 1
           fi
 
-      - name: Install NSIS
-        run: brew install makensis
+      # NSIS for the Windows installers, mksquashfs for the AppImages.
+      - name: Install packaging tools
+        run: brew install makensis squashfs
 
       - name: go test
         run: go test -short ./...
 
       - name: Build
-        run: go tool mygo build -platform darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
+        run: go tool mygo build -platform darwin/universal,darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
 
-      # The installers and archives, with their SHA-256 sums.
+      # The installers and archives, the portable zips and AppImages, with
+      # their SHA-256 sums.
+      - name: Package
+        run: scripts/package.sh dist
+
       - name: Publish
         run: |
-          mkdir dist
-          cp build.noindex/darwin-*/*.dmg \
-             build.noindex/windows-*/*-setup-*.exe \
-             build.noindex/linux-*/*.deb build.noindex/linux-*/*.rpm \
-             build.noindex/linux-*/*.tar.gz dist/
           cd dist
-          shasum -a 256 * > SHA256SUMS
-          cat SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" * --clobber
           else

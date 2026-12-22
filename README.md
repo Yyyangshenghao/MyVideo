@@ -31,13 +31,19 @@
 |---|---|
 | macOS（Apple 芯片） | `myvideo-<版本>-arm64.dmg` |
 | macOS（Intel） | `myvideo-<版本>-amd64.dmg` |
-| Windows（x64 / ARM64） | `myvideo-setup-<版本>-amd64.exe` / `-arm64.exe` |
-| Linux（x64 / ARM64） | `.deb` / `.rpm` / `.tar.gz` |
+| macOS（通用，两种芯片都能用，体积更大） | `myvideo-<版本>-universal.dmg` / `myvideo-<版本>-macos-universal.zip` |
+| Windows 安装版（x64 / ARM64） | `myvideo-setup-<版本>-amd64.exe` / `-arm64.exe` |
+| Windows 便携版（x64 / ARM64） | `myvideo-<版本>-windows-amd64-portable.zip` / `-arm64-portable.zip` |
+| Linux（x64 / ARM64） | `.AppImage` / `.deb` / `.rpm` / `.tar.gz` |
 
 > [!NOTE]
 > macOS 包未经公证，首次打开时需在「系统设置 › 隐私与安全性」里允许。Windows 安装包未签名，SmartScreen 可能提示，选「仍要运行」。
 >
 > 「设置 › 关于」可检查更新：有新版本时会在浏览器里下载安装包，运行后覆盖安装。
+>
+> Windows 便携版解压即用，登录、设置和缓存都在旁边的 `data` 文件夹里；更新时用新版 zip 覆盖原文件夹。`data` 含登录信息，不要发给别人。
+>
+> AppImage 加执行权限后直接运行，但仍使用系统的 GTK 3、WebKitGTK 和 GStreamer，没有的话先用包管理器安装。
 
 ## 功能
 
