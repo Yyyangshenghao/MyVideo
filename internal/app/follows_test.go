@@ -104,6 +104,13 @@ func TestFollowItems(t *testing.T) {
 func TestWatchLog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.json")
 	l := loadWatchLog(path)
+	t.Cleanup(func() { // before the folder goes: its writer is done with it
+		for writing := true; writing; time.Sleep(time.Millisecond) {
+			l.mu.Lock()
+			writing = l.writing
+			l.mu.Unlock()
+		}
+	})
 	l.note(watchEntry{Platform: "bilibili", ID: "BV1", Title: "a", Cover: "c"})
 	l.note(watchEntry{Live: true, Platform: "huya", ID: "1", Title: "room"})
 	l.note(watchEntry{Platform: "bilibili", ID: "BV1", Part: "p2", Pos: time.Minute, Dur: 10 * time.Minute})

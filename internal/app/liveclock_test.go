@@ -267,14 +267,28 @@ func TestClockedLivePlayLooksAtOnce(t *testing.T) {
 	l := newClockedLive(src)
 	defer l.Close()
 	l.Pause()
-	time.Sleep(clockIdleEvery + 20*time.Millisecond) // in the paused looks' wait
-	l.Play()
-	at := l.Position()
-	deadline := time.Now().Add(clockIdleEvery / 2)
-	for l.Position() == at {
-		if time.Now().After(deadline) {
-			t.Fatalf("clock still at %v %v after Play", at, clockIdleEvery/2)
+	// Just into the paused looks' wait: one has come, and is over.
+	_, was := src.counts()
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		_, g := src.counts()
+		time.Sleep(40 * time.Millisecond)
+		if _, now := src.counts(); g > was && now == g {
+			was = g
+			break
 		}
-		time.Sleep(2 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatal("no look while paused")
+		}
+	}
+	l.Play()
+	time.Sleep(clockIdleEvery / 3) // the wait has longer to go
+	if _, g := src.counts(); g == was {
+		t.Fatalf("no look %v after Play", clockIdleEvery/3)
+	}
+	at := l.Position()
+	for deadline := time.Now().Add(5 * time.Second); l.Position() == at; time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("clock still at %v", at)
+		}
 	}
 }

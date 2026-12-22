@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
+
 	"myvideo/internal/site"
 )
 
@@ -75,8 +77,11 @@ func TestFlyingEmotes(t *testing.T) {
 	if len(rich.emotes) != 1 || rich.emotes[0].url != "u/dog" || rich.emotes[0].r.W != danmakuSize*emoteScale || rich.emotes[0].r.X <= 0 {
 		t.Fatalf("rich emotes %+v", rich.emotes)
 	}
-	if rich.h > danmakuLane {
-		t.Errorf("an emoji makes it %v tall, over its lane's %v", rich.h, danmakuLane)
+	// The pictures keep to the lane; the blank under a font's letters may
+	// reach a little past it, more or less by the system's font.
+	inLane := func(r ui.Rect) bool { return r.Y >= 0 && r.Y+r.H <= danmakuLane+0.01 }
+	if r := rich.emotes[0].r; !inLane(r) || rich.h > danmakuLane+2 {
+		t.Errorf("an emoji at %+v makes it %v tall, over its lane's %v", r, rich.h, danmakuLane)
 	}
 	// One's own, from the picker, may have pictures for fewer of the
 	// emoji than the room's echo of the same words: shaped apart.
@@ -86,7 +91,7 @@ func TestFlyingEmotes(t *testing.T) {
 		t.Errorf("shaped together: %d and %d emoji", len(two.emotes), len(one.emotes))
 	}
 	big := texts.getEmotes("赞", 0xFFFFFF, nil, "u/big")
-	if len(big.emotes) != 1 || big.emotes[0].url != "u/big" || big.h > danmakuLane+1 {
+	if len(big.emotes) != 1 || big.emotes[0].url != "u/big" || !inLane(big.emotes[0].r) || big.h > danmakuLane+2 {
 		t.Errorf("sticker %+v, %v tall", big.emotes, big.h)
 	}
 }
