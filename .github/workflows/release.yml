@@ -3,12 +3,13 @@ name: Release
 # Pushing a tag v<version> builds every platform's packages and publishes
 # them on the GitHub release of the tag, whose latest the app checks for
 # updates. Linux builds the Windows and Linux ones (NSIS comes from apt);
-# macOS builds its own (disk images need it), makes the portable zips and
-# AppImages, and publishes: all with Go alone, no cgo.
+# macOS builds its own (disk images need it) and makes the portable zips
+# and AppImages: all with Go alone, no cgo.
 # The notes are the tag's message (git tag -a v0.2.3 -F notes.md); a
 # release made by hand beforehand keeps its notes and gets the files.
 # Run by hand with dry_run, it leaves the files on the run and publishes
-# nothing.
+# nothing; run again with from_run, that run's number, it publishes those
+# very files, once looked over, without building them again.
 
 on:
   push:
@@ -22,6 +23,9 @@ on:
         description: "Only build: the files stay on the run, none are published"
         type: boolean
         default: false
+      from_run:
+        description: "Publish the files of this earlier run (its ID) rather than build"
+        default: ""
 
 permissions:
   contents: write
@@ -34,6 +38,7 @@ env:
 
 jobs:
   windows-linux:
+    if: ${{ !inputs.from_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -76,16 +81,12 @@ jobs:
     # 0.3.0. Homebrew has few bottles for it and compiles the rest, NSIS's
     # dependencies for most of an hour: install no more than needed.
     runs-on: macos-15-intel
-    env:
-      GH_TOKEN: ${{ github.token }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
-
-      # checkout leaves the tag without its message, the release's notes.
-      - name: Fetch the tag
-        run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
 
       - uses: actions/setup-go@v7
         with:
@@ -119,8 +120,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  publish:
+    needs: release
+    if: ${{ !cancelled() && !inputs.dry_run && (inputs.from_run || needs.release.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # checkout leaves the tag without its message, the release's notes.
+      - name: Fetch the tag
+        run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # Whole, and of this tag's version: from_run may name any run.
+      - name: Check the files
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          test -f "myvideo-setup-${TAG#v}-amd64.exe"
+
       - name: Publish
-        if: ${{ !inputs.dry_run }}
         run: |
           cd dist
           if gh release view "$TAG" >/dev/null 2>&1; then
