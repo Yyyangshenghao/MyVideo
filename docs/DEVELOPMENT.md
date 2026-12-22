@@ -134,7 +134,7 @@ scripts/package.sh dist
    ```bash
    git tag -a v0.2.3 -F notes.md && git push origin master v0.2.3
    ```
-3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，在 macOS runner 上打 macOS（arm64、amd64）、Windows（amd64、arm64）、Linux（amd64、arm64）的包，用 `scripts/package.sh` 收好所有文件和 SHA256SUMS，发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑。
+3. `.github/workflows/release.yml` 会检查 tag 和 `version` 是否一致，跑测试，分两段打包：Linux runner 打 Windows、Linux 的包（NSIS 用 apt 装），macOS runner（Intel，ARM 的常排不上）打 macOS 的包，再用 `scripts/package.sh` 收好所有文件和 SHA256SUMS，发布到这个 tag 的 Release。如果 Release 已经手动建好，只补传文件。也可以在 Actions › Release › Run workflow 手动指定 tag 重跑；勾选 `dry_run` 只打包不发布，文件在这次运行的 `dist` 产物里。脚本用的是 tag 里的版本，流程文件用的是所选分支的。
 
 ## 更新检查与杀软误报
 

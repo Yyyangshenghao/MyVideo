@@ -1,11 +1,14 @@
 name: Release
 
-# Pushing a tag v<version> builds every platform's packages on one macOS
-# runner, as a release is built by hand (disk images need macOS; NSIS comes
-# from Homebrew; Go compiles the rest without cgo), and publishes them on
-# the GitHub release of the tag, whose latest the app checks for updates.
+# Pushing a tag v<version> builds every platform's packages and publishes
+# them on the GitHub release of the tag, whose latest the app checks for
+# updates. Linux builds the Windows and Linux ones (NSIS comes from apt);
+# macOS builds its own (disk images need it), makes the portable zips and
+# AppImages, and publishes: all with Go alone, no cgo.
 # The notes are the tag's message (git tag -a v0.2.3 -F notes.md); a
 # release made by hand beforehand keeps its notes and gets the files.
+# Run by hand with dry_run, it leaves the files on the run and publishes
+# nothing.
 
 on:
   push:
@@ -15,6 +18,10 @@ on:
       tag:
         description: "Tag to build and publish, e.g. v0.2.3"
         required: true
+      dry_run:
+        description: "Only build: the files stay on the run, none are published"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,13 +29,54 @@ permissions:
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
 
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
+  windows-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The tag names the version mygo.json builds.
+      - name: Check version
+        run: |
+          version=$(sed -n 's/^ *"version": *"\(.*\)",*$/\1/p' mygo.json)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match mygo.json version $version"; exit 1
+          fi
+
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis && makensis -VERSION
+
+      - name: go test
+        run: go test -short ./...
+
+      - name: Build
+        run: go tool mygo build -platform windows/amd64,windows/arm64,linux/amd64,linux/arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-linux
+          path: build.noindex/
+          if-no-files-found: error
+          retention-days: 3
+
   release:
+    needs: windows-linux
     # Intel: macos-latest is arm64, whose runners were out of capacity for
-    # 0.3.0. There is no cgo, so either builds every platform.
+    # 0.3.0. Homebrew has few bottles for it and compiles the rest, NSIS's
+    # dependencies for most of an hour: install no more than needed.
     runs-on: macos-15-intel
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -43,30 +91,36 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The tag names the version mygo.json builds.
-      - name: Check version
-        run: |
-          version=$(sed -n 's/^ *"version": *"\(.*\)",*$/\1/p' mygo.json)
-          if [ "v$version" != "$TAG" ]; then
-            echo "tag $TAG does not match mygo.json version $version"; exit 1
-          fi
-
-      # NSIS for the Windows installers, mksquashfs for the AppImages.
-      - name: Install packaging tools
-        run: brew install makensis squashfs
+      - name: Install mksquashfs
+        env:
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install squashfs
 
       - name: go test
         run: go test -short ./...
 
       - name: Build
-        run: go tool mygo build -platform darwin/universal,darwin/arm64,darwin/amd64,windows/amd64,windows/arm64,linux/amd64,linux/arm64
+        run: go tool mygo build -platform darwin/universal,darwin/arm64,darwin/amd64
 
-      # The installers and archives, the portable zips and AppImages, with
-      # their SHA-256 sums.
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-linux
+          path: build.noindex
+
+      # Every file of the release, with their SHA-256 sums.
       - name: Package
         run: scripts/package.sh dist
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish
+        if: ${{ !inputs.dry_run }}
         run: |
           cd dist
           if gh release view "$TAG" >/dev/null 2>&1; then
