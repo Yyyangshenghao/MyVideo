@@ -10,8 +10,9 @@ import (
 // window minimized, or hidden whole behind other windows (any app's, where
 // the system tells: macOS), pauses; one in sight plays on, with its sound,
 // tiled beside the one in front or partly covered. The window last in front
-// of the app's own plays on, covered or not, but for minimized: the one
-// watched while working in another app. A video pauses at once; a live
+// of the app's own plays on, covered by the app's others or partly by
+// another app's: the one watched while working in another app; covered
+// whole by another app's, it pauses too. A video pauses at once; a live
 // room after liveHiddenFor, so that going through the windows does not
 // reconnect them, and stops loading and recording (直播回看) altogether,
 // to play the room as it is on its return. What it paused plays again in
@@ -130,30 +131,34 @@ func (a *App) frontWindow(ms []managed) *mygo.Window {
 	return front
 }
 
-// inSight is whether w can be seen: not minimized or hidden, and, but for
-// the window in front, not covered whole, by another app's window (where
-// the system tells) or by one of the app's that came to the front later.
+// inSight is whether w can be seen: not minimized or hidden, not covered
+// whole by another app's window (where the system tells), and, but for the
+// window in front, not by one of the app's that came to the front later.
 func (a *App) inSight(w, front *mygo.Window, ms []managed) bool {
 	if w == nil || w.IsDestroyed() || !w.IsVisible() || w.IsMinimized() {
 		return false
 	}
-	if w == front {
-		return true
-	}
-	if windowOccluded(w) {
+	return seenAs(windowOccluded(w), w == front || w.IsAlwaysOnTop(), func() bool {
+		r, seq := w.Bounds(), a.vis.focus[w]
+		over := make([]mygo.Rectangle, 0, len(ms)+1)
+		for _, o := range append([]*mygo.Window{a.win}, windowsOf(ms)...) {
+			if o != w && o != nil && !o.IsDestroyed() && a.vis.focus[o] > seq && o.IsVisible() && !o.IsMinimized() {
+				over = append(over, o.Bounds())
+			}
+		}
+		return coveredBy(r, over)
+	})
+}
+
+// seenAs is whether a window shown can be seen: not covered whole by
+// another app's window (occluded, where the system tells), even the one in
+// front; over the app's own windows (in front, or 小窗 置顶), or else not
+// covered whole by one of them that came to the front later.
+func seenAs(occluded, overOwn bool, coveredByOwn func() bool) bool {
+	if occluded {
 		return false
 	}
-	if w.IsAlwaysOnTop() { // 小窗, 置顶: over the app's other windows
-		return true
-	}
-	r, seq := w.Bounds(), a.vis.focus[w]
-	over := make([]mygo.Rectangle, 0, len(ms)+1)
-	for _, o := range append([]*mygo.Window{a.win}, windowsOf(ms)...) {
-		if o != w && o != nil && !o.IsDestroyed() && a.vis.focus[o] > seq && o.IsVisible() && !o.IsMinimized() {
-			over = append(over, o.Bounds())
-		}
-	}
-	return !coveredBy(r, over)
+	return overOwn || !coveredByOwn()
 }
 
 func windowsOf(ms []managed) []*mygo.Window {

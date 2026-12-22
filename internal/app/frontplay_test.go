@@ -218,3 +218,21 @@ func TestMainSwipeWaitsForSight(t *testing.T) {
 		t.Fatal("back in sight, the swipe page does not play on")
 	}
 }
+
+// A window covered whole by another app's is out of sight even when it is
+// the app's window last in front; partly covered, it plays on.
+func TestSeenAsFrontOccluded(t *testing.T) {
+	never := func() bool { t.Fatal("own windows looked at"); return false }
+	if seenAs(true, true, never) {
+		t.Fatal("the window in front, covered whole by another app's, is seen")
+	}
+	if !seenAs(false, true, never) {
+		t.Fatal("the window in front, not covered whole, is not seen")
+	}
+	if seenAs(false, false, func() bool { return true }) {
+		t.Fatal("a window covered whole by the app's own later one is seen")
+	}
+	if !seenAs(false, false, func() bool { return false }) {
+		t.Fatal("a window nothing covers is not seen")
+	}
+}
