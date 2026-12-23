@@ -118,8 +118,8 @@ func TestSwipeDragSeeks(t *testing.T) {
 	if vw.swipe.idx != 0 || !vw.player.Paused() {
 		t.Fatal("a drag across stepped or played")
 	}
-	drag(tt, 1200, 400, 40, 400)
-	drag(tt, 1200, 400, 40, 400)
+	drag(tt, 1200, 300, 40, 300)
+	drag(tt, 1200, 300, 40, 300)
 	if got := vw.player.Position(); got != 0 {
 		t.Fatalf("dragged back past the start: at %v, want 0", got)
 	}

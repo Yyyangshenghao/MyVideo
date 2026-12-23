@@ -181,8 +181,10 @@ func fontPicker(c *ui.Context, st *fontPick, key, label, empty string, family *s
 	return changed
 }
 
-// appearanceSection is 外观 in 设置: the font of the app's text.
+// appearanceSection is 外观 in 设置: how large the windows' content is,
+// and the font of its text.
 func (a *App) appearanceSection(c *ui.Context) {
+	a.scaleRow(c)
 	settingRow(c, "setting-font", "界面字体", "所有窗口的文字；字体不含的字符由系统字体补上", func() {
 		if fontPicker(c, &a.fontPick, "setting-font-picker", "界面字体", fontSystem, &a.font, 220) {
 			setAppFont(a.font)

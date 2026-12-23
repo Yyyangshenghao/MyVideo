@@ -64,7 +64,7 @@ func (vw *videoWindow) stageInput(ev ui.InputEvent, w, h float32) bool {
 			return false
 		}
 		*d = stageDrag{on: true, x0: ev.X, y0: ev.Y, afterDrag: d.swiped}
-		if sw := vw.embed; sw != nil {
+		if sw := vw.pane(); sw != nil {
 			d.scroll0 = sw.lastY
 		}
 		if pl := vw.player; pl != nil {
@@ -82,7 +82,7 @@ func (vw *videoWindow) stageInput(ev ui.InputEvent, w, h float32) bool {
 			return false
 		}
 		d.dx, d.dy = ev.X-d.x0, ev.Y-d.y0
-		if sw := vw.embed; sw != nil {
+		if sw := vw.pane(); sw != nil {
 			d.dy -= sw.lastY - d.scroll0 // the page moved up under the pointer by as much
 		}
 		if d.axis == axisNone {
@@ -149,7 +149,7 @@ func (vw *videoWindow) clicked(f func()) func() {
 // dragPage moves the swipe page dy with the pointer: as far as the video
 // above or below, giving as a rubber band past the list's ends.
 func (vw *videoWindow) dragPage(dy float32) {
-	sw, q := vw.embed, vw.swipe
+	sw, q := vw.pane(), vw.swipe
 	if sw == nil || q == nil || sw.h <= 0 {
 		return
 	}
@@ -173,7 +173,7 @@ func (vw *videoWindow) dragPage(dy float32) {
 // releasePage ends a drag dy up or down on a stage h tall: past
 // stageStepMin, the video it pulled in plays; else the page goes back.
 func (vw *videoWindow) releasePage(dy, h float32) {
-	sw, q := vw.embed, vw.swipe
+	sw, q := vw.pane(), vw.swipe
 	if sw != nil {
 		sw.dragging = false
 	}

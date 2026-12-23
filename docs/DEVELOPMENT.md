@@ -61,6 +61,8 @@ scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 ## UI 约定
 
 - 以 `DESIGN.md` 为准。颜色、动效都用 `theme.go` 里的 token；强调色随平台（`themeFor`），新平台在 `brandColors` 加品牌色。
+- 每个窗口的 `view` 第一行调 `App.fitContent`（`zoom.go`），整窗内容按「界面大小」缩放；代码里的字号、尺寸照 100% 写。新窗口也要调，并加进 `TestWindowsZoomTheirContent`。
+- macOS 菜单栏是自己的（`appMenu`）：MyGo 默认「显示」菜单里的重新载入 / 缩放对原生界面无效，却会先吃掉 ⌘R、⌘+、⌘-、⌘0。加窗口快捷键前先确认菜单里没有同样的键。
 - 按钮只用图标、不写字：`iconPill` 加悬停提示（同时是无障碍标签，测试按它点击）。
 - macOS 保留红绿灯；Windows / Linux 自己画窗口按钮。在 Mac 上看自绘按钮：`MYVIDEO_WINDOW_CONTROLS=own`。
 

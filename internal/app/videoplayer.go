@@ -61,6 +61,7 @@ type videoWindow struct {
 	ix          interactState
 	swipe       *swipeQueue // the list the window steps through, for a Swiper; nil: one video
 	embed       *swipePane  // the browser's swipe page it plays in, with win the browser's; nil: a window of its own
+	paged       *swipePane  // the pages of the list in a window of its own, which the wheel turns; nil: one video, or embed has them
 	capOpen     string      // the swiped video whose caption is unfolded
 	viewer      picViewer   // a comment's pictures, opened over the window
 	drag        stageDrag   // a press on the stage, as it drags
@@ -129,16 +130,19 @@ func (a *App) openVideo(st *vodState, l *videoList, v vod.Video) {
 func (a *App) newVideoWindow(st *vodState, key string, v vod.Video, swipe *swipeQueue) *videoWindow {
 	old := a.windowToReplace()
 	vw := &videoWindow{app: a, st: st, key: key, video: v, volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, sidebar: true, status: "正在读取视频…", swipe: swipe}
+	if swipe != nil {
+		vw.paged = &swipePane{a: a, st: st, vw: vw}
+	}
 	a.videos[key] = vw
 	vw.win = mygo.NewWindow(inPlaceOf(old, framed(mygo.WindowOptions{
 		Title:           v.Title,
 		Width:           1240,
 		Height:          720,
-		MinWidth:        640,
-		MinHeight:       400,
+		MinWidth:        int(videoLeast.w),
+		MinHeight:       int(videoLeast.h),
 		BackgroundColor: "#000000",
 		Content:         ui.View(vw.view),
-	}, 48))) // the picture runs to the top: the title bar is the HUD's
+	}, hudBarH))) // the picture runs to the top: the title bar is the HUD's
 	watchFrame(vw.win)
 	vw.seq = a.track(vw)
 	vw.win.OnClosed(func() {
@@ -360,6 +364,16 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 	vw.reported = time.Now()
 }
 
+// pane is the pages vw is one of, which the wheel and a drag turn: its
+// swipe page's, or a swiping window's own. nil: there is no other video to
+// go to.
+func (vw *videoWindow) pane() *swipePane {
+	if vw.embed != nil {
+		return vw.embed
+	}
+	return vw.paged
+}
+
 // surf is where vw's picture's layer shows: its window's, or its swipe page's.
 func (vw *videoWindow) surf() *nativeSurface {
 	if vw.embed != nil {
@@ -378,7 +392,7 @@ func (vw *videoWindow) frameWin() *mygo.Window {
 }
 
 func (vw *videoWindow) setTitle(s string) {
-	if vw.embed == nil {
+	if vw.embed == nil && vw.win != nil { // a test's has none
 		vw.win.SetTitle(s)
 	}
 }
@@ -433,6 +447,8 @@ func (vw *videoWindow) noteWatched(part string, at, dur time.Duration) {
 
 func (vw *videoWindow) view(c *ui.Context) {
 	devFrame("视频窗口")
+	vw.app.fitContent(c, videoLeast)
+	centerLights(c, vw.win, hudBarH)
 	c.SetTheme(playerTheme)
 	if vw.embed == nil {
 		vw.app.watch(vw)
@@ -444,7 +460,11 @@ func (vw *videoWindow) view(c *ui.Context) {
 	// menus and tooltips, take the platform's theme.
 	ui.Themed(c, themeFor(vw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			vw.stage(c)
+			if vw.paged != nil {
+				vw.paged.pages(c, false)
+			} else {
+				vw.stage(c)
+			}
 			if vw.sidebar {
 				vw.side_(c)
 			}
@@ -452,6 +472,9 @@ func (vw *videoWindow) view(c *ui.Context) {
 		vw.picViewerView(c)
 		vw.coinSheetView(c)
 	})
+	if vw.paged != nil && vw.swipe.idx < len(vw.swipe.list.items) {
+		vw.paged.settle(c)
+	}
 	vw.keys(c)
 }
 
@@ -480,7 +503,7 @@ func (vw *videoWindow) keys(c *ui.Context) {
 			vw.nudge(5 * time.Second)
 		}
 	}
-	if vw.win.IsFullScreen() && vw.frameWin() != nil {
+	if vw.frameWin() != nil && vw.win.IsFullScreen() {
 		c.OnWindowShortcut(0, ui.KeyEscape, func() { vw.win.SetFullScreen(false) })
 	}
 	switch {

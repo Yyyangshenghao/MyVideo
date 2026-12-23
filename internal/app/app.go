@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -76,6 +77,8 @@ type App struct {
 	sound           soundPrefs         // the volume, muted and speed the last player was left at
 	danmaku         danmakuPrefs       // 设置's 弹幕, for every platform
 	font            string             // 设置 › 外观's 界面字体; "" the system's
+	uiScale         int                // 设置 › 外观's 界面大小, in percent; 0 is 100 (scale)
+	scaleAt         time.Time          // when it was last asked for, for its toast
 	fontPick        fontPick           // 设置 › 外观's 界面字体 picker
 	dmFontPick      fontPick           // 设置 › 弹幕's 弹幕字体 picker
 	blockDraft      string             // the block word being typed in 设置 › 弹幕
@@ -245,17 +248,20 @@ func Run() error {
 	a.applyPrefs(loadPrefs(a.prefsFile))
 	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
+		if runtime.GOOS == "darwin" {
+			mygo.App.SetMenu(a.appMenu())
+		}
 		a.startDev() // before any window it counts opens
 		a.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title:           "MyVideo",
 			BackgroundColor: "#121212",
 			Width:           1180,
 			Height:          780,
-			MinWidth:        720,
-			MinHeight:       480,
+			MinWidth:        int(browserLeast.w),
+			MinHeight:       int(browserLeast.h),
 			StateKey:        "browser",
 			Content:         ui.View(a.view),
-		}, 52))
+		}, titleBarH))
 		watchFrame(a.win)
 		a.watchSight(a.win)
 		a.registerHotkeys()

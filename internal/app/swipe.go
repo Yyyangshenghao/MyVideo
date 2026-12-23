@@ -289,6 +289,7 @@ func (a *App) openSwipe(st *vodState, l *videoList, v vod.Video) {
 	if vw := a.videos[key]; vw != nil && !vw.win.IsDestroyed() {
 		vw.swipe.closeWarm()
 		vw.swipe = q
+		vw.paged.goTo(q.idx) // another list: no sliding there from where the last one was
 		vw.show(q.idx)
 		vw.win.Focus()
 		return
@@ -359,7 +360,7 @@ func (vw *videoWindow) show(i int) {
 	vw.setTitle(v.Title)
 	vw.load(0, 0, -1)
 	vw.app.readAhead(q)
-	if sw := vw.embed; sw != nil {
+	if sw := vw.pane(); sw != nil {
 		sw.scrollTo(i) // ↑ ↓ and a video ending: where the wheel would have gone
 	}
 }
@@ -468,6 +469,12 @@ func (sw *swipePane) scrollTo(i int) {
 	if sw.h > 0 {
 		sw.scroll.ScrollTo(0, float32(i)*sw.h, ui.Smooth)
 	}
+}
+
+// goTo has page i in view at once.
+func (sw *swipePane) goTo(i int) {
+	y := float32(i) * sw.h
+	sw.scroll.Y, sw.lastY = y, y // stops a ScrollTo on its way too
 }
 
 func (sw *swipePane) toggleFull() {
@@ -658,47 +665,7 @@ func (sw *swipePane) body(c *ui.Context) {
 		stageInset(row)
 	}
 	row.Children(func() {
-		sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
-		if vw.stageSlides(c) {
-			sc.Transition(stageMotion)
-		}
-		surf.viewport, surf.radius = sc.Bounds(), 0
-		if inset {
-			sc.Radius(12).Clip()
-			surf.radius = 12
-		}
-		if b := sc.Bounds(); b.H > 0 {
-			sw.resize(b.H, q.idx)
-		}
-		sc.Children(func() {
-			if sw.h <= 0 {
-				c.After(time.Millisecond) // the view's height comes with the next frame
-				return
-			}
-			// Every page in sight shows something, not only those next to
-			// the one playing: a quick swipe goes by others on its way.
-			top := int(sw.scroll.Y / sw.h)
-			for i, v := range l.items {
-				page := ui.Column(c.Key("sp-" + v.ID)).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Clip()
-				switch {
-				case i == q.idx:
-					page.Children(func() { vw.stage(c) })
-				case i >= q.idx-1 && i <= q.idx+1 || i >= top && i <= top+1:
-					page.Children(func() { swipeCover(c, v, q.ready[v.ID]) })
-				}
-			}
-			if l.more() || l.err != nil {
-				ui.Column(c.Key("sp-tail")).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {
-					if l.err != nil {
-						ui.Text(c, humanErr(l.err)).TextColor(colOnMediaMuted).MaxLines(2)
-						a.retryButton(c, st, "swipe-more", l.err, func() { l.err = nil }, "加载失败，重试")
-						return
-					}
-					ui.Spinner(c) // readAhead reads it: built off sight, the page must not
-					ui.Text(c, "正在加载更多推荐…").TextColor(colOnMediaMuted)
-				})
-			}
-		})
+		sw.pages(c, inset)
 		if vw.sidebar {
 			vw.side_(c)
 		}
@@ -706,6 +673,61 @@ func (sw *swipePane) body(c *ui.Context) {
 	vw.picViewerView(c)
 	vw.coinSheetView(c)
 	sw.settle(c)
+}
+
+// pages are the list's videos one under the other, a page each, the one at
+// rest playing: the wheel, a touchpad and a drag go from one to the next
+// (wheel, dragPage, settle). inset is that they are a card with rounded
+// corners.
+func (sw *swipePane) pages(c *ui.Context, inset bool) {
+	a, st, vw := sw.a, sw.st, sw.vw
+	q, surf := vw.swipe, vw.surf()
+	l := q.list
+	if q.idx >= len(l.items) { // read anew under a window that plays on
+		vw.stage(c)
+		return
+	}
+	sc := ui.Scroll(c.Key("swipe-scroll")).Grow(1).Shrink(1).MinWidth(0).ScrollSnap(ui.SnapMandatory).TrackScroll(&sw.scroll).Scrollbars(false).HandleInput(sw.wheel)
+	if vw.stageSlides(c) {
+		sc.Transition(stageMotion)
+	}
+	surf.viewport, surf.radius = sc.Bounds(), 0
+	if inset {
+		sc.Radius(12).Clip()
+		surf.radius = 12
+	}
+	if b := sc.Bounds(); b.H > 0 {
+		sw.resize(b.H, q.idx)
+	}
+	sc.Children(func() {
+		if sw.h <= 0 {
+			c.After(time.Millisecond) // the view's height comes with the next frame
+			return
+		}
+		// Every page in sight shows something, not only those next to
+		// the one playing: a quick swipe goes by others on its way.
+		top := int(sw.scroll.Y / sw.h)
+		for i, v := range l.items {
+			page := ui.Column(c.Key("sp-" + v.ID)).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Clip()
+			switch {
+			case i == q.idx:
+				page.Children(func() { vw.stage(c) })
+			case i >= q.idx-1 && i <= q.idx+1 || i >= top && i <= top+1:
+				page.Children(func() { swipeCover(c, v, q.ready[v.ID]) })
+			}
+		}
+		if l.more() || l.err != nil {
+			ui.Column(c.Key("sp-tail")).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {
+				if l.err != nil {
+					ui.Text(c, humanErr(l.err)).TextColor(colOnMediaMuted).MaxLines(2)
+					a.retryButton(c, st, "swipe-more", l.err, func() { l.err = nil }, "加载失败，重试")
+					return
+				}
+				ui.Spinner(c) // readAhead reads it: built off sight, the page must not
+				ui.Text(c, "正在加载更多…").TextColor(colOnMediaMuted)
+			})
+		}
+	})
 }
 
 // stageInset insets row, the browser's swipe page, from the edges of the
@@ -721,9 +743,8 @@ func (sw *swipePane) resize(h float32, idx int) {
 	if h == sw.h {
 		return
 	}
-	y := float32(idx) * h
-	sw.scroll.Y, sw.lastY = y, y // stops a ScrollTo on its way too
 	sw.h = h
+	sw.goTo(idx)
 }
 
 // A gesture is the scrolls that come less than gestureGap apart: a
@@ -908,12 +929,12 @@ func (a *App) popOut(sw *swipePane) {
 		Title:           st.p.Name() + " · 刷视频",
 		Width:           560, // the first time; then as it was left (StateKey)
 		Height:          860,
-		MinWidth:        400,
-		MinHeight:       520,
+		MinWidth:        int(swipeLeast.w),
+		MinHeight:       int(swipeLeast.h),
 		BackgroundColor: "#000000",
 		StateKey:        "swipe-window",
 		Content:         ui.View(w.view),
-	}, 48))
+	}, hudBarH))
 	watchFrame(w.own)
 	w.seq = a.track(w)
 	w.own.OnClosed(func() {
@@ -948,6 +969,8 @@ func (a *App) dockBack(w *swipePane) {
 // view is 刷视频窗口.
 func (sw *swipePane) view(c *ui.Context) {
 	devFrame("刷视频窗口")
+	sw.a.fitContent(c, swipeLeast)
+	centerLights(c, sw.own, hudBarH)
 	sw.a.watch(sw)
 	// The root is clear for the picture's layer, as a video window's.
 	c.SetTheme(playerTheme)

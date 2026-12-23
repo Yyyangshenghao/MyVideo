@@ -62,10 +62,10 @@ func (s *pipState) enter(win *mygo.Window, w, h int) {
 	win.SetAlwaysOnTop(true)
 }
 
-// leave brings win back to where and how large it was, at least minW×minH.
-func (s *pipState) leave(win *mygo.Window, minW, minH int) {
+// leave brings win back to where and how large it was, at least least.
+func (s *pipState) leave(win *mygo.Window, least windowSize) {
 	s.on = false
-	win.SetMinimumSize(minW, minH)
+	win.SetMinimumSize(int(least.w), int(least.h))
 	win.SetBounds(s.bounds)
 	win.SetAlwaysOnTop(s.top)
 }
@@ -156,7 +156,7 @@ func (pw *playerWindow) inPip() bool { return pw.pip.on }
 
 func (pw *playerWindow) togglePip() {
 	if pw.pip.on {
-		pw.pip.leave(pw.win, 480, 300)
+		pw.pip.leave(pw.win, liveLeast)
 		return
 	}
 	var w, h int
@@ -184,7 +184,7 @@ func (vw *videoWindow) inPip() bool { return vw.pip.on }
 
 func (vw *videoWindow) togglePip() {
 	if vw.pip.on {
-		vw.pip.leave(vw.win, 640, 400)
+		vw.pip.leave(vw.win, videoLeast)
 		vw.sidebar = vw.pip.side
 		return
 	}

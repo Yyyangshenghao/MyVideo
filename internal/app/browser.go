@@ -120,6 +120,8 @@ func (l *roomList) reset() {
 
 func (a *App) view(c *ui.Context) {
 	devFrame("主窗口")
+	a.fitContent(c, browserLeast)
+	centerLights(c, a.win, titleBarH)
 	a.frame++
 	defer a.swipesOutOfSight()
 	// The root is clear for the swipe page's picture layer (native.go), the

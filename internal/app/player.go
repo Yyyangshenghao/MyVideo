@@ -107,11 +107,11 @@ func (a *App) openRoom(s site.Site, room site.Room) {
 		Title:           pw.title(),
 		Width:           1240, // the picture and the chat beside it
 		Height:          720,
-		MinWidth:        480,
-		MinHeight:       300,
+		MinWidth:        int(liveLeast.w),
+		MinHeight:       int(liveLeast.h),
 		BackgroundColor: "#000000",
 		Content:         ui.View(pw.view),
-	}, 48))) // the picture runs to the top: the title bar is the HUD's
+	}, hudBarH))) // the picture runs to the top: the title bar is the HUD's
 	watchFrame(pw.win)
 	pw.seq = a.track(pw)
 	pw.win.OnClosed(func() {
@@ -394,6 +394,8 @@ func (pw *playerWindow) dropped() {
 
 func (pw *playerWindow) view(c *ui.Context) {
 	devFrame("直播窗口")
+	pw.app.fitContent(c, liveLeast)
+	centerLights(c, pw.win, hudBarH)
 	c.SetTheme(playerTheme)
 	pw.app.watch(pw)
 	pw.surface.begin(pw.win)
@@ -738,7 +740,7 @@ func (pw *playerWindow) keys(c *ui.Context) {
 	pw.app.devKeys(c)
 	c.OnWindowShortcut(0, ui.KeyUp, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, 0.1, pw.setSound) })
 	c.OnWindowShortcut(0, ui.KeyDown, func() { pw.hud.poke(time.Now()); nudgeVolume(b, &pw.muted, &pw.volume, -0.1, pw.setSound) })
-	if pw.win.IsFullScreen() {
+	if pw.win != nil && pw.win.IsFullScreen() {
 		c.OnWindowShortcut(0, ui.KeyEscape, func() { pw.win.SetFullScreen(false) })
 	}
 	if pw.typing {

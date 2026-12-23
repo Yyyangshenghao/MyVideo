@@ -42,6 +42,11 @@ var (
 	iconRailPlus    = svgIcon(`<path d="M12 5v14M5 12h14" stroke-width="3"/>`)
 )
 
+// railLow is how far the rail is from the bottom of the stage: clear of the
+// time that comes up over the progress under the pointer (seekBarTip),
+// which reaches 96 up at the right end, under the rail.
+const railLow = 112
+
 // actionRail is the rail over the right of the picture; shown is whether
 // the controls are, h the stage's height, a short one taking smaller icons.
 // It reports whether the pointer is on it.
@@ -80,7 +85,11 @@ func (vw *videoWindow) actionRail(c *ui.Context, shown bool, h float32) bool {
 	if h > 0 && h < 680 {
 		icon, gap = 28, 8
 	}
-	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(captionLow).Gap(gap).AlignItems(ui.Center).ZIndex(dmCatchZ + 2) // over the danmaku's catcher
+	low := float32(railLow)
+	if h > 0 && h < 460 {
+		low = captionLow // no room to spare over the avatar
+	}
+	col := ui.Column(c.Key("rail")).Absolute().Right(14).Bottom(low).Gap(gap).AlignItems(ui.Center).ZIndex(dmCatchZ + 2) // over the danmaku's catcher
 	fadeRise(col, shown).Children(func() {
 		vw.railAvatar(c, author, rel, ready, needLogin, icon+16)
 

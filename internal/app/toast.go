@@ -29,9 +29,14 @@ func (a *App) toastView(c *ui.Context) {
 		return
 	}
 	c.After(left)
+	toastBox(c, "toast", 28, a.toastMsg)
+}
+
+// toastBox is a toast saying s, bottom up from the foot of the window.
+func toastBox(c *ui.Context, key string, bottom float32, s string) {
 	w, _ := c.Size()
-	ui.Row(c.Key("toast")).Absolute().Bottom(28).Left(0).Width(w).Center().ZIndex(60).IgnoreInput(true).Children(func() {
-		ui.Text(c, a.toastMsg).FontSize(13).FontWeight(700).TextColor(appTheme.InverseText).MaxWidth(min(w-48, 520)).MaxLines(2).
+	ui.Row(c.Key(key)).Absolute().Bottom(bottom).Left(0).Width(w).Center().ZIndex(60).IgnoreInput(true).Children(func() {
+		ui.Text(c, s).FontSize(13).FontWeight(700).TextColor(appTheme.InverseText).MaxWidth(min(w-48, 520)).MaxLines(2).
 			Padding(10, 18).Radius(pillRadius).Background(appTheme.Inverse).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).
 			Transition(pageEnter)
 	})

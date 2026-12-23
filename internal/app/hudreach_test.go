@@ -473,6 +473,18 @@ func TestHUDControlsReachable(t *testing.T) {
 		"抖音刷视频·作者直播中":  {"播放", "下一条（↓）", "作者 正在直播，进入主页", "正在直播，进入直播间", "完整主页"},
 		"抖音刷视频·图文":     {"上一张（←）", "下一张（→）", "播放", "上一条（↑）", "下一条（↓）", "作者", "搜索 海边", "评论"},
 	}
+	// Each again in a big window, its content zoomed (zoom.go).
+	base := scenarios
+	for _, sc := range base {
+		view := sc.view
+		big := sc
+		big.name, big.w, big.h = sc.name+"·"+bigWindow, 1920, 1080
+		big.view = func(c *ui.Context) {
+			(&App{uiScale: 125}).fitContent(c, videoLeast)
+			view(c)
+		}
+		scenarios = append(scenarios, big)
+	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
 			tt := ui.NewTester(sc.view, sc.w, sc.h)
@@ -488,8 +500,8 @@ func TestHUDControlsReachable(t *testing.T) {
 			tt.Frame()
 			reached := checkReach(t, tt)
 			t.Logf("reached %q", reached)
-			checkBright(t, tt)
-			for _, w := range want[sc.name] {
+			checkBright(t, tt, sc.w)
+			for _, w := range want[strings.TrimSuffix(sc.name, "·"+bigWindow)] {
 				// A link inside a button (the caption's #topic) is not
 				// listed apart: check it takes the pointer by its name.
 				if !slicesContainsPrefix(reached, w) && tt.RightClick(w) == nil {
@@ -508,7 +520,7 @@ func TestHUDControlsReachable(t *testing.T) {
 // checkBright checks the controls along the bottom are drawn at full
 // brightness: no shade or layer over them dims them (0.2.7: the
 // caption's shade, stacked over them, did). Each shows a white icon.
-func checkBright(t *testing.T, tt *ui.Tester) {
+func checkBright(t *testing.T, tt *ui.Tester, winW int) {
 	t.Helper()
 	img := tt.Image()
 	for _, name := range []string{"播放（空格）", "静音（M）", "全屏（F）"} {
@@ -516,7 +528,7 @@ func checkBright(t *testing.T, tt *ui.Tester) {
 		if !ok {
 			continue
 		}
-		scale := float32(img.Bounds().Dx()) / float32(hudTestW)
+		scale := float32(img.Bounds().Dx()) / float32(winW)
 		most := 0
 		for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
 			for x := int(r.X * scale); x < int((r.X+r.W)*scale); x++ {
@@ -530,7 +542,10 @@ func checkBright(t *testing.T, tt *ui.Tester) {
 	}
 }
 
-const hudTestW = 1240
+const (
+	hudTestW  = 1240
+	bigWindow = "大窗口"
+)
 
 func slicesContainsPrefix(ss []string, p string) bool {
 	for _, s := range ss {
