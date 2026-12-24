@@ -607,7 +607,7 @@ func (a *App) topSeasonCard(c *ui.Context, st *vodState, l *videoList, s *vod.To
 	t := c.Theme()
 	v := s.Video
 	card, hovered := coverCard(c, v.Title)
-	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(card, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Row(c).Gap(16).AlignItems(ui.Stretch).Children(func() {
 			ui.Box(c).Width(132).AspectRatio(3.0 / 4).Shrink(0).Radius(8).Clip().Background(t.Surface).Children(func() {
 				cover(c, v.Cover, hovered)

@@ -108,7 +108,11 @@ func dmSlider(c *ui.Context, key, label string, v *float64, lo, hi, step float64
 		x := left + (right-left)*f
 		p.Fill(ui.Rect{X: left - track/2, Y: y, W: right - left + track, H: track}, t.Text.Alpha(0.16), track/2)
 		p.Fill(ui.Rect{X: left - track/2, Y: y, W: x - left + track, H: track}, t.Accent, track/2)
-		p.Fill(ui.Rect{X: x - knob/2, Y: r.Y + (r.H-knob)/2, W: knob, H: knob}, ui.RGB(255, 255, 255), knob/2)
+		k := ui.Rect{X: x - knob/2, Y: r.Y + (r.H-knob)/2, W: knob, H: knob}
+		if !t.Dark { // white on white but for its shadow
+			p.Shadow(k, knob/2, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.35))
+		}
+		p.Fill(k, ui.RGB(255, 255, 255), knob/2)
 	})
 	return sl
 }
@@ -150,7 +154,7 @@ const dmMenuLabel = 64
 // control filling the rest.
 func dmMenuRow(c *ui.Context, key, name string, control func()) {
 	ui.Row(c.Key(key)).Height(30).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, name).FontSize(12).TextColor(appTheme.TextMuted).Width(dmMenuLabel).Shrink(0).SingleLine()
+		ui.Text(c, name).FontSize(12).TextColor(c.Theme().TextMuted).Width(dmMenuLabel).Shrink(0).SingleLine()
 		control()
 	})
 }
@@ -158,10 +162,10 @@ func dmMenuRow(c *ui.Context, key, name string, control func()) {
 // segments is a dark track of equal segments over labels, those on lit;
 // it reports the one clicked, or -1. tip, if given, names each in its tip.
 func segments(c *ui.Context, key string, labels []string, on func(i int) bool, tip func(i int) string) int {
-	t := appTheme
+	t := c.Theme()
 	clicked := -1
 	ui.Row(c.Key(key)).Grow(1).Shrink(1).MinWidth(0).Height(28).Padding(2).Gap(2).Radius(pillRadius).
-		Background(t.Background).Role(ui.RoleTabList).Children(func() {
+		Background(inksOf(c).well).Role(ui.RoleTabList).Children(func() {
 		for i, l := range labels {
 			lit := on(i)
 			b := ui.ButtonBase(c.Key(key + "-" + l)).Grow(1).Basis(0).AlignSelf(ui.Stretch).Center().Radius(pillRadius).
@@ -189,7 +193,7 @@ func segments(c *ui.Context, key string, labels []string, on func(i int) bool, t
 
 // dmMenuRule sets the groups of the danmaku menu apart.
 func dmMenuRule(c *ui.Context) {
-	ui.Box(c).Height(1).Margin(6, 2).Background(appTheme.Border)
+	ui.Box(c).Height(1).Margin(6, 2).Background(c.Theme().Border)
 }
 
 // dmPageEnter slides a page of the danmaku menu in from the side it is
@@ -225,7 +229,7 @@ func barDanmakuSettings(c *ui.Context, a *App, b *barState) {
 
 // dmMainPage is the danmaku menu's first page.
 func dmMainPage(c *ui.Context, a *App, b *barState) {
-	t := appTheme
+	t := c.Theme()
 	d := &a.danmaku
 	ui.Column(c).Gap(2).Padding(6, 8, 2).Children(func() {
 		for _, k := range danmakuKnobs {
@@ -301,7 +305,7 @@ func dmMainPage(c *ui.Context, a *App, b *barState) {
 // dmMorePage is 更多弹幕设置 in the danmaku menu: back to the knobs, the
 // font, and the words blocked, as 设置 › 弹幕 has them.
 func dmMorePage(c *ui.Context, a *App, b *barState) {
-	t := appTheme
+	t := c.Theme()
 	d := &a.danmaku
 	ui.Row(c).Height(32).Gap(4).AlignItems(ui.Center).Padding(0, 2).Children(func() {
 		back := ui.ButtonBase(c.Key("dm-back")).Size(28, 28).Radius(14).Center().Cursor(ui.CursorPointer).
@@ -346,7 +350,7 @@ func dmMorePage(c *ui.Context, a *App, b *barState) {
 				a.blockDraft = ""
 			}
 			if len(d.Block) == 0 {
-				ui.Text(c, "还没有屏蔽词；含这些词的弹幕不显示，直播里也按发送者名字屏蔽").FontSize(12).TextColor(colFaint).Padding(2, 4)
+				ui.Text(c, "还没有屏蔽词；含这些词的弹幕不显示，直播里也按发送者名字屏蔽").FontSize(12).TextColor(inksOf(c).faint).Padding(2, 4)
 				return
 			}
 			ui.Scroll(c.Key("dm-block-scroll")).MaxHeight(132).Children(func() {

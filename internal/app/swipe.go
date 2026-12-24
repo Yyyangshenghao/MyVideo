@@ -659,8 +659,12 @@ func (sw *swipePane) body(c *ui.Context) {
 	inset := sw.own == nil && !sw.full
 	surf := sw.surf()
 	// Its background leaves the hole the playing page's layer shows through.
-	row := ui.Row(c.Key("swipe-" + st.p.ID())).Grow(1).Shrink(1).AlignItems(ui.Stretch).
-		Draw(func(painter *ui.Painter, r ui.Rect) { surf.fillAround(painter, r, colSidebar) })
+	around := colSidebar
+	if inset {
+		around = inksOf(c).gutter
+	}
+	row := ui.Themed(c.Key("swipe-"+st.p.ID()), mediaTheme(st.p.ID())).Background(ui.Transparent).Row().Grow(1).Shrink(1).AlignItems(ui.Stretch).
+		Draw(func(painter *ui.Painter, r ui.Rect) { surf.fillAround(painter, r, around) })
 	if inset {
 		stageInset(row)
 	}
@@ -670,8 +674,7 @@ func (sw *swipePane) body(c *ui.Context) {
 			vw.side_(c)
 		}
 	})
-	vw.picViewerView(c)
-	vw.coinSheetView(c)
+	vw.dialogs(c)
 	sw.settle(c)
 }
 
@@ -717,7 +720,7 @@ func (sw *swipePane) pages(c *ui.Context, inset bool) {
 			}
 		}
 		if l.more() || l.err != nil {
-			ui.Column(c.Key("sp-tail")).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {
+			ui.Column(c.Key("sp-tail")).Background(colSidebar).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {
 				if l.err != nil {
 					ui.Text(c, humanErr(l.err)).TextColor(colOnMediaMuted).MaxLines(2)
 					a.retryButton(c, st, "swipe-more", l.err, func() { l.err = nil }, "加载失败，重试")
@@ -880,7 +883,7 @@ func stagePoster(c *ui.Context, v vod.Video) {
 
 // swipeEmpty is the swipe page before its first video.
 func (a *App) swipeEmpty(c *ui.Context, st *vodState, l *videoList) {
-	ui.Column(c.Key("swipe-empty-" + st.p.ID())).Grow(1).Center().Gap(10).Background(colSidebar).Children(func() {
+	ui.Themed(c.Key("swipe-empty-"+st.p.ID()), mediaTheme(st.p.ID())).Grow(1).Center().Gap(10).Background(colSidebar).Children(func() {
 		switch {
 		case l.err != nil:
 			msg := humanErr(l.err)
@@ -977,7 +980,7 @@ func (sw *swipePane) view(c *ui.Context) {
 	sw.surface.begin(sw.own)
 	defer sw.surface.end()
 	sw.surface.background(c, colSidebar)
-	ui.Themed(c, themeFor(sw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
+	ui.Themed(c, mediaTheme(sw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Column(c).Fill().Children(func() { sw.body(c) })
 	})
 }

@@ -375,7 +375,7 @@ func (a *App) videoGrid(c *ui.Context, st *vodState, l *videoList) {
 func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video, rank int) {
 	t := c.Theme()
 	card, hovered := coverCard(c, v.Title)
-	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(card, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)
 			if v.Views > 0 || v.Danmaku > 0 || v.Duration > 0 {
@@ -428,7 +428,7 @@ func (a *App) videoCard(c *ui.Context, st *vodState, l *videoList, v vod.Video, 
 func (a *App) posterCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
 	t := c.Theme()
 	card, hovered := coverCard(c, v.Title)
-	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(card, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(3.0 / 4).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)
 			if v.Score != "" {

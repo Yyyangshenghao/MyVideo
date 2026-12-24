@@ -30,8 +30,9 @@ var fontNames = sync.OnceValue(func() []string {
 
 // setAppFont gives every window's text family, "" the system's.
 func setAppFont(family string) {
-	appTheme.Font = family
-	playerTheme.Font = family
+	for _, t := range []*ui.Theme{darkTheme, lightTheme, playerTheme} {
+		t.Font = family
+	}
 	clear(brandThemes)
 }
 
@@ -123,7 +124,7 @@ func fontPicker(c *ui.Context, st *fontPick, key, label, empty string, family *s
 	}
 	ui.PopoverBase(c.Key(key+"-panel"), btn, &st.open, func(panel ui.Element) {
 		panel.AttachTo(btn, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(6).Width(320).Padding(8).Gap(6).
-			Radius(14).Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).
+			Radius(14).Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).
 			Label(label).Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.97, Y: -4}, Exit: &ui.Motion{Opacity: 0}})
 		panel.Children(func() {
 			f := ui.SearchField(c.Key(key+"-search"), &st.query).Placeholder("搜索字体").Label("搜索字体").
@@ -181,9 +182,10 @@ func fontPicker(c *ui.Context, st *fontPick, key, label, empty string, family *s
 	return changed
 }
 
-// appearanceSection is 外观 in 设置: how large the windows' content is,
-// and the font of its text.
+// appearanceSection is 外观 in 设置: light or dark, how large the windows'
+// content is, and the font of its text.
 func (a *App) appearanceSection(c *ui.Context) {
+	a.themeRow(c)
 	a.scaleRow(c)
 	settingRow(c, "setting-font", "界面字体", "所有窗口的文字；字体不含的字符由系统字体补上", func() {
 		if fontPicker(c, &a.fontPick, "setting-font-picker", "界面字体", fontSystem, &a.font, 220) {

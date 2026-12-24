@@ -31,13 +31,15 @@ var nativeVideo = runtime.GOOS == "darwin" && os.Getenv("MYVIDEO_PIXELS") == ""
 
 // playerTheme is appTheme with no background of its own, for a player
 // window's root: clear, for the picture under it to show through the hole
-// the surface leaves. What the root holds is Themed with appTheme, for the
+// the surface leaves. What the root holds is Themed anew, for the
 // widgets' own backgrounds (menus, tooltips, check boxes).
-var playerTheme = func() *ui.Theme {
-	t := *appTheme
+var playerTheme = clearTheme(appTheme)
+
+func clearTheme(base *ui.Theme) *ui.Theme {
+	t := *base
 	t.Background = ui.Color{}
 	return &t
-}()
+}
 
 // nativeSurface is where a window presents its player's layer. Each frame
 // begins with none; only a player whose picture was built in the frame

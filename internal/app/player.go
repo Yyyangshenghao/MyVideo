@@ -403,7 +403,7 @@ func (pw *playerWindow) view(c *ui.Context) {
 	pw.surface.background(c, colSidebar)
 	// The root is clear for the picture's layer; the widgets in it, their
 	// menus and tooltips, take the platform's theme.
-	ui.Themed(c, themeFor(pw.site.ID())).Fill().Background(ui.Transparent).Children(func() {
+	ui.Themed(c, mediaTheme(pw.site.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			pw.stage(c)
 			if pw.side {

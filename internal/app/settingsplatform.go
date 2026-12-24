@@ -104,7 +104,7 @@ func (a *App) platformHead(c *ui.Context, p *platform) {
 	}
 	last := !p.off && len(a.shownPlatforms()) == 1
 	ui.Row(c.Key("manage-"+p.id)).Padding(0, 8, 12).Gap(16).AlignItems(ui.Center).Children(func() {
-		platformMark(c, p, acct.Avatar, 56, t.Surface)
+		platformMark(c, p, acct.Avatar, 56, inksOf(c).pop)
 		ui.Column(c).Grow(1).Shrink(1).Gap(4).Children(func() {
 			name := t.Text
 			if p.off {

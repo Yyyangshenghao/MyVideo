@@ -290,6 +290,7 @@ type prefs struct {
 	Danmaku  danmakuPrefs      `json:"danmaku,omitzero"`            // 弹幕, for every platform
 	Font     string            `json:"font,omitempty"`              // 界面字体; none the system's
 	Scale    int               `json:"uiScale,omitempty"`           // 界面大小, in percent; none 100
+	Theme    string            `json:"theme,omitempty"`             // 主题: light or system; none dark
 	Detailed bool              `json:"windowsDetailed,omitempty"`   // 播放窗口's rows with covers
 	Hotkeys  map[string]string `json:"hotkeys,omitempty"`           // 全局快捷键, by action; "" is none
 	Special  []*specialFollow  `json:"special,omitempty"`           // 特别关注
@@ -326,7 +327,7 @@ func (a *App) applyPrefs(pr prefs) {
 	a.soloAudio, a.multiWindow, a.windowsDetailed = pr.Solo, pr.Multi, pr.Detailed
 	a.hotkeys = defaultHotkeys(pr.Hotkeys)
 	a.danmaku = pr.Danmaku
-	a.font, a.uiScale = pr.Font, pr.Scale
+	a.font, a.uiScale, a.theme = pr.Font, pr.Scale, pr.Theme
 	setAppFont(a.font)
 	a.quality, a.liveQuality = maps.Clone(pr.Quality), maps.Clone(pr.Live)
 	if a.quality == nil {
@@ -383,7 +384,7 @@ func (a *App) savePrefs() {
 
 // currentPrefs is what settings.json keeps of the app as it is now.
 func (a *App) currentPrefs() prefs {
-	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, Scale: a.uiScale, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums, NoPause: !a.autoPause, Level: a.level}
+	pr := prefs{Platform: a.cur.id, Solo: a.soloAudio, Multi: a.multiWindow, Detailed: a.windowsDetailed, Hotkeys: a.hotkeys, Quality: a.quality, Live: a.liveQuality, Sound: a.sound, Saver: a.saver, Shift: a.timeshift, Autoplay: a.autoplay, Tray: a.trayOn, Danmaku: a.danmaku, Font: a.font, Scale: a.uiScale, Theme: a.theme, SideW: a.sideW, NoUpdate: !a.upd.auto, NoReturn: !a.returnMain, LiveFeed: !a.feedFilter.Live, NoAlbums: a.feedFilter.Albums, NoPause: !a.autoPause, Level: a.level}
 	for _, s := range a.follow.special {
 		pr.Special = append(pr.Special, s)
 	}
@@ -622,7 +623,7 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 			return false
 		})
 	ui.Column(c.Key("platform-menu")).Absolute().Top(48).Left(x).Width(264).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(45).
 		TransformOrigin(0.15, 0).Transition(menuMotion).Children(func() {
 		for i, p := range a.shownPlatforms() {
 			chosen := p == a.cur
@@ -640,7 +641,7 @@ func (a *App) platformMenu(c *ui.Context, x float32) {
 						avatar = acct.Avatar
 					}
 				}
-				platformMark(c, p, avatar, 32, t.Surface)
+				platformMark(c, p, avatar, 32, inksOf(c).pop)
 				ui.Column(c).Grow(1).Shrink(1).Gap(2).Children(func() {
 					w := 400
 					if chosen {

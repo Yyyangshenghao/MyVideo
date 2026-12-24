@@ -196,10 +196,10 @@ func (a *App) loginSheet(c *ui.Context) {
 	if l.page != nil && l.page.View() != nil {
 		view = l.page.View()
 	}
-	ui.Column(c.Key("login-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).ZIndex(50).Children(func() {
+	ui.Themed(c.Key("login-scrim"), raisedTheme(t)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(inksOf(c).scrim).ZIndex(50).Children(func() {
 		if l.verify && view != nil {
 			w, h := c.Size()
-			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
+			ui.Column(c.Key("login-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(inksOf(c).pop).Shadow(0, 8, 24, 0, inksOf(c).shadow).Children(func() {
 				ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, "请在下方完成登录或身份验证").Bold().Grow(1)
 					if iconPill(c.Key("login-close"), iconClear, "取消", false).Clicked() {
@@ -210,12 +210,12 @@ func (a *App) loginSheet(c *ui.Context) {
 			})
 			return
 		}
-		ui.Box(c.Key("login-card")).Size(320, 400).Radius(14).Clip().Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
+		ui.Box(c.Key("login-card")).Size(320, 400).Radius(14).Clip().Shadow(0, 8, 24, 0, inksOf(c).shadow).Children(func() {
 			if view != nil { // the platform's page, laid out for its code to show, under what covers it
 				ui.WebView(c, view).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 			}
 			// Absolute too, to paint after the page: a positioned element paints over one in the flow.
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(24).Gap(14).Background(t.Surface).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(24).Gap(14).Background(inksOf(c).pop).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "登录"+l.name).Bold().FontSize(17)
 				ui.Box(c).Size(220, 220).Radius(8).Clip().Background(ui.RGB(255, 255, 255)).Center().Children(func() {
 					if l.qr != nil {

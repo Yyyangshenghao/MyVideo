@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -276,6 +277,9 @@ func shareURL(site, id string) string {
 	case "douyin":
 		return "https://www.douyin.com/video/" + id
 	case "bilibili":
+		if strings.HasPrefix(id, "ss") { // a season of 番剧 or 影视
+			return "https://www.bilibili.com/bangumi/play/" + id
+		}
 		return "https://www.bilibili.com/video/" + id
 	}
 	return ""

@@ -37,10 +37,14 @@ func defaultHotkeys(saved map[string]string) map[string]string {
 	return keys
 }
 
+// dropHotkeys gives every key back to the system; tests, without a main
+// loop for it, replace it.
+var dropHotkeys = func() { mygo.GlobalShortcut.UnregisterAll() }
+
 // registerHotkeys gives the system the shortcuts anew, noting those it
 // would not take, as keys another app holds.
 func (a *App) registerHotkeys() {
-	mygo.GlobalShortcut.UnregisterAll()
+	dropHotkeys()
 	a.hotkeyErrs = map[string]string{}
 	if a.recording != "" {
 		return // the keys pressed go to the field recording them
@@ -213,11 +217,7 @@ func (a *App) stopRecording() {
 // hotkeySection is 全局快捷键 in 设置: each action, the keys it has, and the
 // way to record others.
 func (a *App) hotkeySection(c *ui.Context) {
-	t := c.Theme()
-	for i, hk := range hotkeyActions {
-		if i > 0 {
-			ui.Box(c).Height(1).Margin(0, 8).Background(t.Border)
-		}
+	for _, hk := range hotkeyActions {
 		a.hotkeyRow(c, hk)
 	}
 }
@@ -226,7 +226,7 @@ func (a *App) hotkeyRow(c *ui.Context, hk hotkeyAction) {
 	t := c.Theme()
 	row := ui.Row(c.Key("hotkey-"+hk.id)).Padding(10, 8).Gap(10).Radius(10).AlignItems(ui.Center)
 	if row.Hovered() {
-		row.Background(t.SurfaceHover)
+		row.Background(settingHover(c))
 	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
@@ -257,9 +257,9 @@ func (a *App) keyField(c *ui.Context, hk hotkeyAction) {
 	t := c.Theme()
 	recording := a.recording == hk.id
 	f := ui.Row(c.Key("hotkey-field-"+hk.id)).Height(30).MinWidth(120).Padding(0, 12).Radius(pillRadius).Shrink(0).
-		Center().Cursor(ui.CursorPointer).Focusable().FocusRing(false).
+		Center().Cursor(ui.CursorPointer).Focusable().FocusRing(!recording).
 		Label(hk.name + " 的快捷键").Tooltip("点击后按下新的组合键").Transition(hoverFade)
-	bg, border := t.SurfacePressed, t.SurfacePressed
+	bg, border := t.Surface, t.Surface
 	switch {
 	case recording:
 		bg, border = t.Background, t.Text
@@ -281,7 +281,13 @@ func (a *App) keyField(c *ui.Context, hk hotkeyAction) {
 				a.startRecording(hk.id)
 			}
 			return true
-		case ev.Kind == ui.InputKeyDown && a.recording == hk.id:
+		case ev.Kind == ui.InputKeyDown && a.recording != hk.id:
+			if ev.Mods != 0 || ev.Key != ui.KeyEnter && ev.Key != ui.KeySpace {
+				return false
+			}
+			a.startRecording(hk.id)
+			return true
+		case ev.Kind == ui.InputKeyDown:
 			if ev.Key == ui.KeyEscape && ev.Mods == 0 {
 				a.stopRecording()
 				return true
@@ -302,7 +308,7 @@ func (a *App) keyField(c *ui.Context, hk hotkeyAction) {
 		case recording:
 			ui.Text(c, "按下组合键…").FontSize(12).TextColor(t.TextMuted).SingleLine()
 		case a.hotkeys[hk.id] == "":
-			ui.Text(c, "未设置").FontSize(12).TextColor(colFaint).SingleLine()
+			ui.Text(c, "未设置").FontSize(12).TextColor(inksOf(c).faint).SingleLine()
 		default:
 			ui.Text(c, hotkeyName(a.hotkeys[hk.id])).FontSize(13).FontWeight(700).FontFeatures("tnum").SingleLine()
 		}

@@ -258,6 +258,10 @@ func windowsShortcut() string {
 	return "Ctrl+Shift+P"
 }
 
+// iconCloseAll is a window crossed out, as a bare × in the panel's corner
+// would read as closing the panel.
+var iconCloseAll = chromeIcon(`<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/>`)
+
 // panelButton is a 28px round button in the panel: on is a setting turned
 // on, near white as DESIGN.md has what is done.
 func panelButton(c *ui.Context, icon *ui.SVG, label string, on bool) ui.Element {
@@ -315,11 +319,11 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 		width = 480 // the covers take what the titles had
 	}
 	ui.Column(c.Key("windows-panel")).Absolute().Top(48).Right(right).Width(width).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
 		ui.Row(c).Padding(6, 6, 6, 10).Gap(2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "播放窗口").FontSize(15).FontWeight(700)
-			ui.Text(c, strconv.Itoa(len(ms))).FontSize(13).TextColor(colFaint).FontFeatures("tnum").MarginLeft(6)
+			ui.Text(c, strconv.Itoa(len(ms))).FontSize(13).TextColor(inksOf(c).faint).FontFeatures("tnum").MarginLeft(6)
 			ui.Spacer(c)
 			if len(ms) == 0 {
 				return
@@ -346,7 +350,7 @@ func (a *App) windowsPanel(c *ui.Context, right float32) {
 				a.closeOverlay(overlayWindows)
 				a.tileWindows(ms)
 			}
-			if panelButton(c.Key("all-close"), iconClear, "全部关闭", false).Clicked() {
+			if panelButton(c.Key("all-close"), iconCloseAll, "全部关闭", false).Clicked() {
 				for _, m := range ms {
 					m.window().Close()
 				}

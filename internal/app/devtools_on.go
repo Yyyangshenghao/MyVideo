@@ -136,7 +136,7 @@ func (a *App) toggleDevPanel() {
 	}
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:           "MyVideo 开发监控",
-		BackgroundColor: "#121212",
+		BackgroundColor: themeBackground(),
 		Width:           560,
 		Height:          820,
 		MinWidth:        420,

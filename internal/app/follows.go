@@ -529,12 +529,12 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 		})
 	_, h := c.Size()
 	ui.Column(c.Key("follows-panel")).Absolute().Top(48).Right(right).Width(420).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
 		ui.Row(c).Padding(6, 6, 2, 10).Gap(2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "关注").FontSize(15).FontWeight(700)
 			if n := a.liveCount(); n > 0 {
-				ui.Text(c, strconv.Itoa(n)+" 人在直播").FontSize(13).TextColor(colFaint).FontFeatures("tnum").MarginLeft(8)
+				ui.Text(c, strconv.Itoa(n)+" 人在直播").FontSize(13).TextColor(inksOf(c).faint).FontFeatures("tnum").MarginLeft(8)
 			}
 			ui.Spacer(c)
 			if w.loading {
@@ -551,6 +551,19 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 			a.followPlatforms(c)
 		})
 		ui.Box(c).Height(1).Margin(0, 6, 4).Background(t.Border)
+		out := a.followSignedOut()
+		if len(items) == 0 && out != nil {
+			ui.Text(c, "登录后，关注的主播会出现在这里").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 2)
+			ui.Row(c.Key("follows-login")).Gap(8).Padding(8, 10, 10).Children(func() {
+				for _, p := range out {
+					if logoPill(c.Key("follows-login-"+p.id), p, "登录"+p.name).Clicked() {
+						a.closeOverlay(overlayFollows)
+						a.loginTo(p)
+					}
+				}
+			})
+			return
+		}
 		if len(items) == 0 {
 			empty := "关注的主播都没在直播"
 			switch {
@@ -586,7 +599,7 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 			}).Height(listH)
 		}
 		if note := a.followsNote(); note != "" {
-			ui.Text(c, note).FontSize(12).TextColor(colFaint).Padding(8, 10, 8)
+			ui.Text(c, note).FontSize(12).TextColor(inksOf(c).faint).Padding(8, 10, 8)
 		}
 	})
 }
@@ -632,6 +645,39 @@ func platformPicker(c *ui.Context, key string, chosen *string, ps []*platform) b
 		pick(p.id, "只看"+p.name, func() { platformLogo(c, p, 18) })
 	}
 	return changed
+}
+
+// followSignedOut are the platforms to sign in to for the panel to have
+// any to show: those it is to show the followed of, when none is signed in.
+func (a *App) followSignedOut() []*platform {
+	if a.follow.loading || a.follow.filter == followSpecial {
+		return nil
+	}
+	var out []*platform
+	for _, p := range a.platforms {
+		if p.off || p.follows() == nil || p.auth() == nil || a.follow.platform != "" && a.follow.platform != p.id {
+			continue
+		}
+		if _, ok := p.auth().Account(); ok {
+			return nil
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// logoPill is a round button showing p's logo, named label in its tip.
+func logoPill(c *ui.Context, p *platform, label string) ui.Element {
+	t := raisedTheme(c.Theme())
+	b := ui.ButtonBase(c).Size(34, 34).Radius(17).Shrink(0).Cursor(ui.CursorPointer).Label(label).Tooltip(label).Transition(hoverFade)
+	bg := t.Surface
+	switch {
+	case b.Pressed():
+		bg = t.SurfacePressed
+	case b.Hovered():
+		bg = t.SurfaceHover
+	}
+	return b.Background(bg).Center().Children(func() { platformLogo(c, p, 20) })
 }
 
 // followsNote says which platforms the panel leaves out, and why.
@@ -721,7 +767,7 @@ func (a *App) followRow(c *ui.Context, f followItem) {
 			if !avatarImage(c, f.room.Avatar, 36) {
 				ui.Box(c).Size(36, 36).Radius(18).Background(t.SurfacePressed)
 			}
-			ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(18, 18).Radius(9).Background(t.Surface).Center().Children(func() {
+			ui.Box(c).Absolute().Right(-3).Bottom(-3).Size(18, 18).Radius(9).Background(inksOf(c).pop).Center().Children(func() {
 				platformLogo(c, f.p, 14)
 			})
 		})
@@ -745,10 +791,10 @@ func (a *App) followRow(c *ui.Context, f followItem) {
 			case !f.live:
 				sub = "未开播"
 			}
-			ui.Text(c, sub).FontSize(12).TextColor(colFaint).SingleLine().Ellipsis("…")
+			ui.Text(c, sub).FontSize(12).TextColor(inksOf(c).faint).SingleLine().Ellipsis("…")
 		})
 		if f.live && f.room.Online > 0 {
-			ui.Text(c, count(f.room.Online)).FontSize(12).TextColor(colFaint).FontFeatures("tnum").Shrink(0)
+			ui.Text(c, count(f.room.Online)).FontSize(12).TextColor(inksOf(c).faint).FontFeatures("tnum").Shrink(0)
 		}
 		if s := f.special; s != nil {
 			icon, label := iconBellOff, "开播提醒：关（点击开启）"
@@ -769,7 +815,7 @@ func (a *App) followRow(c *ui.Context, f followItem) {
 			}
 		}
 	})
-	a.playOnClick(b, func() {
+	a.playCard(b, roomURL(f.p.id, f.room.ID), func() {
 		a.closeOverlay(overlayFollows)
 		a.openRoom(f.p.live, f.room)
 	})

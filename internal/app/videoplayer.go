@@ -458,7 +458,7 @@ func (vw *videoWindow) view(c *ui.Context) {
 	vw.surface.background(c, colSidebar)
 	// The root is clear for the picture's layer; the widgets in it, their
 	// menus and tooltips, take the platform's theme.
-	ui.Themed(c, themeFor(vw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
+	ui.Themed(c, mediaTheme(vw.st.p.ID())).Fill().Background(ui.Transparent).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			if vw.paged != nil {
 				vw.paged.pages(c, false)
@@ -469,13 +469,20 @@ func (vw *videoWindow) view(c *ui.Context) {
 				vw.side_(c)
 			}
 		})
-		vw.picViewerView(c)
-		vw.coinSheetView(c)
+		vw.dialogs(c)
 	})
 	if vw.paged != nil && vw.swipe.idx < len(vw.swipe.list.items) {
 		vw.paged.settle(c)
 	}
 	vw.keys(c)
+}
+
+// dialogs are what opens over the window: the picture viewer, dark as the
+// picture's stage, and the coin sheet, in the app's theme.
+func (vw *videoWindow) dialogs(c *ui.Context) {
+	id := vw.st.p.ID()
+	ui.Themed(c, mediaTheme(id)).Absolute().Background(ui.Transparent).Children(func() { vw.picViewerView(c) })
+	ui.Themed(c, themeFor(id)).Absolute().Background(ui.Transparent).Children(func() { vw.coinSheetView(c) })
 }
 
 // keys are the player's keys, wherever the focus is in its window.

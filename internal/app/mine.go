@@ -97,10 +97,10 @@ func (a *App) minePanel(c *ui.Context, right float32) {
 			return false
 		})
 	ui.Column(c.Key("mine-panel")).Absolute().Top(48).Right(right).Width(264).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
 		ui.Row(c).Padding(10, 10, 12).Gap(12).AlignItems(ui.Center).Children(func() {
-			platformMark(c, p, acct.Avatar, 44, t.Surface)
+			platformMark(c, p, acct.Avatar, 44, inksOf(c).pop)
 			ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
 				ui.Text(c, acct.Name).FontSize(15).FontWeight(700).SingleLine().Ellipsis("…")
 				sub := p.name

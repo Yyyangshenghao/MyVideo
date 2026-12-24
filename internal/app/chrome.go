@@ -88,18 +88,18 @@ func windowControls(c *ui.Context, w *mygo.Window) {
 // lights under the pointer, red for close.
 func frameButton(c *ui.Context, icon *ui.SVG, label string, close bool) ui.Element {
 	b := ui.ButtonBase(c).Size(40, 30).Radius(8).Label(label).Tooltip(label)
-	fg, bg := ui.RGBA(255, 255, 255, 0.72), ui.Transparent
+	fg, bg := veil(c, 0.72), ui.Transparent
 	switch {
 	case b.Hovered() && close:
 		fg, bg = colOnMedia, colClose
 	case b.Hovered():
-		fg, bg = colOnMedia, ui.RGBA(255, 255, 255, 0.1)
+		fg, bg = veil(c, 1), veil(c, 0.1)
 	}
 	if b.Pressed() {
 		if close {
 			bg = colClose.Mix(ui.RGB(0, 0, 0), 0.15)
 		} else {
-			bg = ui.RGBA(255, 255, 255, 0.16)
+			bg = veil(c, 0.16)
 		}
 	}
 	return b.Background(bg).TextColor(fg).Children(func() {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	netimage "myvideo/internal/pics"
@@ -29,10 +30,6 @@ const (
 	sideMinW, sideMaxW = 300, 720
 	sideStageMin       = 360 // the least the picture keeps beside the panel
 )
-
-// sidePanelBg is the card's ground: a step over the black round the
-// picture, under the charcoal of what is in it.
-var sidePanelBg = ui.Hex("#181818")
 
 var sideMotion = ui.ElementTransition{
 	Duration: 180 * time.Millisecond,
@@ -157,7 +154,7 @@ func (vw *videoWindow) side_(c *ui.Context) {
 	// Where the window draws its own buttons (Windows, Linux) they take a
 	// row over the panel, which the picture's top bar leaves to them.
 	titleRow := ownControls && vw.frameWin() != nil && !vw.win.IsFullScreen()
-	wrap := ui.Column(c.Key("side-wrap")).Shrink(0).AlignItems(ui.Stretch)
+	wrap := ui.Themed(c.Key("side-wrap"), themeFor(vw.st.p.ID())).Background(ui.Transparent).Shrink(0).AlignItems(ui.Stretch)
 	switch {
 	case vw.embed != nil && vw.embed.own == nil && !vw.embed.full:
 		wrap.Padding(0, 0, 0, 16) // the browser's swipe page is inset already
@@ -166,20 +163,17 @@ func (vw *videoWindow) side_(c *ui.Context) {
 	default:
 		wrap.Padding(16)
 	}
-	if beside {
-		wrap.Background(colSidebar)
-	} else {
-		wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
-	}
 	resizing := false
 	wrap.Children(func() {
-		if titleRow {
-			ui.Row(c).Height(44).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Spacer(c)
-				windowControls(c, vw.win)
-			})
+		if beside {
+			wrap.Background(inksOf(c).gutter)
+		} else {
+			wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
 		}
-		panel := ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(sidePanelBg)
+		if titleRow {
+			sideTitleRow(c, vw.win, beside)
+		}
+		panel := ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(inksOf(c).panel)
 		panel.Children(func() {
 			// The uploader's page comes in over the tabs from the right, and
 			// goes back the way it came.
@@ -228,6 +222,20 @@ func (vw *videoWindow) side_(c *ui.Context) {
 	if !resizing && vw.stageWas.still() {
 		wrap.Transition(sideMotion)
 	}
+}
+
+// sideTitleRow is the row over the side panel with the window's own
+// buttons: over the picture, when the panel is not beside it, they are the
+// picture's.
+func sideTitleRow(c *ui.Context, w *mygo.Window, beside bool) {
+	t := c.Theme()
+	if !beside {
+		t = darkTheme
+	}
+	ui.Themed(c, t).Background(ui.Transparent).Row().Height(44).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Spacer(c)
+		windowControls(c, w)
+	})
 }
 
 // sideMoves are the views the side panel showed last, by their order, for
@@ -302,7 +310,7 @@ func (vw *videoWindow) sideTabsRow(c *ui.Context) {
 				ink := t.TextMuted
 				switch {
 				case on:
-					ink = colOnMedia
+					ink = veil(c, 1)
 				case b.Hovered():
 					ink = t.Text
 				}
@@ -661,7 +669,7 @@ func (vw *videoWindow) partsView(c *ui.Context) {
 		}
 		for _, v := range d.SeriesItems {
 			cur := v.ID == vw.video.ID
-			vw.app.playOnClick(seriesRow(c, v, cur), func() {
+			vw.app.playCard(seriesRow(c, v, cur), shareURL(vw.st.p.ID(), v.ID), func() {
 				if !cur {
 					vw.app.openVideo(vw.st, fixedList(d.SeriesItems), v)
 				}
@@ -677,7 +685,7 @@ func partsHead(c *ui.Context, name, n, sub string) {
 		ui.Row(c).Gap(6).AlignItems(ui.Baseline).Children(func() {
 			ui.Text(c, name).FontSize(15).FontWeight(700)
 			if n != "" {
-				ui.Text(c, n).FontSize(13).FontFeatures("tnum").TextColor(colFaint)
+				ui.Text(c, n).FontSize(13).FontFeatures("tnum").TextColor(inksOf(c).faint)
 			}
 		})
 		if sub != "" {
@@ -727,7 +735,7 @@ func partRow(c *ui.Context, key string, n int, title string, length time.Duratio
 		}
 		ui.Text(c, title).FontSize(13).FontWeight(w).TextColor(ink).LineHeight(1.4).MaxLines(2).Ellipsis("…").Grow(1).Shrink(1)
 		if length > 0 {
-			ui.Text(c, clock(length)).FontSize(12).FontFeatures("tnum").TextColor(colFaint).Shrink(0)
+			ui.Text(c, clock(length)).FontSize(12).FontFeatures("tnum").TextColor(inksOf(c).faint).Shrink(0)
 		}
 	})
 	return row.Clicked()
@@ -771,13 +779,13 @@ func seriesRow(c *ui.Context, v vod.Video, cur bool) ui.Element {
 				ink = t.Text
 			}
 			ui.Text(c, v.Title).FontSize(13).FontWeight(w).TextColor(ink).LineHeight(1.4).MaxLines(2).Ellipsis("…")
-			ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(colFaint).Children(func() {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(inksOf(c).faint).Children(func() {
 				switch {
 				case cur:
 					ui.Text(c, "正在播放").FontSize(11).FontWeight(700).TextColor(t.TextMuted)
 				case v.Views > 0:
 					ui.Icon(c, iconViews).Size(13, 13)
-					ui.Text(c, count(v.Views)).FontSize(11).FontFeatures("tnum").TextColor(colFaint)
+					ui.Text(c, count(v.Views)).FontSize(11).FontFeatures("tnum").TextColor(inksOf(c).faint)
 				}
 			})
 		})
@@ -845,7 +853,7 @@ func (vw *videoWindow) relatedView(c *ui.Context) {
 			if row.Hovered() {
 				row.Background(t.SurfaceHover)
 			}
-			vw.app.playOnClick(row, func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
+			vw.app.playCard(row, shareURL(vw.st.p.ID(), v.ID), func() { vw.app.openVideo(vw.st, fixedList(vw.related), v) }).Children(func() {
 				ui.Box(c).Size(136, 76).Shrink(0).Radius(8).Clip().Background(t.Surface).Children(func() {
 					netPic(c, v.Cover, netimage.Options{MaxSide: 320}).Fill()
 					if v.Duration > 0 {

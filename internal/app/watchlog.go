@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -138,6 +139,29 @@ func (l *watchLog) remove(key string) {
 			l.list = append(l.list[:i], l.list[i+1:]...)
 			break
 		}
+	}
+	l.changedLocked()
+}
+
+// restore puts back es, taken away before: an entry watched again since
+// stays as it is now.
+func (l *watchLog) restore(es []watchEntry) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	have := map[string]bool{}
+	for _, e := range l.list {
+		have[e.key()] = true
+	}
+	for _, e := range es {
+		if !have[e.key()] {
+			l.list = append(l.list, e)
+		}
+	}
+	slices.SortStableFunc(l.list, func(a, b watchEntry) int { return b.At.Compare(a.At) })
+	if len(l.list) > watchLogMax {
+		l.list = l.list[:watchLogMax]
 	}
 	l.changedLocked()
 }

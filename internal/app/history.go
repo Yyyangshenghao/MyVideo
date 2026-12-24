@@ -11,6 +11,8 @@ import (
 	"myvideo/internal/vod"
 )
 
+var iconUndo = chromeIcon(`<path d="M8.5 5L4.5 9l4 4"/><path d="M4.5 9H14a5 5 0 0 1 0 10H9"/>`)
+
 var iconHistory = svgIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>`)
 
 // historyButton is the way to 观看记录 at the top right.
@@ -54,17 +56,22 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 		})
 	_, h := c.Size()
 	ui.Column(c.Key("history-panel")).Absolute().Top(48).Right(right).Width(420).Padding(6).Gap(2).Radius(14).
-		Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(45).
+		Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(45).
 		TransformOrigin(0.9, 0).Transition(menuMotion).Children(func() {
 		ui.Row(c).Padding(6, 6, 2, 10).Gap(2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "观看记录").FontSize(15).FontWeight(700)
-			ui.Text(c, strconv.Itoa(len(es))).FontSize(13).TextColor(colFaint).FontFeatures("tnum").MarginLeft(6)
+			ui.Text(c, strconv.Itoa(len(es))).FontSize(13).TextColor(inksOf(c).faint).FontFeatures("tnum").MarginLeft(6)
 			ui.Spacer(c)
 			label := "清空观看记录"
 			if filtered {
 				label = "清空筛出的记录"
 			}
-			if len(es) > 0 && panelButton(c.Key("history-clear"), iconClear, label, false).Clicked() {
+			if a.historyCleared != nil && panelButton(c.Key("history-undo"), iconUndo, "撤销清空", false).Clicked() {
+				a.watchLog.restore(a.historyCleared)
+				a.historyCleared = nil
+			}
+			if len(es) > 0 && panelButton(c.Key("history-clear"), iconTrash, label, false).Clicked() {
+				a.historyCleared = es
 				if filtered {
 					for _, e := range es {
 						a.watchLog.remove(e.key())
@@ -75,7 +82,11 @@ func (a *App) historyPanel(c *ui.Context, right float32) {
 			}
 		})
 		if len(all) == 0 {
-			ui.Text(c, "看过的直播间和视频会出现在这里").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
+			empty := "看过的直播间和视频会出现在这里"
+			if a.historyCleared != nil {
+				empty = "已清空，关闭这里之前可以点右上角撤销"
+			}
+			ui.Text(c, empty).FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 14)
 			return
 		}
 		ui.Row(c).Padding(0, 6, 4, 4).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -155,7 +166,11 @@ func (a *App) historyRow(c *ui.Context, e watchEntry) {
 			a.watchLog.remove(e.key())
 		}
 	})
-	a.playOnClick(b, func() { a.openWatched(e) })
+	link := shareURL(e.Platform, e.ID)
+	if e.Live {
+		link = roomURL(e.Platform, e.ID)
+	}
+	a.playCard(b, link, func() { a.openWatched(e) })
 }
 
 // mediaThumb is a 96×54 cover in a row of a panel: a live room's marked

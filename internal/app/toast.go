@@ -37,7 +37,7 @@ func toastBox(c *ui.Context, key string, bottom float32, s string) {
 	w, _ := c.Size()
 	ui.Row(c.Key(key)).Absolute().Bottom(bottom).Left(0).Width(w).Center().ZIndex(60).IgnoreInput(true).Children(func() {
 		ui.Text(c, s).FontSize(13).FontWeight(700).TextColor(appTheme.InverseText).MaxWidth(min(w-48, 520)).MaxLines(2).
-			Padding(10, 18).Radius(pillRadius).Background(appTheme.Inverse).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).
+			Padding(10, 18).Radius(pillRadius).Background(appTheme.Inverse).Shadow(0, 8, 24, 0, inksOf(c).shadow).
 			Transition(pageEnter)
 	})
 }

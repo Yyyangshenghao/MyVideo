@@ -237,7 +237,7 @@ func (vw *videoWindow) richWords(c *ui.Context, label string, toks []token, st w
 		if el.Hovered() {
 			ink = t.Text
 			if st.ink != t.Text {
-				ink = colOnMedia
+				ink = veil(c, 1)
 			}
 		}
 		el.TextColor(ink)

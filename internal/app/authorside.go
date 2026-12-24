@@ -112,8 +112,12 @@ func authorSideHead(c *ui.Context, ap *authorPage, onAir func()) {
 			netPic(c, pr.Avatar, netimage.Options{MaxSide: 192}).Absolute().Top(-60).Left(-60).Right(-60).Bottom(-60).
 				Blur(40).Opacity(0.55).IgnoreInput(true)
 		}
+		foot := inksOf(c).panel
+		if !t.Dark { // the name over it is white
+			foot = ui.RGBA(0, 0, 0, 0.72)
+		}
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
-			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.05), To: sidePanelBg, Angle: 180, Start: 0.15, End: 1})
+			LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.05), To: foot, Angle: 180, Start: 0.15, End: 1})
 		ui.Row(c).Absolute().Left(14).Right(14).Bottom(10).Gap(12).AlignItems(ui.Center).Children(func() {
 			onAirAvatar(c, "author-side-on-air", onAir, 64, func() {
 				ui.Box(c).Size(64, 64).Radius(32).Shrink(0).Clip().Background(t.SurfaceHover).Border(2, ui.RGBA(255, 255, 255, 0.85)).Children(func() {
@@ -187,7 +191,7 @@ func (vw *videoWindow) authorSideSort(c *ui.Context, ap *authorPage) {
 		}
 		ui.PopoverBase(c.Key("author-side-sort-menu"), b, &ap.sortOpen, func(panel ui.Element) {
 			panel.AttachTo(b, ui.AnchorBottomStart, ui.AnchorTopStart).MarginTop(6).Padding(6).Gap(2).MinWidth(140).
-				Radius(12).Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).
+				Radius(12).Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).
 				Role(ui.RoleMenu).FocusGroup(ui.Vertical).
 				Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: -4}, Exit: &ui.Motion{Scale: 0.98}})
 			panel.Children(func() {
@@ -218,7 +222,7 @@ func (vw *videoWindow) authorSideCard(c *ui.Context, l *videoList, v vod.Video, 
 	cur := v.ID != "" && v.ID == vw.video.ID
 	card := ui.Column(c.Key("author-video-" + v.ID)).Cursor(ui.CursorPointer).Label(v.Title).AccessSelected(cur)
 	hovered := card.Hovered()
-	vw.app.playOnClick(card, func() {
+	vw.app.playCard(card, shareURL(vw.st.p.ID(), v.ID), func() {
 		if !cur {
 			vw.app.openVideo(vw.st, l, v)
 		}

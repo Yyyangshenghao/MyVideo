@@ -112,7 +112,7 @@ func (a *App) blockWords(c *ui.Context) {
 		for _, w := range d.Block {
 			b := ui.ButtonBase(c.Key("block:" + w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Label("移除屏蔽词 " + w).Tooltip("移除").Transition(hoverFade)
-			bg := t.SurfacePressed
+			bg := t.Surface
 			if b.Hovered() {
 				bg = t.SurfaceHover
 			}
@@ -228,13 +228,17 @@ func feedFilterChips(c *ui.Context, key string, f *vod.FeedFilter) bool {
 	return changed
 }
 
+// settingHover is the ground of a row of 设置 under the pointer: fainter
+// than a control's own, which has to show on it.
+func settingHover(c *ui.Context) ui.Color { return veil(c, 0.04) }
+
 // settingRow is a row of 设置: name and note at the left, its control at
 // the right.
 func settingRow(c *ui.Context, key, name, note string, control func()) {
 	t := c.Theme()
 	row := ui.Row(c.Key(key)).Padding(10, 8).Gap(16).Radius(10).AlignItems(ui.Center)
 	if row.Hovered() {
-		row.Background(t.SurfaceHover)
+		row.Background(settingHover(c))
 	}
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).Gap(3).Children(func() {
@@ -351,7 +355,7 @@ func (a *App) settingsSheet(c *ui.Context) {
 	t := c.Theme()
 	w, h := c.Size()
 	cw, ch := settingsSize(w, h)
-	ui.Box(c.Key("settings-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(colScrim).ZIndex(40).
+	ui.Box(c.Key("settings-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(inksOf(c).scrim).ZIndex(40).
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind == ui.InputPointerDown {
 				a.closeSettings()
@@ -361,11 +365,11 @@ func (a *App) settingsSheet(c *ui.Context) {
 		})
 	plat := a.settingsPlatform()
 	ui.Row(c.Key("settings-card")).Absolute().Left((w-cw)/2).Top((h-ch)/2).Size(cw, ch).AlignItems(ui.Stretch).Radius(14).Clip().
-		Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).ZIndex(41).Children(func() {
+		Background(inksOf(c).pop).Shadow(0, 8, 24, 0, inksOf(c).shadow).ZIndex(41).Children(func() {
 		a.settingsNav(c, plat)
 		// No padding at the right: the body's scroll bar runs in the
 		// gutter by the card's edge rather than over its rows.
-		ui.Column(c).Grow(1).Shrink(1).Padding(24, 0, 16, 28).Gap(4).Children(func() {
+		ui.Themed(c, raisedTheme(t)).Background(ui.Transparent).Grow(1).Shrink(1).Padding(24, 0, 16, 28).Gap(4).Children(func() {
 			key, body := "", func() {}
 			if plat != nil {
 				key, body = "platform-"+plat.id, func() { a.platformPage(c, plat) }
@@ -395,8 +399,7 @@ const settingsBodyW = 760
 
 // settingsNav is the left of 设置: 通用's sections, then each platform.
 func (a *App) settingsNav(c *ui.Context, plat *platform) {
-	t := c.Theme()
-	ui.Column(c).Width(220).Shrink(0).Padding(24, 12, 16).Gap(2).Background(t.Background).Children(func() {
+	ui.Column(c).Width(220).Shrink(0).Padding(24, 12, 16).Gap(2).Background(inksOf(c).well).Children(func() {
 		ui.Text(c, "设置").FontSize(17).FontWeight(700).Padding(0, 10).MarginBottom(10).Shrink(0)
 		ui.Scroll(c.Key("settings-nav")).Grow(1).Shrink(1).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {

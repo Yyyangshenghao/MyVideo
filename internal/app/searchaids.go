@@ -233,11 +233,11 @@ func (a *App) suggestDrop(c *ui.Context, f ui.Element, p *platform, live bool, q
 	}
 	ui.Overlay(c, func() { // above the page, which would paint over it
 		ui.Column(c.Key("suggest-drop-"+p.id)).AttachTo(f, ui.AnchorBottomLeft, ui.AnchorTopLeft).MarginTop(6).
-			Width(w).Padding(6).Gap(2).Radius(14).Background(t.Surface).Border(1, t.Border).Hidden(!show).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label(label).KeepFocus().Children(func() {
+			Width(w).Padding(6).Gap(2).Radius(14).Background(inksOf(c).pop).Border(1, t.Border).Hidden(!show).
+			Shadow(0, 8, 24, 0, inksOf(c).shadow).Label(label).KeepFocus().Children(func() {
 			if recent && len(items) > 0 {
 				ui.Row(c).Height(30).Padding(0, 4, 0, 12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "最近搜索").FontSize(12).FontWeight(700).TextColor(colFaint).SingleLine()
+					ui.Text(c, "最近搜索").FontSize(12).FontWeight(700).TextColor(inksOf(c).faint).SingleLine()
 					ui.Spacer(c)
 					if quietIcon(c, "search-clear-"+p.id, iconTrash, "清空搜索记录", 28, 15).Clicked() {
 						a.clearSearches(p, live)
@@ -296,7 +296,7 @@ func quietIcon(c *ui.Context, key string, icon *ui.SVG, label string, size, icon
 	t := c.Theme()
 	b := ui.ButtonBase(c.Key(key)).Size(size, size).Radius(size / 2).Shrink(0).Cursor(ui.CursorPointer).
 		Label(label).Tooltip(label).Transition(hoverFade).Center()
-	ink := colFaint
+	ink := inksOf(c).faint
 	if b.Hovered() {
 		ink = t.Text
 		b.Background(t.Text.Alpha(0.08))
@@ -507,7 +507,7 @@ func (a *App) hotRow(c *ui.Context, p *platform, live bool, h vod.HotWord, rank 
 					ui.Text(c, fmt.Sprint(rank)).FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(t.AccentText).SingleLine()
 				})
 			default:
-				ui.Text(c, fmt.Sprint(rank)).FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(colFaint).SingleLine()
+				ui.Text(c, fmt.Sprint(rank)).FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(inksOf(c).faint).SingleLine()
 			}
 		})
 		w := 400

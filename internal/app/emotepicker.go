@@ -154,18 +154,18 @@ const (
 // emotePicker is the panel of p over btn while open: a click on an emoji
 // is handed to pick, which puts it in the field.
 func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emotePanel, pick func(emoteItem)) {
-	t := appTheme
+	t := c.Theme()
 	ui.PopoverBase(c.Key(key), btn, open, func(panel ui.Element) {
 		panel.AttachTo(btn, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 8, 0).Padding(8).
-			Width(emoteCell*emoteCols+16+8).Radius(12).Background(t.Surface).Border(1, t.Border).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("表情").
+			Width(emoteCell*emoteCols+16+8).Radius(12).Background(inksOf(c).pop).Border(1, t.Border).
+			Shadow(0, 8, 24, 0, inksOf(c).shadow).Label("表情").
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: 4}, Exit: &ui.Motion{Scale: 0.98}})
 		panel.Children(func() {
 			switch {
 			case len(p.items) == 0 && p.loading():
-				ui.Text(c, "正在读取表情…").FontSize(13).TextColor(colFaint).Padding(12)
+				ui.Text(c, "正在读取表情…").FontSize(13).TextColor(inksOf(c).faint).Padding(12)
 			case len(p.items) == 0:
-				ui.Text(c, "表情没读到，稍后再试").FontSize(13).TextColor(colFaint).Padding(12)
+				ui.Text(c, "表情没读到，稍后再试").FontSize(13).TextColor(inksOf(c).faint).Padding(12)
 			default:
 				ui.Scroll(c.Key("emote-scroll")).MaxHeight(emoteCell*6 + 4).Children(func() {
 					ui.Row(c.Key("emote-grid")).Wrap().Children(func() {
@@ -183,7 +183,7 @@ func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emote
 
 // emoteCellView is one emoji of the panel, its code its name.
 func emoteCellView(c *ui.Context, e emoteItem) ui.Element {
-	t := appTheme
+	t := c.Theme()
 	b := ui.ButtonBase(c.Key("emote-"+e.code)).Size(emoteCell, emoteCell).Radius(8).Center().Cursor(ui.CursorPointer).
 		FocusRing(false).Label(e.code).Tooltip(e.code)
 	if b.Hovered() || b.FocusVisible() {

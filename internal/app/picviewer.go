@@ -133,10 +133,10 @@ func viewerButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Elem
 	b := ui.ButtonBase(c.Key(key)).Size(30, 30).Radius(15).Center().FocusRing(false).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	bg := ui.Transparent
 	if b.Hovered() {
-		bg = ui.RGBA(255, 255, 255, 0.12)
+		bg = veil(c, 0.12)
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	return b.TextColor(colOnMedia).Children(func() { pressedIcon(c, b, icon, 16) })
+	return b.TextColor(veil(c, 1)).Children(func() { pressedIcon(c, b, icon, 16) })
 }
 
 // viewerNav is a round arrow beside the picture.

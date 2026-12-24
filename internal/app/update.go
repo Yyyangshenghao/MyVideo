@@ -278,9 +278,9 @@ func (a *App) updateDialog(c *ui.Context) {
 		if panel.OverlayShortcut(0, ui.KeyEnter) {
 			a.downloadUpdate()
 		}
-		back.Background(ui.RGBA(0, 0, 0, 0.62))
-		panel.Width(400).Gap(16).Padding(20).Radius(16).Background(sidePanelBg).Border(1, ui.RGBA(255, 255, 255, 0.06)).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("发现新版本")
+		back.Background(inksOf(c).scrim)
+		panel.Width(400).Gap(16).Padding(20).Radius(16).Background(inksOf(c).panel).Border(1, veil(c, 0.06)).
+			Shadow(0, 8, 24, 0, inksOf(c).shadow).Label("发现新版本")
 		panel.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Gap(4).Children(func() {

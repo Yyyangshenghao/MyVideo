@@ -18,6 +18,8 @@ import (
 // chatStyle is one platform's look.
 type chatStyle struct {
 	name  ui.Color // the sender's name
+	light ui.Color // and on a light panel
+	mine  ui.Color // the name of one sent from here; none colOnMedia
 	level func(n int) []ui.Span
 	fans  func(name string, n int) []ui.Span
 	noble func(name string, n int) []ui.Span
@@ -30,7 +32,20 @@ const (
 )
 
 // chatBubble is a bubble's ground.
-var chatBubble = ui.RGBA(255, 255, 255, 0.065)
+func chatBubble(c *ui.Context) ui.Color {
+	if c.Theme().Dark {
+		return ui.RGBA(255, 255, 255, 0.065)
+	}
+	return c.Theme().Surface
+}
+
+// on is s in t's colors.
+func (s chatStyle) on(t *ui.Theme) chatStyle {
+	if !t.Dark {
+		s.name, s.mine = s.light, t.Text
+	}
+	return s
+}
 
 // badgeChip is a badge's piece: text on bg, rounded, padded as an inline box.
 func badgeChip(text string, ink, bg ui.Color) ui.Span {
@@ -76,7 +91,8 @@ var chatStyles = map[string]chatStyle{
 	// 虎牙: grey names; a blue ◆ level, the medal its level then its name
 	// on the medal's green, a gold noble rank.
 	"huya": {
-		name: ui.RGBA(255, 255, 255, 0.55),
+		name:  ui.RGBA(255, 255, 255, 0.55),
+		light: ui.RGBA(0, 0, 0, 0.58),
 		level: func(n int) []ui.Span {
 			return []ui.Span{badgeChip("◆ "+strconv.Itoa(n), chipInk, tier(n, 10, 20, 30, 40))}
 		},
@@ -88,7 +104,8 @@ var chatStyles = map[string]chatStyle{
 	// 抖音: light blue names; a ◆ honor level, the fan club its level on
 	// amber.
 	"douyin": {
-		name: ui.Hex("#9CCBFF"),
+		name:  ui.Hex("#9CCBFF"),
+		light: ui.Hex("#2F6DA8"),
 		level: func(n int) []ui.Span {
 			return []ui.Span{badgeChip("◆ "+strconv.Itoa(n), chipInk, tier(n, 10, 20, 30, 40).Alpha(0.85))}
 		},
@@ -100,7 +117,8 @@ var chatStyles = map[string]chatStyle{
 	// 哔哩哔哩: grey-blue names; the medal its name on its color, then its
 	// level, the 大航海 rank in blue, purple or gold.
 	"bilibili": {
-		name: ui.Hex("#9DB4CF"),
+		name:  ui.Hex("#9DB4CF"),
+		light: ui.Hex("#56697F"),
 		level: func(n int) []ui.Span {
 			return []ui.Span{badgeChip("荣耀 "+strconv.Itoa(n), chipInk, tier(n, 10, 20, 30, 40))}
 		},
@@ -142,7 +160,10 @@ func (s chatStyle) spans(ln chatLine, ink ui.Color) (spans []ui.Span, pics emote
 	name, nameInk, weight := ln.user, s.name, 400
 	switch {
 	case ln.mine:
-		name, nameInk, weight = "我", colOnMedia, 700
+		name, nameInk, weight = "我", s.mine, 700
+		if nameInk.A == 0 {
+			nameInk = colOnMedia
+		}
 	case name == "":
 		name = "观众"
 	}

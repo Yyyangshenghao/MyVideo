@@ -248,7 +248,7 @@ func (a *App) mineHeader(c *ui.Context, p *platform) {
 func (a *App) portraitCard(c *ui.Context, st *vodState, l *videoList, v vod.Video) {
 	t := c.Theme()
 	card, hovered := coverCard(c, v.Title)
-	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(card, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(9.0 / 16).Radius(8).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)
 			coverShade(c)
@@ -432,7 +432,7 @@ func i0(i int, first, rest float32) float32 {
 func (a *App) timelineCard(c *ui.Context, st *vodState, l *videoList, v vod.Video, now time.Time) {
 	t := c.Theme()
 	card, hovered := coverCard(c, v.Title)
-	a.playOnClick(card, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(card, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(6).Children(func() {
 			cover(c, v.Cover, hovered)
 			coverShade(c)
@@ -535,8 +535,8 @@ func (a *App) queueRow(c *ui.Context, st *vodState, f vod.Feed, l *videoList, i 
 		ui.Text(c, fmt.Sprint(i+1)).FontSize(14).FontWeight(700).FontFeatures("tnum").TextColor(t.TextMuted).
 			Width(28).Shrink(0).TextAlign(ui.Center).SingleLine()
 		body := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignSelf(ui.Stretch).Gap(14).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).Label(v.Title)
-		a.playOnClick(body, func() { a.openVideo(st, l, v) }).Children(func() {
+			Cursor(ui.CursorPointer).Label(v.Title).Focusable()
+		a.playCard(body, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 			ui.Box(c).Width(queueCoverW).AspectRatio(16.0 / 9).Shrink(0).Radius(6).Clip().Background(t.Surface).Children(func() {
 				cover(c, v.Cover, hovered)
 				if v.Duration > 0 {
@@ -824,7 +824,7 @@ func segmented(c *ui.Context, key string, chosen *int, labels ...string) bool {
 	ui.Row(c.Key(key)).Padding(3).Gap(2).Radius(pillRadius).Background(t.Surface).Role(ui.RoleTabList).Children(func() {
 		for i, l := range labels {
 			on := i == *chosen
-			b := ui.ButtonBase(c.Key(key+"-"+l)).Padding(5, 14).Radius(pillRadius).Cursor(ui.CursorPointer).FocusRing(false).
+			b := ui.ButtonBase(c.Key(key+"-"+l)).Padding(5, 14).Radius(pillRadius).Cursor(ui.CursorPointer).
 				Label(l).Role(ui.RoleTab).AccessSelected(on).Transition(hoverFade)
 			bg, ink := t.Surface.Alpha(0), t.TextMuted
 			switch {

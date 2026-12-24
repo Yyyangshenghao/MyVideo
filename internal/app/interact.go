@@ -419,7 +419,7 @@ func (vw *videoWindow) composer(c *ui.Context) {
 	if vw.signedIn() && vw.ix.replyTo != nil {
 		return
 	}
-	ui.Box(c).Height(1).Shrink(0).Background(ui.RGBA(255, 255, 255, 0.06))
+	ui.Box(c).Height(1).Shrink(0).Background(veil(c, 0.06))
 	ui.Column(c.Key("composer")).Shrink(0).Padding(8, 12, 12, 12).Gap(6).Children(func() {
 		if !vw.signedIn() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -481,7 +481,7 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 		}
 		// Its emoji drawn as pictures (emoteInput), as the platform's box does.
 		field, submitted := ix.input.view(c, "comment-draft", draft, panel.pictures(), emoteFieldStyle{
-			label: "评论内容", placeholder: hint, size: 13, ink: t.Text, faint: colFaint, autoFocus: ix.replyTo != nil,
+			label: "评论内容", placeholder: hint, size: 13, ink: t.Text, faint: inksOf(c).faint, autoFocus: ix.replyTo != nil,
 		})
 		field.Grow(1).Shrink(1).MinWidth(0).Height(emoteLine(13))
 		if emoji {
@@ -500,7 +500,7 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 		empty := strings.TrimSpace(*draft) == ""
 		ready := !empty && ix.sending == nil // one comment on its way at a time
 		send := ui.ButtonBase(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(!ready).DimDisabled(false)
-		fg, bg := colFaint, ui.Transparent
+		fg, bg := inksOf(c).faint, ui.Transparent
 		if ready {
 			fg, bg = t.AccentText, t.Accent
 			if send.Hovered() {

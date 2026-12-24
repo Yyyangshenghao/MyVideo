@@ -263,9 +263,9 @@ func (a *App) discoverStage(c *ui.Context, st *vodState, l *videoList) {
 func (a *App) discoverHero(c *ui.Context, st *vodState, l *videoList, v vod.Video, was string, k, w, h float32) {
 	t := c.Theme()
 	hero := ui.ButtonBase(c.Key("discover-hero")).Size(w, h).Shrink(0).Radius(12).Clip().Background(t.Surface).
-		FocusRing(false).Cursor(ui.CursorPointer).Label(v.Title)
+		Cursor(ui.CursorPointer).Label(v.Title)
 	hovered := hero.Hovered()
-	a.playOnClick(hero, func() { a.openVideo(st, l, v) }).Children(func() {
+	a.playCard(hero, shareURL(st.p.ID(), v.ID), func() { a.openVideo(st, l, v) }).Children(func() {
 		ui.Box(c.Key("discover-hero-" + v.ID)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
 			cover(c, v.Cover, hovered)
 		})
@@ -307,7 +307,7 @@ const discoverThumbTitleH = 72
 func discoverThumb(c *ui.Context, v vod.Video, w, h float32) ui.Element {
 	t := c.Theme()
 	b := ui.ButtonBase(c.Key("discover-thumb-"+v.ID)).Size(w, h).Shrink(0).Radius(8).Clip().Background(t.Surface).
-		FocusRing(false).Cursor(ui.CursorPointer).Label(v.Title).Tooltip(v.Title)
+		Cursor(ui.CursorPointer).Label(v.Title).Tooltip(v.Title)
 	dim := float32(discoverThumbDim)
 	if b.Hovered() {
 		dim = 0

@@ -25,7 +25,9 @@ var (
 // pillRadius rounds a control into a pill whatever its height.
 const pillRadius = 999
 
-var appTheme = &ui.Theme{
+// darkTheme is the theme of 深色, and in either of what is over a picture
+// (mediaTheme).
+var darkTheme = &ui.Theme{
 	Dark:            true,
 	Background:      ui.Hex("#121212"),
 	Surface:         ui.Hex("#1F1F1F"),
@@ -54,9 +56,116 @@ var appTheme = &ui.Theme{
 	FontSize:        13,
 }
 
+// lightTheme is the theme of 浅色: the same steps from a white canvas down.
+var lightTheme = &ui.Theme{
+	Background:      ui.Hex("#FFFFFF"),
+	Surface:         ui.Hex("#F2F2F2"),
+	SurfaceHover:    ui.Hex("#EAEAEA"),
+	SurfacePressed:  ui.Hex("#DEDEDE"),
+	Border:          ui.Hex("#E2E2E2"),
+	Text:            ui.Hex("#1A1A1A"),
+	TextMuted:       ui.Hex("#666666"),
+	Accent:          ui.Hex("#1A1A1A"),
+	AccentHover:     ui.Hex("#333333"),
+	AccentPressed:   ui.Hex("#000000"),
+	AccentText:      ui.Hex("#FFFFFF"),
+	InactiveAccent:  ui.Hex("#8C8C8C"),
+	Danger:          ui.Hex("#D42F3F"),
+	Warning:         ui.Hex("#B26A00"),
+	Success:         ui.Hex("#1E8E5A"),
+	Selection:       ui.RGBA(0, 0, 0, 0.16),
+	Focus:           ui.RGBA(0, 0, 0, 0.6),
+	FocusRingWidth:  2,
+	FocusRingOffset: 1,
+	Inverse:         ui.Hex("#1F1F1F"),
+	InverseText:     ui.Hex("#F5F5F5"),
+	Scrollbar:       ui.RGBA(0, 0, 0, 0.28),
+	Radius:          8,
+	Spacing:         4,
+	FontSize:        13,
+}
+
+// appTheme is the theme in use, darkTheme or lightTheme (setLight).
+var appTheme = darkTheme
+
+// setLight puts every window in lightTheme, or in darkTheme.
+func setLight(on bool) {
+	appTheme = darkTheme
+	if on {
+		appTheme = lightTheme
+	}
+	playerTheme = clearTheme(appTheme)
+}
+
+// inks are the colors a ui.Theme has no place for.
+type inks struct {
+	faint     ui.Color // under the muted ink: time, place, counts
+	panel     ui.Color // the players' side card, and their dialogs
+	gutter    ui.Color // round that card, and round the browser's swipe page
+	pop       ui.Color // what floats: menus, 设置, the login
+	well      ui.Color // sunk into pop: 设置's nav, a menu's segments
+	scrim     ui.Color // over the window, under a dialog
+	shadow    ui.Color // of what floats
+	thread    ui.Color // the line down a thread of comments
+	replyLink ui.Color // from the comment answered to the reply's field
+	topic     ui.Color // what a comment links to, on Douyin
+	biliLink  ui.Color // and on Bilibili
+}
+
+var (
+	darkInks = inks{
+		faint:  ui.RGBA(255, 255, 255, 0.4),
+		panel:  ui.Hex("#181818"),
+		gutter: colSidebar,
+		pop:    ui.Hex("#1F1F1F"),
+		well:   ui.Hex("#121212"),
+		scrim:  colScrim,
+		shadow: ui.RGBA(0, 0, 0, 0.5),
+		// Opaque, as white 14% and 32% show on the panel: lines that meet,
+		// where one branches off another, show no brighter.
+		thread:    ui.Hex("#383838"),
+		replyLink: ui.Hex("#626262"),
+		topic:     ui.Hex("#F9CC66"),
+		biliLink:  colBiliPink,
+	}
+	lightInks = inks{
+		faint:     ui.RGBA(0, 0, 0, 0.52),
+		panel:     ui.Hex("#FFFFFF"),
+		gutter:    ui.Hex("#EDEDED"),
+		pop:       ui.Hex("#FFFFFF"),
+		well:      ui.Hex("#F5F5F5"),
+		scrim:     ui.RGBA(0, 0, 0, 0.42),
+		shadow:    ui.RGBA(0, 0, 0, 0.18),
+		thread:    ui.Hex("#DBDBDB"),
+		replyLink: ui.Hex("#ADADAD"),
+		topic:     ui.Hex("#946200"), // the platforms' own are too pale to read on white
+		biliLink:  ui.Hex("#C93A69"),
+	}
+)
+
+// inksOf are the inks that go with the theme c builds with: over a picture
+// (mediaTheme) the dark's, whatever the app's.
+func inksOf(c *ui.Context) *inks { return inksIn(c.Theme()) }
+
+func inksIn(t *ui.Theme) *inks {
+	if t.Dark {
+		return &darkInks
+	}
+	return &lightInks
+}
+
+// veil is white at alpha on the dark, black on the light: a faint ground or
+// edge over whatever is under it, or at 1 the strongest ink.
+func veil(c *ui.Context, alpha float32) ui.Color {
+	if c.Theme().Dark {
+		return ui.RGBA(255, 255, 255, alpha)
+	}
+	return ui.RGBA(0, 0, 0, alpha)
+}
+
 // brandColors are each platform's own color, the accent of what it shows:
 // the main action, what is chosen, the played part of the progress. A
-// platform without one keeps appTheme's near white.
+// platform without one keeps the theme's own near white, or near black.
 var brandColors = map[string]struct{ accent, hover, pressed, text ui.Color }{
 	"bilibili": {ui.Hex("#FB7299"), ui.Hex("#FC8BAB"), ui.Hex("#E3628A"), ui.Hex("#FFFFFF")},
 	"douyin":   {ui.Hex("#FE2C55"), ui.Hex("#FF4D6F"), ui.Hex("#E0244A"), ui.Hex("#FFFFFF")},
@@ -65,21 +174,53 @@ var brandColors = map[string]struct{ accent, hover, pressed, text ui.Color }{
 
 // brandThemes holds themeFor's themes, made again when the font changes
 // (setAppFont).
-var brandThemes = map[string]*ui.Theme{}
+var brandThemes = map[brandTheme]*ui.Theme{}
+
+type brandTheme struct {
+	id   string
+	base *ui.Theme
+}
 
 // themeFor is appTheme with platform id's brand color as its accent, for
 // what shows that platform: the browser on it, its players.
-func themeFor(id string) *ui.Theme {
+func themeFor(id string) *ui.Theme { return branded(appTheme, id) }
+
+// mediaTheme is themeFor's for what is over a picture, dark in 浅色 too: the
+// controls are light on the picture's own shades. A player's window is
+// built in it, and its side panel and dialogs in themeFor's.
+func mediaTheme(id string) *ui.Theme { return branded(darkTheme, id) }
+
+// branded is base with platform id's brand color as its accent.
+func branded(base *ui.Theme, id string) *ui.Theme {
 	b, ok := brandColors[id]
 	if !ok {
-		return appTheme
+		return base
 	}
-	if t := brandThemes[id]; t != nil {
+	k := brandTheme{id, base}
+	if t := brandThemes[k]; t != nil {
 		return t
 	}
-	t := *appTheme
+	t := *base
 	t.Accent, t.AccentHover, t.AccentPressed, t.AccentText = b.accent, b.hover, b.pressed, b.text
-	brandThemes[id] = &t
+	brandThemes[k] = &t
+	return &t
+}
+
+// raisedTheme is base for what stands on a floating surface (inks.pop): its
+// controls a step further from it, as at base's they would be the very
+// color of it, in the dark, and not show as buttons.
+func raisedTheme(base *ui.Theme) *ui.Theme {
+	k := brandTheme{"raised", base}
+	if t := brandThemes[k]; t != nil {
+		return t
+	}
+	t := *base
+	if t.Dark {
+		t.Surface, t.SurfaceHover, t.SurfacePressed = ui.Hex("#303030"), ui.Hex("#3A3A3A"), ui.Hex("#444444")
+	} else {
+		t.Surface, t.SurfaceHover, t.SurfacePressed = ui.Hex("#EBEBEB"), ui.Hex("#E1E1E1"), ui.Hex("#D6D6D6")
+	}
+	brandThemes[k] = &t
 	return &t
 }
 
@@ -229,6 +370,9 @@ func groupTabs(c *ui.Context, key string, chosen *int, labels ...string) bool {
 				ink = t.Text.Alpha(0.86)
 			}
 			b.Children(func() {
+				if b.FocusVisible() { // inside the row: a ring round the tab would be cut by the window's top
+					ui.Box(c).Absolute().Left(0).Right(0).Top(9).Bottom(9).Radius(8).Border(t.FocusRingWidth, t.Focus).IgnoreInput(true)
+				}
 				ui.Text(c, l).FontSize(16).FontWeight(700).SingleLine().Opacity(0).IgnoreInput(true) // the width
 				w := 400
 				if on {
@@ -267,11 +411,11 @@ func wordSwitch(c *ui.Context, key string, size float32, chosen *int, labels ...
 	ui.Row(c.Key(key)).Gap(4).AlignItems(ui.Center).Role(ui.RoleTabList).Label("排序").Children(func() {
 		for i, l := range labels {
 			if i > 0 {
-				ui.Box(c.Key(key+"-dot-"+l)).Size(3, 3).Radius(2).Background(colFaint)
+				ui.Box(c.Key(key+"-dot-"+l)).Size(3, 3).Radius(2).Background(inksOf(c).faint)
 			}
 			on := i == *chosen
 			b := ui.ButtonBase(c.Key(key+"-"+l)).Padding(4, 6).Radius(6).Cursor(ui.CursorPointer).Label(l).Role(ui.RoleTab).AccessSelected(on)
-			ink := colFaint
+			ink := inksOf(c).faint
 			switch {
 			case on:
 				ink = t.Text
@@ -303,7 +447,7 @@ func wordSwitch(c *ui.Context, key string, size float32, chosen *int, labels ...
 // reports whether the pointer is over it.
 func coverCard(c *ui.Context, label string) (ui.Element, bool) {
 	t := c.Theme()
-	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(label).Transition(hoverFade)
+	card := ui.Column(c).Grow(1).Gap(4).Padding(8).Radius(8).Cursor(ui.CursorPointer).Label(label).Focusable().Transition(hoverFade)
 	hovered := card.Hovered()
 	bg := t.SurfaceHover.Alpha(0)
 	if hovered {
@@ -549,11 +693,15 @@ var (
 	iconDanmaku = svgIcon(`<rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M7.5 10h5M14.5 10h2M7.5 14h2M11.5 14h5"/>`)
 )
 
+// coverShadeDark is how dark a cover's foot is made: white on the whitest
+// picture reads at 4.5:1 where the counts stand.
+const coverShadeDark = 0.78
+
 // coverShade darkens the foot of a cover so what is written over it
 // reads on any picture.
 func coverShade(c *ui.Context) {
 	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).HeightPercent(42).IgnoreInput(true).
-		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, 0.66), Angle: 180})
+		LinearGradient(ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0), To: ui.RGBA(0, 0, 0, coverShadeDark), Angle: 180})
 }
 
 // coverStat is a count over a cover's shade: a small icon, then the count.

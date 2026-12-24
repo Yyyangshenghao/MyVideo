@@ -75,11 +75,7 @@ func takePlace(old managed, w *mygo.Window) {
 // multiWindow on (设置 › 播放), any click does. Opens not of a click, as a
 // notification's or a pasted link's, are as a click.
 func (a *App) playOnClick(el ui.Element, open func()) ui.Element {
-	inNew := func() {
-		a.forceNew = true
-		defer func() { a.forceNew = false }()
-		open()
-	}
+	inNew := func() { a.openNew(open) }
 	return el.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Button != 2 {
 			return false
@@ -95,4 +91,46 @@ func (a *App) playOnClick(el ui.Element, open func()) ui.Element {
 		}
 		open()
 	})
+}
+
+// openNew runs open with the player it opens in a window of its own.
+func (a *App) openNew(open func()) {
+	a.forceNew = true
+	defer func() { a.forceNew = false }()
+	open()
+}
+
+// playCard is playOnClick for what plays a room or a video, with a menu of
+// the same ways to open it on the right button, and the copying of its
+// page's link ("" for none).
+func (a *App) playCard(el ui.Element, link string, open func()) ui.Element {
+	a.playOnClick(el, open)
+	return el.ContextMenu(func(m *ui.Menu) {
+		if m.Item("播放").Chosen() {
+			open()
+		}
+		if !a.multiWindow && m.Item("在新窗口播放").Chosen() {
+			a.openNew(open)
+		}
+		if link == "" {
+			return
+		}
+		m.Separator()
+		if m.Item("复制链接").Chosen() {
+			copyText(link)
+		}
+	})
+}
+
+// roomURL is the page of room id on platform site, "" if unknown.
+func roomURL(site, id string) string {
+	switch site {
+	case "douyin":
+		return "https://live.douyin.com/" + id
+	case "bilibili":
+		return "https://live.bilibili.com/" + id
+	case "huya":
+		return "https://www.huya.com/" + id
+	}
+	return ""
 }

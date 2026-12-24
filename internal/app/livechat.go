@@ -228,12 +228,6 @@ var chatRise = ui.ElementTransition{
 	Enter:    &ui.Motion{Y: 10},
 }
 
-// chatFade is the list's edges fading into the panel.
-var (
-	chatFadeTop    = ui.LinearGradient{From: sidePanelBg, To: sidePanelBg.Alpha(0), Angle: 180}
-	chatFadeBottom = ui.LinearGradient{From: sidePanelBg.Alpha(0), To: sidePanelBg, Angle: 180}
-)
-
 // view is the list: following its end, its lines let in at their pace,
 // or standing still while scrolled up.
 func (l *chatList) view(c *ui.Context, style chatStyle) {
@@ -260,8 +254,9 @@ func (l *chatList) view(c *ui.Context, style chatStyle) {
 				}
 			})
 		})
-		ui.Box(c.Key("chat-fade-top")).Absolute().Top(0).Left(0).Right(0).Height(16).LinearGradient(chatFadeTop).IgnoreInput(true)
-		ui.Box(c.Key("chat-fade-bottom")).Absolute().Bottom(0).Left(0).Right(0).Height(20).LinearGradient(chatFadeBottom).IgnoreInput(true)
+		panel := inksOf(c).panel // the list's edges fade into it
+		ui.Box(c.Key("chat-fade-top")).Absolute().Top(0).Left(0).Right(0).Height(16).LinearGradient(ui.LinearGradient{From: panel, To: panel.Alpha(0), Angle: 180}).IgnoreInput(true)
+		ui.Box(c.Key("chat-fade-bottom")).Absolute().Bottom(0).Left(0).Right(0).Height(20).LinearGradient(ui.LinearGradient{From: panel.Alpha(0), To: panel, Angle: 180}).IgnoreInput(true)
 		if !l.away {
 			return
 		}
@@ -272,7 +267,7 @@ func (l *chatList) view(c *ui.Context, style chatStyle) {
 			label = "有新消息"
 		}
 		b := iconPill(c.Key("chat-new"), iconChevronDown, label, len(l.queue) > 0).Absolute().Bottom(16).Right(16).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Transition(chatRise)
+			Shadow(0, 8, 24, 0, inksOf(c).shadow).Transition(chatRise)
 		if b.Clicked() {
 			l.toEnd()
 		}
@@ -284,12 +279,12 @@ func (l *chatList) view(c *ui.Context, style chatStyle) {
 // is ringed.
 func chatRow(c *ui.Context, ln chatLine, style chatStyle) {
 	t := c.Theme()
-	row := ui.Box(c.Key(fmt.Sprint("chat-", ln.id))).Padding(6, 12).Radius(15).Background(chatBubble).Shrink(0).Transition(chatRise)
+	row := ui.Box(c.Key(fmt.Sprint("chat-", ln.id))).Padding(6, 12).Radius(15).Background(chatBubble(c)).Shrink(0).Transition(chatRise)
 	if ln.mine {
-		row.Border(1, ui.RGBA(255, 255, 255, 0.22))
+		row.Border(1, veil(c, 0.22))
 	}
 	row.Children(func() {
-		spans, pics := style.spans(ln, t.Text.Alpha(0.95))
+		spans, pics := style.on(t).spans(ln, t.Text.Alpha(0.95))
 		text := ui.RichText(c, spans...).FontSize(chatTextSize).LineHeight(1.55).Selectable()
 		if pics != nil {
 			text.DrawObjects(pics.draw(c))
@@ -304,26 +299,23 @@ func (pw *playerWindow) sideView(c *ui.Context) {
 	w := a.sideWidth(winW)
 	beside := winW >= sideStageMin+w+32
 	titleRow := ownControls && pw.win != nil && !pw.win.IsFullScreen()
-	wrap := ui.Column(c.Key("side-wrap")).Shrink(0).AlignItems(ui.Stretch)
+	wrap := ui.Themed(c.Key("side-wrap"), themeFor(pw.site.ID())).Background(ui.Transparent).Shrink(0).AlignItems(ui.Stretch)
 	if titleRow {
 		wrap.Padding(0, 16, 16, 16)
 	} else {
 		wrap.Padding(16)
 	}
-	if beside {
-		wrap.Background(colSidebar)
-	} else {
-		wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
-	}
 	resizing := false
 	wrap.Children(func() {
-		if titleRow {
-			ui.Row(c).Height(44).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Spacer(c)
-				windowControls(c, pw.win)
-			})
+		if beside {
+			wrap.Background(inksOf(c).gutter)
+		} else {
+			wrap.Absolute().Top(0).Right(0).Bottom(0).ZIndex(40)
 		}
-		ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(sidePanelBg).Children(func() {
+		if titleRow {
+			sideTitleRow(c, pw.win, beside)
+		}
+		ui.Column(c.Key("side")).Width(w).Grow(1).MinHeight(0).Radius(12).Clip().Background(inksOf(c).panel).Children(func() {
 			chatSide(c, pw.chat, pw.site.ID(), pw.chatReader() != nil, func() { pw.side = false }, nil)
 			resizing = resizeSide(c, a, w)
 		})

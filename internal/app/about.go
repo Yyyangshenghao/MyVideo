@@ -52,6 +52,7 @@ func (a *App) importPrefs(pr prefs) {
 		p.off = false
 	}
 	a.applyPrefs(pr)
+	a.applyTheme()
 	for _, p := range a.shownPlatforms() {
 		a.wake(p)
 	}

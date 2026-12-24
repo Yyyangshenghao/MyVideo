@@ -125,7 +125,7 @@ func (a *App) view(c *ui.Context) {
 	a.frame++
 	defer a.swipesOutOfSight()
 	// The root is clear for the swipe page's picture layer (native.go), the
-	// window's background painted around it; what it holds takes appTheme.
+	// window's background painted around it; what it holds takes themeFor's.
 	c.SetTheme(playerTheme)
 	a.surface.begin(a.win)
 	defer a.surface.end()
@@ -297,10 +297,18 @@ func (a *App) groupBar(c *ui.Context, p *platform, gs []pageGroup) {
 
 // subBar is the row under the title row: the pages of the group showing
 // as chips, fading in over those of the group before. It keeps its height
-// with nothing in it, for a group of one page.
+// with nothing in it, for a group of one page. At its right end is the
+// refresh of a page that lists videos (refreshable).
 func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
 	cur, sub := curGroup(p, gs)
 	ui.Box(c.Key("sub-bar")).Height(subBarH).Shrink(0).Clip().Children(func() {
+		if a.refreshable(p) != nil {
+			ui.Row(c.Key("sub-bar-end")).Absolute().Right(24).Top(4).Height(32).AlignItems(ui.Center).ZIndex(1).Children(func() {
+				if quietIcon(c, "feed-refresh", iconReload, "刷新（"+cmdName("R")+"）", 32, 17).Clicked() {
+					a.refreshPage() // and back to the top
+				}
+			})
+		}
 		if cur < 0 || len(gs[cur].pages) < 2 {
 			return
 		}
@@ -362,52 +370,12 @@ func (a *App) refreshable(p *platform) *videoList {
 	return p.vod.list(f)
 }
 
-// refreshCorner shows page with a refresh button in its bottom right
-// corner, light and see-through, half there: it comes out in full as the
-// pointer comes near.
-func refreshCorner(c *ui.Context, reset func(), page func()) {
-	const zoneW, zoneH = 160, 120 // how near the corner the pointer brings it out
-	box := ui.Column(c.Key("refresh-corner")).Grow(1).Basis(0).MinHeight(0)
-	x, y, over := box.PointerPosition()
-	b := box.Bounds()
-	near := over && x >= b.W-zoneW && y >= b.H-zoneH
-	box.Children(func() {
-		page()
-		btn := ui.ButtonBase(c.Key("feed-refresh")).Absolute().Right(24).Bottom(24).ZIndex(10).
-			Size(36, 36).Radius(18).Cursor(ui.CursorPointer).Label("刷新").Tooltip("刷新（" + cmdName("R") + "）").Transition(hoverFade)
-		shown := float32(0.4)
-		if near {
-			shown = 1
-		}
-		shown = btn.AnimateTo("shown", shown, ui.Animation{Duration: 180 * time.Millisecond})
-		bg := ui.RGBA(255, 255, 255, 0.12)
-		switch {
-		case btn.Pressed():
-			bg = ui.RGBA(255, 255, 255, 0.28)
-		case btn.Hovered():
-			bg = ui.RGBA(255, 255, 255, 0.2)
-		}
-		btn.Background(bg).Border(1, ui.RGBA(255, 255, 255, 0.18)).TextColor(colOnMedia).
-			Opacity(shown).Translate(0, (1-shown)*8).Center().Children(func() {
-			ui.Icon(c, iconReload).Size(18, 18)
-		})
-		if btn.Clicked() {
-			reset() // and back to the top
-		}
-	})
-}
-
 // pageView is the page of p that shows.
 func (a *App) pageView(c *ui.Context, p *platform) {
 	nf := p.feeds()
 	switch {
 	case p.page < nf:
 		p.vod.feed = p.page
-		if l := a.refreshable(p); l != nil {
-			f := p.vod.p.Feeds()[p.page]
-			refreshCorner(c, func() { p.vod.refreshFeed(f) }, func() { a.vodView(c, p.vod) })
-			return
-		}
 		a.vodView(c, p.vod)
 	case p.page >= p.pageCount() && !p.liveSearch && p.vod != nil && p.vod.author != nil:
 		p.vod.feed = nf
@@ -670,7 +638,7 @@ func (a *App) roomSections(c *ui.Context, s site.Site, l *roomList) {
 func (a *App) roomCard(c *ui.Context, s site.Site, l *roomList, r site.Room) ui.Element {
 	t := c.Theme()
 	card, hovered := coverCard(c, r.Title)
-	a.playOnClick(card, func() { a.openRoom(s, r) }).Children(func() {
+	a.playCard(card, roomURL(s.ID(), r.ID), func() { a.openRoom(s, r) }).Children(func() {
 		ui.Box(c).AspectRatio(16.0 / 9).Radius(6).Clip().Background(t.Surface).MarginBottom(roomCoverGap).Children(func() {
 			cover(c, r.Cover, hovered)
 			if r.Offline {

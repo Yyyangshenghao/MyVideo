@@ -124,7 +124,7 @@ func barEmoteField(c *ui.Context, in *emoteInput, draft *string, emotes map[stri
 		Background(ui.RGBA(255, 255, 255, 0.12)).AlignItems(ui.Center).Cursor(ui.CursorText)
 	box.Children(func() {
 		field, sent = in.view(c, "dm-draft", draft, emotes, emoteFieldStyle{
-			label: "弹幕内容", placeholder: "发个弹幕，回车发送", size: 13, ink: colOnMedia, faint: colFaint,
+			label: "弹幕内容", placeholder: "发个弹幕，回车发送", size: 13, ink: colOnMedia, faint: inksOf(c).faint,
 		})
 		field.Grow(1).Height(emoteLine(13))
 	})
@@ -182,10 +182,10 @@ func barChip(c *ui.Context, text, label string, open bool) ui.Element {
 
 // barMenu is the menu that rises from a chip of the bar.
 func barMenu(c *ui.Context, key string, anchor ui.Element, open *bool, width float32, items func(), rect *ui.Rect) {
-	t := appTheme
+	t := c.Theme()
 	ui.PopoverBase(c.Key(key), anchor, open, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 8, 0).Padding(6).Gap(2).MinWidth(width).
-			Radius(12).Background(t.Surface).Border(1, t.Border).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).
+			Radius(12).Background(inksOf(c).pop).Border(1, t.Border).Shadow(0, 8, 24, 0, inksOf(c).shadow).
 			Role(ui.RoleMenu).FocusGroup(ui.Vertical).
 			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: 4}, Exit: &ui.Motion{Scale: 0.98}})
 		if rect != nil && panel.Bounds().W > 0 {
@@ -197,7 +197,7 @@ func barMenu(c *ui.Context, key string, anchor ui.Element, open *bool, width flo
 
 // barChoice is an item of a bar's menu, ticked while chosen.
 func barChoice(c *ui.Context, label string, on bool) ui.Element {
-	t := appTheme
+	t := c.Theme()
 	b := ui.ButtonBase(c.Key(label)).Role(ui.RoleMenuItemRadio).Checked(on).Label(label).Height(32).Padding(0, 10, 0, 12).Gap(8).
 		Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false)
 	if b.Hovered() || b.FocusVisible() {
@@ -269,7 +269,7 @@ func barVolume(c *ui.Context, b *barState, muted *bool, volume *float64, set fun
 		if *muted {
 			v = 0
 		}
-		ui.Text(c, fmt.Sprint(int(math.Round(v*100)))).FontSize(12).FontFeatures("tnum").TextColor(appTheme.Text).AlignSelf(ui.Center).Margin(2, 0)
+		ui.Text(c, fmt.Sprint(int(math.Round(v*100)))).FontSize(12).FontFeatures("tnum").TextColor(c.Theme().Text).AlignSelf(ui.Center).Margin(2, 0)
 		const knob, track = 14, 4
 		sl := ui.SliderBase(c.Key("bar-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 104).PaddingY(knob / 2).Step(0.01).
 			AlignSelf(ui.Center).FocusRing(false).Label("音量")

@@ -254,7 +254,7 @@ func (vw *videoWindow) speedMenu(c *ui.Context) {
 				vw.setSpeed(s, false)
 			}
 		}
-		ui.Box(c).Height(1).Margin(4, 4).Background(appTheme.Border)
+		ui.Box(c).Height(1).Margin(4, 4).Background(c.Theme().Border)
 		l := vw.speedList(false)
 		i := nearest(l, vw.speed)
 		ui.Row(c.Key("speed-fine")).Height(32).Padding(0, 2).AlignItems(ui.Center).Children(func() {
@@ -268,14 +268,14 @@ func (vw *videoWindow) speedMenu(c *ui.Context) {
 			if speedStep(c, "speed-down", iconMinus, "减慢 0.1 倍（[）", down < 0).Clicked() {
 				vw.setSpeed(l[down], false)
 			}
-			ui.Text(c, speedLabel(vw.speed)+"x").FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(appTheme.Text).
+			ui.Text(c, speedLabel(vw.speed)+"x").FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(c.Theme().Text).
 				Grow(1).TextAlign(ui.Center).SingleLine()
 			if speedStep(c, "speed-up", iconPlus, "加快 0.1 倍（]）", up >= len(l)).Clicked() {
 				vw.setSpeed(l[up], false)
 			}
 		})
 		if top < speedSteps[len(speedSteps)-1] {
-			ui.Text(c, "此视频最高 "+speedLabel(top)+" 倍速").FontSize(11).TextColor(colFaint).Padding(4, 4, 2)
+			ui.Text(c, "此视频最高 "+speedLabel(top)+" 倍速").FontSize(11).TextColor(inksOf(c).faint).Padding(4, 4, 2)
 		}
 	}, nil)
 }
@@ -283,13 +283,13 @@ func (vw *videoWindow) speedMenu(c *ui.Context) {
 // speedStep is − or + of the speed menu: a small round button, faint
 // when there is no step that way.
 func speedStep(c *ui.Context, key string, icon *ui.SVG, label string, off bool) ui.Element {
-	t := appTheme
+	t := c.Theme()
 	b := ui.ButtonBase(c.Key(key)).Size(28, 28).Shrink(0).Radius(14).Center().Cursor(ui.CursorPointer).
 		Label(label).Tooltip(label).FocusRing(false).Disabled(off).Transition(hoverFade)
 	fg := t.Text
 	switch {
 	case off:
-		fg = colFaint
+		fg = inksOf(c).faint
 	case b.Pressed():
 		b.Background(t.SurfacePressed)
 	case b.Hovered():

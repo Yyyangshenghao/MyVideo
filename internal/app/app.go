@@ -79,6 +79,7 @@ type App struct {
 	font            string             // 设置 › 外观's 界面字体; "" the system's
 	uiScale         int                // 设置 › 外观's 界面大小, in percent; 0 is 100 (scale)
 	scaleAt         time.Time          // when it was last asked for, for its toast
+	theme           string             // 设置 › 外观's 主题: one of themeChoices' keys
 	fontPick        fontPick           // 设置 › 外观's 界面字体 picker
 	dmFontPick      fontPick           // 设置 › 弹幕's 弹幕字体 picker
 	blockDraft      string             // the block word being typed in 设置 › 弹幕
@@ -99,9 +100,10 @@ type App struct {
 
 	// 观看记录: what was watched, on every platform, and its panel.
 	watchLog        *watchLog
-	searchLog       *searchLog // each platform's 搜索's queries
-	historyKind     int        // watchAll…
-	historyPlatform string     // the platform shown, "" all
+	searchLog       *searchLog   // each platform's 搜索's queries
+	historyKind     int          // watchAll…
+	historyPlatform string       // the platform shown, "" all
+	historyCleared  []watchEntry // what 清空 took, to put back while the panel shows
 
 	searchField ui.Handle // the search of the platform's 搜索, for ⌘F
 	searchFocus bool      // 搜索's search is to take the focus
@@ -157,7 +159,7 @@ func (a *App) setOverlay(o overlay) {
 		a.stopRecording()
 		a.recordNote = ""
 	}
-	a.overlay = o
+	a.overlay, a.historyCleared = o, nil
 }
 
 // vodFor is the videos of the site with id, or nil.
@@ -246,15 +248,16 @@ func Run() error {
 		}
 	}
 	a.applyPrefs(loadPrefs(a.prefsFile))
-	mygo.Theme.SetSource(mygo.ThemeDark) // DESIGN.md: the dark is the app's, whatever the system's
 	mygo.App.WhenReady(func() {
+		a.applyTheme()
+		mygo.Theme.OnUpdated(a.systemThemeChanged)
 		if runtime.GOOS == "darwin" {
 			mygo.App.SetMenu(a.appMenu())
 		}
 		a.startDev() // before any window it counts opens
 		a.win = mygo.NewWindow(framed(mygo.WindowOptions{
 			Title:           "MyVideo",
-			BackgroundColor: "#121212",
+			BackgroundColor: themeBackground(),
 			Width:           1180,
 			Height:          780,
 			MinWidth:        int(browserLeast.w),

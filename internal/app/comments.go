@@ -42,19 +42,6 @@ const (
 // cmFieldH is how tall the field of a comment stands (commentField).
 const cmFieldH = 40
 
-// colThread is the line down a thread, colReplyLink the line from the
-// one answered to the field of a reply, and colRule the hairline between.
-var (
-	// Opaque, as white 14% and 32% show on the side panel's #181818:
-	// lines that meet, where one branches off another, show no brighter.
-	colThread    = ui.Hex("#383838")
-	colReplyLink = ui.Hex("#626262")
-	colRule      = ui.RGBA(255, 255, 255, 0.07)
-)
-
-// colFaint is the ink under the muted one: time, place, counts.
-var colFaint = ui.RGBA(255, 255, 255, 0.4)
-
 var (
 	iconReply        = svgIcon(`<path d="M12 4.5c4.4 0 8 3 8 6.8s-3.6 6.7-8 6.7c-.9 0-1.8-.1-2.6-.4L5 19.5l1-3.3C4.7 15 4 13.2 4 11.3c0-3.8 3.6-6.8 8-6.8z"/>`)
 	iconHeart        = svgIcon(`<path d="M12 19.5l-1.2-1.1C6.4 14.4 3.5 11.8 3.5 8.6 3.5 6 5.5 4 8 4c1.5 0 2.9.7 4 1.8C13.1 4.7 14.5 4 16 4c2.5 0 4.5 2 4.5 4.6 0 3.2-2.9 5.8-7.3 9.8z"/>`)
@@ -153,11 +140,11 @@ func (vw *videoWindow) commentsView(c *ui.Context) {
 				case cl.err != nil:
 					vw.commentRetry(c, cl)
 				case cl.loading || cl.next != "":
-					ui.Text(c, "载入中…").FontSize(cmSmall).TextColor(colFaint)
+					ui.Text(c, "载入中…").FontSize(cmSmall).TextColor(inksOf(c).faint)
 				case cl.limited:
-					ui.Text(c, "未登录只能看到部分评论").FontSize(cmSmall).TextColor(colFaint)
+					ui.Text(c, "未登录只能看到部分评论").FontSize(cmSmall).TextColor(inksOf(c).faint)
 				default:
-					ui.Text(c, "没有更多了").FontSize(cmSmall).TextColor(colFaint)
+					ui.Text(c, "没有更多了").FontSize(cmSmall).TextColor(inksOf(c).faint)
 				}
 			})
 		})
@@ -206,12 +193,12 @@ func (vw *videoWindow) searchPromptBar(c *ui.Context, hint, word string) {
 		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Cursor(ui.CursorPointer).Label(hint + "：" + word).Tooltip("搜索“" + word + "”")
 	ink := vw.linkInk(c)
 	if b.Hovered() {
-		b.Background(ui.RGBA(255, 255, 255, 0.06))
+		b.Background(veil(c, 0.06))
 		ink = c.Theme().Text
 	}
 	b.Children(func() {
-		ui.Icon(c, iconSearch).Size(13, 13).Shrink(0).TextColor(colFaint)
-		ui.Text(c, hint+"：").FontSize(13).TextColor(colFaint).SingleLine().Shrink(0)
+		ui.Icon(c, iconSearch).Size(13, 13).Shrink(0).TextColor(inksOf(c).faint)
+		ui.Text(c, hint+"：").FontSize(13).TextColor(inksOf(c).faint).SingleLine().Shrink(0)
 		ui.Text(c, word).FontSize(13).TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	})
 	if b.Clicked() {
@@ -246,7 +233,7 @@ func commentSkeleton(c *ui.Context) {
 					ui.Box(c).Height(12).Width(72).Radius(4).Background(t.Surface)
 				})
 			})
-			ui.Box(c).Height(1).Background(colRule)
+			ui.Box(c).Height(1).Background(veil(c, 0.07))
 		}
 	})
 }
@@ -298,10 +285,10 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 		if line {
 			row.Draw(func(p *ui.Painter, r ui.Rect) {
 				x := r.X + cmPadX + cmAvatar/2
-				p.Line(x, r.Y+cmPadY+cmAvatar+6, x, r.Y+r.H, 1.5, colThread)
+				p.Line(x, r.Y+cmPadY+cmAvatar+6, x, r.Y+r.H, 1.5, inksIn(p.Theme()).thread)
 			})
 		}
-		linkReply(row, at == -1, cmPadX+cmAvatar/2, cmPadY+cmAvatar, cmReplyIndent)
+		linkReply(c, row, at == -1, cmPadX+cmAvatar/2, cmPadY+cmAvatar, cmReplyIndent)
 		row.Children(func() {
 			vw.commentAvatar(c, cm.Author, cmAvatar)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
@@ -332,7 +319,7 @@ func (vw *videoWindow) commentView(c *ui.Context, cm vod.Comment) {
 			}
 			vw.threadActions(c, cm, th, more, shown, k)
 		}
-		ui.Box(c).Height(1).Shrink(0).Background(colRule)
+		ui.Box(c).Height(1).Shrink(0).Background(veil(c, 0.07))
 	})
 }
 
@@ -375,7 +362,7 @@ func (vw *videoWindow) threadRow(c *ui.Context, tr threadRow, root string, k int
 		grow, tail, shown = vw.lineGrowth(c, row, rowKey(tr), fresh, k, [2]bool{tr.mainLine == lineBranch, tr.chainDown})
 	}
 	if !tr.field && !tr.fold {
-		linkReply(row, vw.answering(tr.cm.ID, root), cmChainX, top+cmReplyAvatar, cmReplyWords)
+		linkReply(c, row, vw.answering(tr.cm.ID, root), cmChainX, top+cmReplyAvatar, cmReplyWords)
 	}
 	row.Draw(func(p *ui.Painter, r ui.Rect) {
 		mid, face := r.Y+top+avatar/2, avatar
@@ -458,7 +445,7 @@ func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
 		ui.Row(c).Shrink(0).Children(func() {
 			for k, a := range it.faces {
 				f := ui.Box(c.Key(fmt.Sprint("face-", k))).Size(face, face).Radius(face/2).Clip().Shrink(0).
-					Background(t.Surface).Border(1.5, appTheme.Background).Center()
+					Background(t.Surface).Border(1.5, t.Background).Center()
 				if k > 0 {
 					f.MarginLeft(-7) // each a little over the one before
 				}
@@ -504,7 +491,7 @@ func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, 
 	ui.Row(c.Key("who")).Gap(6).AlignItems(ui.Center).MinHeight(20).Children(func() {
 		vw.nameLink(c, "name", cm.Author, cmName)
 		if cm.ReplyTo != "" {
-			ui.Text(c, "▸").FontSize(cmName - 3).TextColor(colFaint).Shrink(0)
+			ui.Text(c, "▸").FontSize(cmName - 3).TextColor(inksOf(c).faint).Shrink(0)
 			ui.Text(c, cm.ReplyTo).FontSize(cmName).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		}
 		meta := commentTime(cm.Created)
@@ -512,7 +499,7 @@ func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, 
 			meta = strings.TrimPrefix(meta+" · "+cm.Location, " · ")
 		}
 		if meta != "" {
-			ui.Text(c, meta).FontSize(cmSmall).FontFeatures("tnum").TextColor(colFaint).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0)
+			ui.Text(c, meta).FontSize(cmSmall).FontFeatures("tnum").TextColor(inksOf(c).faint).SingleLine().Ellipsis("…").Shrink(2).MinWidth(0)
 		}
 		if d := vw.detail; d != nil && cm.Author.ID != "" && cm.Author.ID == d.Author.ID {
 			commentTag(c, "作者")
@@ -620,7 +607,7 @@ func commentActionInk(c *ui.Context, key string, icon *ui.SVG, n, label string, 
 	col := t.TextMuted
 	if b.Hovered() {
 		col = t.Text
-		b.Background(ui.RGBA(255, 255, 255, 0.06))
+		b.Background(veil(c, 0.06))
 	}
 	return b.TextColor(col).Children(func() {
 		ic := ui.Icon(c, icon).Size(17, 17)
@@ -639,7 +626,7 @@ func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Ele
 	t := c.Theme()
 	b := ui.ButtonBase(c.Key(key)).Row().Height(26).Padding(0, 6).Gap(4).Radius(6).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
-	col := colFaint
+	col := inksOf(c).faint
 	if b.Hovered() {
 		col = t.Text
 	}
@@ -678,10 +665,10 @@ func (vw *videoWindow) threadLinks(c *ui.Context, cm vod.Comment, th *replyThrea
 		open := th != nil && th.open
 		switch {
 		case open && th.loading:
-			ui.Text(c, "载入中…").FontSize(cmLink).TextColor(colFaint)
+			ui.Text(c, "载入中…").FontSize(cmLink).TextColor(inksOf(c).faint)
 			return
 		case open && th.err != nil:
-			ui.Text(c, humanErr(th.err)).FontSize(cmLink).TextColor(colFaint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, humanErr(th.err)).FontSize(cmLink).TextColor(inksOf(c).faint).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if k, ok := verifyKey(vw.st, th.err); ok {
 				if threadLink(c, "verify", "", iconShield, "去验证").Clicked() {
 					vw.app.openVerify(vw.st, k, func(err error) {
@@ -755,14 +742,12 @@ func threadLink(c *ui.Context, key, note string, icon *ui.SVG, label string) ui.
 func (vw *videoWindow) linkInk(c *ui.Context) ui.Color {
 	switch vw.st.p.ID() {
 	case "douyin":
-		return commentLinkInk
+		return inksOf(c).topic
 	case "bilibili":
-		return colBiliPink
+		return inksOf(c).biliLink
 	}
 	return c.Theme().TextMuted
 }
-
-var commentLinkInk = ui.Hex("#F9CC66")
 
 var iconSearch = svgIcon(`<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>`)
 

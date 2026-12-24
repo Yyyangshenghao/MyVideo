@@ -115,11 +115,10 @@ func (a *App) verifyView(c *ui.Context) {
 	if vs == nil {
 		return
 	}
-	t := c.Theme()
 	view := vs.st.page.View()
-	ui.Column(c.Key("verify-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).ZIndex(50).Children(func() {
+	ui.Column(c.Key("verify-scrim")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(inksOf(c).scrim).ZIndex(50).Children(func() {
 		w, h := c.Size()
-		ui.Column(c.Key("verify-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(t.Surface).Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Children(func() {
+		ui.Column(c.Key("verify-page")).Width(min(960, w-48)).Height(min(660, h-48)).Radius(14).Clip().Background(inksOf(c).pop).Shadow(0, 8, 24, 0, inksOf(c).shadow).Children(func() {
 			ui.Row(c).Height(48).Padding(0, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "请在下方完成"+vs.st.p.Name()+"的验证，完成后会自动继续").Bold().Grow(1)
 				if iconPill(c.Key("verify-close"), iconClear, "取消", false).Clicked() {

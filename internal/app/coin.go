@@ -96,9 +96,9 @@ func (vw *videoWindow) coinSheetView(c *ui.Context) {
 		if panel.OverlayShortcut(0, ui.KeyEnter) {
 			give()
 		}
-		back.Background(ui.RGBA(0, 0, 0, 0.62))
-		panel.Width(380).Gap(18).Padding(20).Radius(16).Background(sidePanelBg).Border(1, ui.RGBA(255, 255, 255, 0.06)).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5)).Label("投币")
+		back.Background(inksOf(c).scrim)
+		panel.Width(380).Gap(18).Padding(20).Radius(16).Background(inksOf(c).panel).Border(1, veil(c, 0.06)).
+			Shadow(0, 8, 24, 0, inksOf(c).shadow).Label("投币")
 		panel.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Gap(4).Children(func() {
@@ -171,7 +171,7 @@ func coinCard(c *ui.Context, n int, chosen bool, why string) bool {
 	off := why != ""
 	b := ui.ButtonBase(c.Key(fmt.Sprint("coin-card-", n))).Grow(1).Basis(0).Height(132).Radius(12).Column().
 		Gap(12).Center().Cursor(ui.CursorPointer).FocusRing(false).Label(fmt.Sprintf("%d 枚硬币（%d）", n, n)).Disabled(off)
-	bg, ring := t.Surface, ui.RGBA(255, 255, 255, 0)
+	bg, ring := t.Surface, veil(c, 0)
 	switch {
 	case off:
 	case chosen:
@@ -215,7 +215,7 @@ func coinFace(c *ui.Context, size float32, lit bool) ui.Element {
 	if lit {
 		bg, fg, edge = colBiliPink, colOnMedia, colBiliPink
 	}
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(sidePanelBg).Center().Children(func() {
+	return ui.Box(c).Size(size, size).Radius(size / 2).Background(inksOf(c).panel).Center().Children(func() {
 		ui.Box(c).Size(size-4, size-4).Radius((size-4)/2).Background(bg).Border(1.5, edge).Center().Children(func() {
 			ui.Text(c, "币").FontSize(size * 0.42).FontWeight(700).TextColor(fg)
 		})

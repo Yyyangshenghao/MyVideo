@@ -272,6 +272,7 @@ func straight(x, y0, y1 float32) lineSeg {
 // a row there before has its head, and its tail as far as tailGrow says,
 // once the line comes to run on past it.
 func strokeGrown(p *ui.Painter, head, tail lineSeg, grow, tailGrow float32) {
+	ink := inksIn(p.Theme()).thread
 	path := func(segs ...lineSeg) *ui.Path {
 		out := new(ui.Path)
 		for _, s := range segs {
@@ -284,14 +285,14 @@ func strokeGrown(p *ui.Painter, head, tail lineSeg, grow, tailGrow float32) {
 	switch {
 	case grow < 1:
 		if grow > 0 && (head != nil || tail != nil) {
-			p.StrokePath(path(head, tail).Trim(0, grow), 1.5, colThread)
+			p.StrokePath(path(head, tail).Trim(0, grow), 1.5, ink)
 		}
 		return
 	case head != nil:
-		p.StrokePath(path(head), 1.5, colThread)
+		p.StrokePath(path(head), 1.5, ink)
 	}
 	if tail != nil && tailGrow > 0 {
-		p.StrokePath(path(tail).Trim(0, min(tailGrow, 1)), 1.5, colThread)
+		p.StrokePath(path(tail).Trim(0, min(tailGrow, 1)), 1.5, ink)
 	}
 }
 
@@ -360,11 +361,12 @@ func (vw *videoWindow) lineSeen(key string) bool {
 // bottom from its top, down into the field of the reply under the row,
 // whose left is at field: it draws itself on as the field flies in, to
 // show the reply going under the one it answers.
-func linkReply(row ui.Element, on bool, x, bottom, field float32) {
+func linkReply(c *ui.Context, row ui.Element, on bool, x, bottom, field float32) {
 	if !on {
 		row.Jump("reply-link", 0)
 		return
 	}
+	ink := inksOf(c).replyLink
 	grow := row.AnimateTo("reply-link", 1, ui.Animation{Duration: 320 * time.Millisecond, Delay: 120 * time.Millisecond})
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if grow <= 0 {
@@ -374,6 +376,6 @@ func linkReply(row ui.Element, on bool, x, bottom, field float32) {
 		ax, top := r.X+x, r.Y+bottom+4
 		y := r.Y + r.H + cmReplyPadY + cmFieldH/2 // the field's middle, under the row
 		path := new(ui.Path).MoveTo(ax, top).LineTo(ax, y-bend).QuadTo(ax, y, ax+bend, y).LineTo(r.X+field-6, y)
-		p.StrokePath(path.Trim(0, grow), 1.5, colReplyLink)
+		p.StrokePath(path.Trim(0, grow), 1.5, ink)
 	})
 }

@@ -61,6 +61,7 @@ scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 ## UI 约定
 
 - 以 `DESIGN.md` 为准。颜色、动效都用 `theme.go` 里的 token；强调色随平台（`themeFor`），新平台在 `brandColors` 加品牌色。
+- 主题（`appearance.go`）：播放窗口根部用 `mediaTheme`（永远深色），侧栏和弹窗用 `themeFor`；颜色取法见 `DESIGN.md`「主题」。`MYVIDEO_LIGHT=1 MYVIDEO_SHOTS=<目录> go test ./internal/app` 出浅色截图（少数写死深色像素的测试会失败，正常）。
 - 每个窗口的 `view` 第一行调 `App.fitContent`（`zoom.go`），整窗内容按「界面大小」缩放；代码里的字号、尺寸照 100% 写。新窗口也要调，并加进 `TestWindowsZoomTheirContent`。
 - macOS 菜单栏是自己的（`appMenu`）：MyGo 默认「显示」菜单里的重新载入 / 缩放对原生界面无效，却会先吃掉 ⌘R、⌘+、⌘-、⌘0。加窗口快捷键前先确认菜单里没有同样的键。
 - 按钮只用图标、不写字：`iconPill` 加悬停提示（同时是无障碍标签，测试按它点击）。
@@ -101,6 +102,7 @@ go run ./cmd/sitecheck huya room 10188
 | `MYVIDEO_WINDOW_CONTROLS=own` | macOS 上也画自己的窗口按钮 |
 | `MYVIDEO_DEVTOOLS=off` / `open` | 关掉开发监控 / 启动即打开 |
 | `MYVIDEO_SHOTS=<目录>` | 界面测试把截图存到这里 |
+| `MYVIDEO_LIGHT=1` | 界面测试用浅色主题画（配合 `MYVIDEO_SHOTS` 看浅色效果） |
 | `MYVIDEO_SHOT=<文件>` | 开发监控面板测试的截图 |
 | `SITECHECK_DOUYIN_DIR=<目录>` | sitecheck 抖音弹幕用的登录资料副本 |
 
