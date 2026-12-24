@@ -170,7 +170,11 @@ func (a *App) historyRow(c *ui.Context, e watchEntry) {
 	if e.Live {
 		link = roomURL(e.Platform, e.ID)
 	}
-	a.playCard(b, link, func() { a.openWatched(e) })
+	a.playCard(b, link, func() { a.openWatched(e) }, func(m *ui.Menu) {
+		if m.Item("从观看记录中删除").Chosen() {
+			a.watchLog.remove(e.key())
+		}
+	})
 }
 
 // mediaThumb is a 96×54 cover in a row of a panel: a live room's marked

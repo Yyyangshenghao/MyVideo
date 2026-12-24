@@ -194,8 +194,8 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 		if pr != nil {
 			tip = author.Name + " 正在直播，进入主页"
 		}
-		a := ui.ButtonBase(c.Key("rail-avatar")).Absolute().Top(0).Left(0).Size(size, size).Radius(size/2).Clip().
-			Background(ui.RGBA(255, 255, 255, 0.18)).Border(2, colOnMedia).Center().FocusRing(false).Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
+		a := playerButton(c.Key("rail-avatar")).Absolute().Top(0).Left(0).Size(size, size).Radius(size/2).Clip().
+			Background(ui.RGBA(255, 255, 255, 0.18)).Border(2, colOnMedia).Center().Cursor(ui.CursorPointer).Label(tip).Tooltip(tip)
 		if pr != nil {
 			s := onAirBreath(c)
 			a.Scale(s, s)
@@ -215,8 +215,8 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 			return
 		}
 		const badge = 22
-		p := ui.ButtonBase(c.Key("rail-follow")).Absolute().Left((size-badge)/2).Bottom(0).Size(badge, badge).Radius(badge/2).
-			Background(colDYRed).Border(1.5, colOnMedia).TextColor(colOnMedia).Center().FocusRing(false).Cursor(ui.CursorPointer).Label("关注作者").Tooltip("关注作者")
+		p := playerButton(c.Key("rail-follow")).Absolute().Left((size-badge)/2).Bottom(0).Size(badge, badge).Radius(badge/2).
+			Background(colDYRed).Border(1.5, colOnMedia).TextColor(colOnMedia).Center().Cursor(ui.CursorPointer).Label("关注作者").Tooltip("关注作者")
 		p.Children(func() { pressedIcon(c, p, iconRailPlus, 12) })
 		if p.Clicked() && !needLogin() && ready {
 			id := author.ID
@@ -237,7 +237,7 @@ func (vw *videoWindow) railAvatar(c *ui.Context, author vod.Author, rel *vod.Rel
 // col, in a circle that lights under the pointer, over its count, which a
 // press takes too.
 func railButton(c *ui.Context, key string, icon *ui.SVG, label, under string, col ui.Color, size float32) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Column().Gap(2).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Column().Gap(2).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	bg := ui.Transparent
 	if b.Hovered() {
 		bg = railHover

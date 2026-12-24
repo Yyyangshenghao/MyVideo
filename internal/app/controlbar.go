@@ -148,8 +148,8 @@ func barPlay(c *ui.Context, playing bool) ui.Element {
 	if playing {
 		icon, label = iconPause, "暂停（空格）"
 	}
-	b := ui.ButtonBase(c.Key("bar-play")).Size(38, 38).Shrink(0).Radius(19).Cursor(ui.CursorPointer).Label(label).Tooltip(label).
-		FocusRing(false).Transition(hoverFade)
+	b := playerButton(c.Key("bar-play")).Size(38, 38).Shrink(0).Radius(19).Cursor(ui.CursorPointer).Label(label).Tooltip(label).
+		Transition(hoverFade)
 	if b.Hovered() {
 		b.Background(ui.RGBA(255, 255, 255, 0.18))
 	}
@@ -167,8 +167,8 @@ func barTime(c *ui.Context, pos, dur time.Duration) ui.Element {
 // barChip is a setting of the bar named by its value, as 1080P or 1.25x,
 // which opens its menu.
 func barChip(c *ui.Context, text, label string, open bool) ui.Element {
-	b := ui.ButtonBase(c).Height(28).PaddingX(10).Radius(pillRadius).Shrink(0).Cursor(ui.CursorPointer).
-		Label(label).Tooltip(label).FocusRing(false).Center().Transition(hoverFade)
+	b := playerButton(c).Height(28).PaddingX(10).Radius(pillRadius).Shrink(0).Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label).Center().Transition(hoverFade)
 	switch {
 	case open:
 		b.Background(ui.RGBA(255, 255, 255, 0.24))
@@ -198,8 +198,8 @@ func barMenu(c *ui.Context, key string, anchor ui.Element, open *bool, width flo
 // barChoice is an item of a bar's menu, ticked while chosen.
 func barChoice(c *ui.Context, label string, on bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(label)).Role(ui.RoleMenuItemRadio).Checked(on).Label(label).Height(32).Padding(0, 10, 0, 12).Gap(8).
-		Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).FocusRing(false)
+	b := playerButton(c.Key(label)).Role(ui.RoleMenuItemRadio).Checked(on).Label(label).Height(32).Padding(0, 10, 0, 12).Gap(8).
+		Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if b.Hovered() || b.FocusVisible() {
 		b.Background(t.SurfaceHover)
 	}
@@ -271,8 +271,8 @@ func barVolume(c *ui.Context, b *barState, muted *bool, volume *float64, set fun
 		}
 		ui.Text(c, fmt.Sprint(int(math.Round(v*100)))).FontSize(12).FontFeatures("tnum").TextColor(c.Theme().Text).AlignSelf(ui.Center).Margin(2, 0)
 		const knob, track = 14, 4
-		sl := ui.SliderBase(c.Key("bar-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 104).PaddingY(knob / 2).Step(0.01).
-			AlignSelf(ui.Center).FocusRing(false).Label("音量")
+		sl := playerSlider(c.Key("bar-volume-slider"), &v, 0, 1).Vertical().Size(knob+12, 104).PaddingY(knob / 2).Step(0.01).
+			AlignSelf(ui.Center).Label("音量")
 		_, b.volumeHeld = sl.PressedButton()
 		if sl.Changed() {
 			*volume, *muted = v, false
@@ -427,8 +427,8 @@ func barDanmaku(c *ui.Context, on bool) ui.Element {
 	if on {
 		icon, label, fg = iconDanmakuOn, "关闭弹幕（D）", colOnMedia
 	}
-	b := ui.ButtonBase(c).Size(34, 34).Shrink(0).Radius(17).Cursor(ui.CursorPointer).
-		Label(label).Tooltip(label).AccessSelected(on).FocusRing(false).Transition(hoverFade)
+	b := playerButton(c).Size(34, 34).Shrink(0).Radius(17).Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label).AccessSelected(on).Transition(hoverFade)
 	if b.Hovered() {
 		b.Background(ui.RGBA(255, 255, 255, 0.18))
 		fg = colOnMedia

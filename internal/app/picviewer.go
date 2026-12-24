@@ -130,7 +130,7 @@ func (vw *videoWindow) picViewerView(c *ui.Context) {
 
 // viewerButton is a small icon button of the viewer's bar.
 func viewerButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(30, 30).Radius(15).Center().FocusRing(false).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Size(30, 30).Radius(15).Center().Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	bg := ui.Transparent
 	if b.Hovered() {
 		bg = veil(c, 0.12)
@@ -141,7 +141,7 @@ func viewerButton(c *ui.Context, key string, icon *ui.SVG, label string) ui.Elem
 
 // viewerNav is a round arrow beside the picture.
 func viewerNav(c *ui.Context, key string, icon *ui.SVG, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(34, 34).Shrink(0).Radius(17).Center().FocusRing(false).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Size(34, 34).Shrink(0).Radius(17).Center().Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	bg := ui.RGBA(255, 255, 255, 0.1)
 	if b.Hovered() {
 		bg = ui.RGBA(255, 255, 255, 0.22)

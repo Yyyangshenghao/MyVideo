@@ -674,8 +674,8 @@ func (vw *videoWindow) roomRail(c *ui.Context, shown bool, h float32) bool {
 	col := ui.Column(c.Key("room-rail")).Absolute().Right(14).Bottom(captionLow).Gap(gap).AlignItems(ui.Center).ZIndex(dmCatchZ + 2)
 	fadeRise(col, shown).Children(func() {
 		size := icon + 16
-		a := ui.ButtonBase(c.Key("room-avatar")).Size(size, size).Radius(size/2).Clip().Shrink(0).Margin(0, 0, 2, 0).
-			Background(ui.RGBA(255, 255, 255, 0.18)).Border(2, colLive).Center().FocusRing(false).Cursor(ui.CursorPointer).
+		a := playerButton(c.Key("room-avatar")).Size(size, size).Radius(size/2).Clip().Shrink(0).Margin(0, 0, 2, 0).
+			Background(ui.RGBA(255, 255, 255, 0.18)).Border(2, colLive).Center().Cursor(ui.CursorPointer).
 			Label(author.Name).Tooltip(author.Name)
 		a.Children(func() {
 			if !avatarImage(c, author.Avatar, size) {

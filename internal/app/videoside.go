@@ -304,7 +304,7 @@ func (vw *videoWindow) sideTabsRow(c *ui.Context) {
 		barX := float32(-1)
 		for _, tb := range list {
 			on := tb.side == vw.side
-			b := ui.ButtonBase(c.Key(fmt.Sprint("side-tab-", tb.side))).Column().Gap(4).AlignItems(ui.Center).FocusRing(false).
+			b := playerButton(c.Key(fmt.Sprint("side-tab-", tb.side))).Column().Gap(4).AlignItems(ui.Center).
 				Cursor(ui.CursorPointer).Label(tb.name).Role(ui.RoleTab).AccessSelected(on)
 			b.Children(func() {
 				ink := t.TextMuted
@@ -354,7 +354,7 @@ func (vw *videoWindow) sideTabsRow(c *ui.Context) {
 // in the pointer.
 func sideClose(c *ui.Context) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key("side-close")).Size(32, 32).Shrink(0).Radius(16).Center().FocusRing(false).Cursor(ui.CursorPointer).
+	b := playerButton(c.Key("side-close")).Size(32, 32).Shrink(0).Radius(16).Center().Cursor(ui.CursorPointer).
 		Label("关闭侧栏").Tooltip("关闭侧栏")
 	bg, fg := ui.Transparent, t.TextMuted
 	if b.Hovered() {
@@ -476,7 +476,7 @@ func (vw *videoWindow) descCard(c *ui.Context, d *vod.Detail) {
 			if open {
 				icon, label = iconCollapse, "收起"
 			}
-			b := ui.ButtonBase(c.Key("desc-fold")).Height(24).Radius(pillRadius).Padding(0, 8).Center().
+			b := playerButton(c.Key("desc-fold")).Height(24).Radius(pillRadius).Padding(0, 8).Center().
 				AlignSelf(ui.Center).Cursor(ui.CursorPointer).Label(label).Tooltip(label).TextColor(t.TextMuted).Transition(hoverFade)
 			if b.Hovered() {
 				b.Background(t.SurfaceHover).TextColor(t.Text)
@@ -714,7 +714,7 @@ func partRow(c *ui.Context, key string, n int, title string, length time.Duratio
 		sq := ui.Box(c).Size(28, 28).Radius(6).Shrink(0).Center()
 		switch {
 		case cur:
-			sq.Background(t.Accent).TextColor(t.AccentText).Children(func() {
+			sq.Background(accentFill(t).rest).TextColor(t.AccentText).Children(func() {
 				ui.Icon(c, iconPlay).Size(12, 12)
 			})
 		default:
@@ -762,7 +762,7 @@ func seriesRow(c *ui.Context, v vod.Video, cur bool) ui.Element {
 			cover(c, v.Cover, hovered && !cur)
 			if cur {
 				ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Background(colScrim).IgnoreInput(true).Children(func() {
-					ui.Box(c).Size(26, 26).Radius(13).Background(t.Accent).TextColor(t.AccentText).Center().Children(func() {
+					ui.Box(c).Size(26, 26).Radius(13).Background(accentFill(t).rest).TextColor(t.AccentText).Center().Children(func() {
 						ui.Icon(c, iconPlay).Size(12, 12)
 					})
 				})

@@ -56,7 +56,7 @@ func onAirAvatar(c *ui.Context, key string, onAir func(), size float32, face fun
 		face()
 		return
 	}
-	b := ui.ButtonBase(c.Key(key)).Size(size, size).Shrink(0).Radius(size / 2).FocusRing(false).Cursor(ui.CursorPointer).
+	b := playerButton(c.Key(key)).Size(size, size).Shrink(0).Radius(size / 2).Cursor(ui.CursorPointer).
 		Label("正在直播，进入直播间").Tooltip("正在直播，进入直播间")
 	b.Children(func() { onAirFace(c, size, face) })
 	if b.Clicked() {

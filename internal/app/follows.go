@@ -501,7 +501,7 @@ func (a *App) followsButton(c *ui.Context) {
 		}
 		if n > 0 {
 			ui.Box(c).Absolute().Top(-3).Right(-3).Height(16).MinWidth(16).Padding(0, 4).Radius(8).
-				Background(t.Accent).Center().Children(func() {
+				Background(accentFill(t).rest).Center().Children(func() {
 				ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(700).FontFeatures("tnum").TextColor(t.AccentText).SingleLine()
 			})
 		}
@@ -551,16 +551,11 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 			a.followPlatforms(c)
 		})
 		ui.Box(c).Height(1).Margin(0, 6, 4).Background(t.Border)
-		out := a.followSignedOut()
-		if len(items) == 0 && out != nil {
+		out, anyIn := a.followSignedOut()
+		if len(items) == 0 && len(out) > 0 && !anyIn && !w.loading && w.filter != followSpecial {
 			ui.Text(c, "登录后，关注的主播会出现在这里").FontSize(13).TextColor(t.TextMuted).Padding(10, 10, 2)
 			ui.Row(c.Key("follows-login")).Gap(8).Padding(8, 10, 10).Children(func() {
-				for _, p := range out {
-					if logoPill(c.Key("follows-login-"+p.id), p, "登录"+p.name).Clicked() {
-						a.closeOverlay(overlayFollows)
-						a.loginTo(p)
-					}
-				}
+				a.followLogins(c, out, 34)
 			})
 			return
 		}
@@ -600,6 +595,12 @@ func (a *App) followsPanel(c *ui.Context, right float32) {
 		}
 		if note := a.followsNote(); note != "" {
 			ui.Text(c, note).FontSize(12).TextColor(inksOf(c).faint).Padding(8, 10, 8)
+		}
+		if len(out) > 0 {
+			ui.Row(c.Key("follows-login")).Gap(6).Padding(6, 10, 6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "登录后显示更多").FontSize(12).TextColor(inksOf(c).faint).MarginRight(2)
+				a.followLogins(c, out, 26)
+			})
 		}
 	})
 }
@@ -647,42 +648,49 @@ func platformPicker(c *ui.Context, key string, chosen *string, ps []*platform) b
 	return changed
 }
 
-// followSignedOut are the platforms to sign in to for the panel to have
-// any to show: those it is to show the followed of, when none is signed in.
-func (a *App) followSignedOut() []*platform {
-	if a.follow.loading || a.follow.filter == followSpecial {
-		return nil
-	}
-	var out []*platform
+// followSignedOut are the platforms the panel would show the followed of
+// were they signed in to, and whether any of them is.
+func (a *App) followSignedOut() (out []*platform, anyIn bool) {
 	for _, p := range a.platforms {
 		if p.off || p.follows() == nil || p.auth() == nil || a.follow.platform != "" && a.follow.platform != p.id {
 			continue
 		}
 		if _, ok := p.auth().Account(); ok {
-			return nil
+			anyIn = true
+			continue
 		}
 		out = append(out, p)
 	}
-	return out
+	return out, anyIn
 }
 
-// logoPill is a round button showing p's logo, named label in its tip.
-func logoPill(c *ui.Context, p *platform, label string) ui.Element {
+// followLogins are round buttons, size wide, with the logos of ps, each
+// starting its sign-in.
+func (a *App) followLogins(c *ui.Context, ps []*platform, size float32) {
 	t := raisedTheme(c.Theme())
-	b := ui.ButtonBase(c).Size(34, 34).Radius(17).Shrink(0).Cursor(ui.CursorPointer).Label(label).Tooltip(label).Transition(hoverFade)
-	bg := t.Surface
-	switch {
-	case b.Pressed():
-		bg = t.SurfacePressed
-	case b.Hovered():
-		bg = t.SurfaceHover
+	for _, p := range ps {
+		label := "登录" + p.name
+		b := ui.ButtonBase(c.Key("follows-login-"+p.id)).Size(size, size).Radius(size / 2).Shrink(0).Cursor(ui.CursorPointer).
+			Label(label).Tooltip(label).Transition(hoverFade)
+		bg := t.Surface
+		switch {
+		case b.Pressed():
+			bg = t.SurfacePressed
+		case b.Hovered():
+			bg = t.SurfaceHover
+		}
+		b.Background(bg).Center().Children(func() { platformLogo(c, p, size*0.6) })
+		if b.Clicked() {
+			a.closeOverlay(overlayFollows)
+			a.loginTo(p)
+		}
 	}
-	return b.Background(bg).Center().Children(func() { platformLogo(c, p, 20) })
 }
 
-// followsNote says which platforms the panel leaves out, and why.
+// followsNote says what the panel leaves out of the platforms signed in
+// to, and why.
 func (a *App) followsNote() string {
-	var signedOut, failed, onlyLive []string
+	var failed, onlyLive []string
 	for _, p := range a.platforms {
 		if p.off || p.follows() == nil || a.follow.platform != "" && a.follow.platform != p.id {
 			continue
@@ -691,8 +699,7 @@ func (a *App) followsNote() string {
 		switch {
 		case st != nil && (st.err != nil || st.offErr != nil):
 			failed = append(failed, p.name)
-		case !followable(p):
-			signedOut = append(signedOut, p.name)
+		case !followable(p): // followSignedOut's, or not started yet
 		case liveOnly(p) && a.follow.filter != followLive:
 			onlyLive = append(onlyLive, p.name)
 		}
@@ -707,7 +714,6 @@ func (a *App) followsNote() string {
 		}
 		s += what + joinNames(names)
 	}
-	add("未登录：", signedOut)
 	add("读取失败：", failed)
 	if len(onlyLive) > 0 {
 		add("", onlyLive)
@@ -818,5 +824,13 @@ func (a *App) followRow(c *ui.Context, f followItem) {
 	a.playCard(b, roomURL(f.p.id, f.room.ID), func() {
 		a.closeOverlay(overlayFollows)
 		a.openRoom(f.p.live, f.room)
+	}, func(m *ui.Menu) {
+		s := f.special
+		if m.Item("特别关注").Checked(s != nil).Chosen() {
+			a.setSpecial(f.p, f.room, s == nil)
+		}
+		if s != nil && m.Item("开播提醒").Checked(s.Notify).Chosen() {
+			a.setNotify(s, !s.Notify)
+		}
 	})
 }

@@ -829,7 +829,7 @@ func segmented(c *ui.Context, key string, chosen *int, labels ...string) bool {
 			bg, ink := t.Surface.Alpha(0), t.TextMuted
 			switch {
 			case on:
-				bg, ink = t.Accent, t.AccentText
+				bg, ink = accentFill(t).rest, t.AccentText
 			case b.Hovered():
 				ink = t.Text
 			}

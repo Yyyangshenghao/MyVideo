@@ -92,11 +92,12 @@ type App struct {
 	windowsDetailed bool               // rows with covers, not one line each
 
 	// 全局快捷键: the keys of each hotkeyAction.
-	hotkeys     map[string]string
-	hotkeyErrs  map[string]string // the actions the system would not take the keys of
-	recording   string            // the action whose field takes the keys pressed
-	recordNote  string            // action + "\x00" + why the keys pressed were not taken
-	recordFocus bool              // the recording field is to take the focus
+	hotkeys      map[string]string
+	hotkeyErrs   map[string]string // the actions the system would not take the keys of
+	importedOver *prefs            // the settings 导入设置 replaced, to put back while 设置 shows
+	recording    string            // the action whose field takes the keys pressed
+	recordNote   string            // action + "\x00" + why the keys pressed were not taken
+	recordFocus  bool              // the recording field is to take the focus
 
 	// 观看记录: what was watched, on every platform, and its panel.
 	watchLog        *watchLog
@@ -159,7 +160,7 @@ func (a *App) setOverlay(o overlay) {
 		a.stopRecording()
 		a.recordNote = ""
 	}
-	a.overlay, a.historyCleared = o, nil
+	a.overlay, a.historyCleared, a.importedOver = o, nil, nil
 }
 
 // vodFor is the videos of the site with id, or nil.

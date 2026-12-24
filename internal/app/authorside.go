@@ -173,8 +173,8 @@ func (vw *videoWindow) authorSideSort(c *ui.Context, ap *authorPage) {
 		name += " " + count(n)
 	}
 	ui.Row(c).Padding(14, 8, 8).Children(func() {
-		b := ui.ButtonBase(c.Key("author-side-sort")).Row().Height(32).Padding(0, 8).Gap(4).Radius(8).AlignItems(ui.Center).
-			Cursor(ui.CursorPointer).FocusRing(false).Label("作品排序").Tooltip([]string{"最新", "最热"}[ap.sort]).Transition(hoverFade)
+		b := playerButton(c.Key("author-side-sort")).Row().Height(32).Padding(0, 8).Gap(4).Radius(8).AlignItems(ui.Center).
+			Cursor(ui.CursorPointer).Label("作品排序").Tooltip([]string{"最新", "最热"}[ap.sort]).Transition(hoverFade)
 		if b.Hovered() || ap.sortOpen {
 			b.Background(t.SurfaceHover)
 		}
@@ -305,7 +305,7 @@ func (vw *videoWindow) authorFollow(c *ui.Context, ap *authorPage) {
 	if vw.st.p.ID() == "bilibili" {
 		mark = colBiliPink
 	}
-	b := ui.ButtonBase(c.Key("author-side-follow")).Height(38).Radius(8).Center().Cursor(ui.CursorPointer).FocusRing(false).
+	b := playerButton(c.Key("author-side-follow")).Height(38).Radius(8).Center().Cursor(ui.CursorPointer).
 		Label(label).Tooltip(label).Transition(hoverFade)
 	bg, fg := mark, colOnMedia
 	switch {

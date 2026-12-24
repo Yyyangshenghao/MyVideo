@@ -546,7 +546,7 @@ func (vw *videoWindow) keys(c *ui.Context) {
 // and the controls over it while the pointer moves.
 func (vw *videoWindow) stage(c *ui.Context) {
 	pl := vw.player
-	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).Center().Clip().TabStop(false)
+	stage := ui.Box(c.Key("stage")).Bind(&stageFocus).Grow(1).Shrink(1).Center().Clip().TabStop(false)
 	if vw.swipe == nil && vw.stageSlides(c) { // swiped, the scroll holding the pages narrows instead
 		stage.Transition(stageMotion)
 	}

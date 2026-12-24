@@ -206,6 +206,19 @@ func branded(base *ui.Theme, id string) *ui.Theme {
 	return &t
 }
 
+// fillColors are an accent as the ground of what is written on it.
+type fillColors struct{ rest, hover, pressed ui.Color }
+
+// accentFill is t's accent as a ground for AccentText. Bilibili's pink is
+// too light for white on it (2.6:1): its grounds are a step deeper, while
+// what nothing is written on, as marks and progress, stays the pink itself.
+func accentFill(t *ui.Theme) fillColors {
+	if t.Accent == colBiliPink {
+		return fillColors{ui.Hex("#E0487A"), ui.Hex("#E6588A"), ui.Hex("#C93A69")}
+	}
+	return fillColors{t.Accent, t.AccentHover, t.AccentPressed}
+}
+
 // raisedTheme is base for what stands on a floating surface (inks.pop): its
 // controls a step further from it, as at base's they would be the very
 // color of it, in the dark, and not show as buttons.
@@ -248,11 +261,11 @@ func iconPill(c *ui.Context, icon *ui.SVG, label string, primary bool) ui.Elemen
 	bg, fg := t.Surface, t.Text
 	switch {
 	case primary && b.Pressed():
-		bg, fg = t.AccentPressed, t.AccentText
+		bg, fg = accentFill(t).pressed, t.AccentText
 	case primary && b.Hovered():
-		bg, fg = t.AccentHover, t.AccentText
+		bg, fg = accentFill(t).hover, t.AccentText
 	case primary:
-		bg, fg = t.Accent, t.AccentText
+		bg, fg = accentFill(t).rest, t.AccentText
 	case b.Pressed():
 		bg = t.SurfacePressed
 	case b.Hovered():
@@ -305,7 +318,7 @@ func chip(c *ui.Context, label string, chosen bool) ui.Element {
 	bg, text := t.Surface, t.Text
 	switch {
 	case chosen:
-		bg, text = t.Accent, t.AccentText
+		bg, text = accentFill(t).rest, t.AccentText
 	case b.Pressed():
 		bg = t.SurfacePressed
 	case b.Hovered():
@@ -528,7 +541,7 @@ func followBadge(c *ui.Context, special bool) ui.Element {
 	t := c.Theme()
 	bg, ink, icon := colScrim, colOnMedia, iconHeartSolid
 	if special {
-		bg, ink, icon = t.Accent, t.AccentText, iconStarSolid
+		bg, ink, icon = accentFill(t).rest, t.AccentText, iconStarSolid
 	}
 	return ui.Box(c).Size(22, 22).Radius(11).Background(bg).TextColor(ink).Center().IgnoreInput(true).Children(func() {
 		ui.Icon(c, icon).Size(12, 12)
@@ -564,7 +577,7 @@ func coverPlay(c *ui.Context, hovered bool) {
 		target = 1
 	}
 	layer.Opacity(layer.AnimateTo("fade", target, hudFade)).Children(func() {
-		disc := ui.Box(c.Key("disc")).Size(44, 44).Radius(22).Background(t.Accent).TextColor(t.AccentText).Center().
+		disc := ui.Box(c.Key("disc")).Size(44, 44).Radius(22).Background(accentFill(t).rest).TextColor(t.AccentText).Center().
 			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.5))
 		s := disc.AnimateTo("pop", 0.8+0.2*target, ui.Snappy)
 		disc.Scale(s, s).Children(func() {
@@ -723,7 +736,7 @@ func rankBadge(c *ui.Context, rank int) ui.Element {
 	t := c.Theme()
 	bg, fg, size := colScrim, colOnMedia, float32(12)
 	if rank <= 3 {
-		bg, fg, size = t.Accent, t.AccentText, 14
+		bg, fg, size = accentFill(t).rest, t.AccentText, 14
 	}
 	return ui.Row(c).MinWidth(22).Height(22).Padding(0, 6).Radius(5).Background(bg).Center().Children(func() {
 		ui.Text(c, fmt.Sprint(rank)).FontSize(size).FontWeight(700).FontFeatures("tnum").TextColor(fg).SingleLine()
@@ -742,7 +755,7 @@ func upTag(c *ui.Context) ui.Element {
 // in its top corner.
 func mediaTag(c *ui.Context, s string) ui.Element {
 	t := c.Theme()
-	return ui.Text(c, s).FontSize(11).FontWeight(700).TextColor(t.AccentText).Padding(2, 6).Radius(4).Background(t.Accent).SingleLine()
+	return ui.Text(c, s).FontSize(11).FontWeight(700).TextColor(t.AccentText).Padding(2, 6).Radius(4).Background(accentFill(t).rest).SingleLine()
 }
 
 // posterSkeleton is skeletonGrid for a grid of upright posters, rowH high.

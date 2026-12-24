@@ -62,6 +62,25 @@ func (a *App) importPrefs(pr prefs) {
 	a.savePrefs()
 }
 
+// importOver is importPrefs, keeping the settings it replaces for 撤销导入.
+func (a *App) importOver(pr prefs) {
+	var was prefs // a copy: the app's maps change with pr
+	if b, err := json.Marshal(a.currentPrefs()); err == nil && json.Unmarshal(b, &was) == nil {
+		a.importedOver = &was
+	}
+	a.importPrefs(pr)
+}
+
+// undoImport puts back the settings an import replaced.
+func (a *App) undoImport() {
+	was := a.importedOver
+	if was == nil {
+		return
+	}
+	a.importedOver = nil
+	a.importPrefs(*was)
+}
+
 func (a *App) exportSettings() {
 	b, err := encodeBackup(a.currentPrefs())
 	if err != nil {
@@ -106,7 +125,7 @@ func (a *App) importSettings() {
 				a.toast("导入失败：" + humanErr(err))
 				return
 			}
-			a.importPrefs(pr)
+			a.importOver(pr)
 			a.toast("设置已导入")
 		})
 	}()
@@ -133,7 +152,11 @@ func (a *App) aboutSection(c *ui.Context) {
 			a.toast("图片缓存已清空")
 		}
 	})
-	settingRow(c, "about-backup", "设置备份", "平台、快捷键、播放、弹幕和特别关注；导入会替换现在的设置", func() {
+	settingRow(c, "about-backup", "设置备份", "平台、快捷键、播放、弹幕和特别关注；导入会替换现在的设置，关闭设置前可以撤销", func() {
+		if a.importedOver != nil && iconPill(c.Key("about-import-undo"), iconUndo, "撤销导入", true).Clicked() {
+			a.undoImport()
+			a.toast("已恢复导入前的设置")
+		}
 		if iconPill(c.Key("about-export"), iconExport, "导出设置", false).Clicked() {
 			a.exportSettings()
 		}

@@ -189,8 +189,8 @@ func (vw *videoWindow) searchPromptBar(c *ui.Context, hint, word string) {
 	if hint == "" {
 		hint = "大家都在搜"
 	}
-	b := ui.ButtonBase(c.Key("search-prompt")).Row().Grow(1).Shrink(1).MinWidth(0).Padding(6, 8).Gap(6).Radius(8).
-		AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Cursor(ui.CursorPointer).Label(hint + "：" + word).Tooltip("搜索“" + word + "”")
+	b := playerButton(c.Key("search-prompt")).Row().Grow(1).Shrink(1).MinWidth(0).Padding(6, 8).Gap(6).Radius(8).
+		AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(hint + "：" + word).Tooltip("搜索“" + word + "”")
 	ink := vw.linkInk(c)
 	if b.Hovered() {
 		b.Background(veil(c, 0.06))
@@ -434,8 +434,8 @@ func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
 	if it.shown == 0 {
 		note = fmt.Sprintf("查看 %d 条回复", it.n) // none of the talk shows yet
 	}
-	b := ui.ButtonBase(c.Key("fold")).Row().Gap(10).Padding(4, 6, 4, 0).Radius(pillRadius).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label(note)
+	b := playerButton(c.Key("fold")).Row().Gap(10).Padding(4, 6, 4, 0).Radius(pillRadius).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Label(note)
 	t := c.Theme()
 	col := t.TextMuted
 	if b.Hovered() {
@@ -470,7 +470,7 @@ func (vw *videoWindow) replyFold(c *ui.Context, it replyItem) {
 // their page.
 func (vw *videoWindow) commentAvatar(c *ui.Context, a vod.Author, size float32) {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key("avatar")).Size(size, size).Radius(size / 2).Shrink(0).Clip().Cursor(ui.CursorPointer).FocusRing(false).
+	b := playerButton(c.Key("avatar")).Size(size, size).Radius(size / 2).Shrink(0).Clip().Cursor(ui.CursorPointer).
 		Background(t.Surface).Center().Label("查看 " + a.Name + " 的主页")
 	b.Children(func() {
 		if !avatarImage(c, a.Avatar, size) {
@@ -516,7 +516,7 @@ func (vw *videoWindow) commentBody(c *ui.Context, cm vod.Comment, size float32, 
 // nameLink is a commenter's name in bold, opening their page.
 func (vw *videoWindow) nameLink(c *ui.Context, key string, a vod.Author, size float32) {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Shrink(1).MinWidth(0).Cursor(ui.CursorPointer).FocusRing(false).Label(a.Name)
+	b := playerButton(c.Key(key)).Shrink(1).MinWidth(0).Cursor(ui.CursorPointer).Label(a.Name)
 	b.Children(func() {
 		name := ui.Text(c, a.Name).FontSize(size).FontWeight(600).TextColor(t.Text).SingleLine().Ellipsis("…")
 		if b.Hovered() {
@@ -557,8 +557,8 @@ func (vw *videoWindow) commentPictures(c *ui.Context, pics []vod.Picture) {
 					w, h = float32(bw)*s, float32(bh)*s
 				}
 			}
-			b := ui.ButtonBase(c.Key(fmt.Sprint("pic-", i))).Size(w, h).Radius(12).Clip().Background(t.Surface).
-				FocusRing(false).Cursor(ui.CursorZoomIn).Label("查看评论图片").Tooltip("查看图片")
+			b := playerButton(c.Key(fmt.Sprint("pic-", i))).Size(w, h).Radius(12).Clip().Background(t.Surface).
+				Cursor(ui.CursorZoomIn).Label("查看评论图片").Tooltip("查看图片")
 			b.Children(func() {
 				if src != nil {
 					ui.Image(c, src).Size(w, h).Fit(ui.Cover)
@@ -602,8 +602,8 @@ func commentAction(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.
 // a liked heart in the platform's color.
 func commentActionInk(c *ui.Context, key string, icon *ui.SVG, n, label string, ink *ui.Color) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Row().Height(28).Padding(0, 6).Gap(5).Radius(pillRadius).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Row().Height(28).Padding(0, 6).Gap(5).Radius(pillRadius).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	col := t.TextMuted
 	if b.Hovered() {
 		col = t.Text
@@ -624,8 +624,8 @@ func commentActionInk(c *ui.Context, key string, icon *ui.SVG, n, label string, 
 // after it when n is not empty.
 func metaButton(c *ui.Context, key string, icon *ui.SVG, n, label string) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Row().Height(26).Padding(0, 6).Gap(4).Radius(6).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Row().Height(26).Padding(0, 6).Gap(4).Radius(6).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	col := inksOf(c).faint
 	if b.Hovered() {
 		col = t.Text
@@ -717,8 +717,8 @@ func (vw *videoWindow) threadLinks(c *ui.Context, cm vod.Comment, th *replyThrea
 // icon, brightening under the pointer.
 func threadLink(c *ui.Context, key, note string, icon *ui.SVG, label string) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Row().Padding(4, 6).Margin(0, 0, 0, -6).Gap(3).Radius(6).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label(label)
+	b := playerButton(c.Key(key)).Row().Padding(4, 6).Margin(0, 0, 0, -6).Gap(3).Radius(6).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Label(label)
 	if note == "" {
 		b.Tooltip(label)
 	}

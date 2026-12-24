@@ -280,8 +280,8 @@ const holdTime = 800 * time.Millisecond
 // then makes is not reported.
 func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, label, under string, done, hold bool) (clicked, held bool) {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Column().Grow(1).Basis(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-		FocusRing(false).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Column().Grow(1).Basis(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label)
 	pressed := b.Pressed()
 	clicked = b.Clicked()
 	fill := float32(0)
@@ -298,9 +298,9 @@ func (vw *videoWindow) actionButton(c *ui.Context, key string, icon *ui.SVG, lab
 			vw.ix.held, clicked = "", false // the release of a hold
 		}
 	}
-	accent, onAccent := t.Accent, t.AccentText
+	accent, onAccent := accentFill(t).rest, t.AccentText
 	if vw.st != nil && vw.st.p.ID() == "bilibili" {
-		accent, onAccent = colBiliPink, colOnMedia
+		accent, onAccent = accentFill(themeFor("bilibili")).rest, colOnMedia
 	}
 	bg, fg := t.Surface, t.Text
 	switch {
@@ -499,12 +499,12 @@ func (vw *videoWindow) commentField(c *ui.Context, in vod.Commenter) {
 		}
 		empty := strings.TrimSpace(*draft) == ""
 		ready := !empty && ix.sending == nil // one comment on its way at a time
-		send := ui.ButtonBase(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(!ready).DimDisabled(false)
+		send := playerButton(c.Key("comment-send")).Size(30, 30).Radius(8).Center().Cursor(ui.CursorPointer).Label("发送").Tooltip("发送").Disabled(!ready).DimDisabled(false)
 		fg, bg := inksOf(c).faint, ui.Transparent
 		if ready {
-			fg, bg = t.AccentText, t.Accent
+			fg, bg = t.AccentText, accentFill(t).rest
 			if send.Hovered() {
-				bg = t.AccentHover
+				bg = accentFill(t).hover
 			}
 		}
 		send.Background(bg).TextColor(fg).Children(func() { ui.Icon(c, iconSend).Size(16, 16) })

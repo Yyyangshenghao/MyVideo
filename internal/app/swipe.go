@@ -710,14 +710,20 @@ func (sw *swipePane) pages(c *ui.Context, inset bool) {
 		// Every page in sight shows something, not only those next to
 		// the one playing: a quick swipe goes by others on its way.
 		top := int(sw.scroll.Y / sw.h)
+		// The page playing as this build began: going to the next as the
+		// stage builds, by its button, must not build the stage there too.
+		idx := q.idx
 		for i, v := range l.items {
 			page := ui.Column(c.Key("sp-" + v.ID)).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Clip()
 			switch {
-			case i == q.idx:
+			case i == idx:
 				page.Children(func() { vw.stage(c) })
-			case i >= q.idx-1 && i <= q.idx+1 || i >= top && i <= top+1:
+			case i >= idx-1 && i <= idx+1 || i >= top && i <= top+1:
 				page.Children(func() { swipeCover(c, v, q.ready[v.ID]) })
 			}
+		}
+		if q.idx != idx {
+			c.AnimationFrame() // to build it where it is now
 		}
 		if l.more() || l.err != nil {
 			ui.Column(c.Key("sp-tail")).Background(colSidebar).Height(sw.h).Shrink(0).SnapAlign(ui.Start).Center().Gap(10).Children(func() {

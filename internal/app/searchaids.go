@@ -503,7 +503,7 @@ func (a *App) hotRow(c *ui.Context, p *platform, live bool, h vod.HotWord, rank 
 			case rank == 0:
 				ui.Icon(c, iconPin).Size(14, 14).TextColor(t.Text)
 			case rank <= 3:
-				ui.Row(c).Fill().Radius(6).Background(t.Accent).Center().Children(func() {
+				ui.Row(c).Fill().Radius(6).Background(accentFill(t).rest).Center().Children(func() {
 					ui.Text(c, fmt.Sprint(rank)).FontSize(13).FontWeight(700).FontFeatures("tnum").TextColor(t.AccentText).SingleLine()
 				})
 			default:

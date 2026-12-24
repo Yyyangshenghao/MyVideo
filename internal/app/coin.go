@@ -137,16 +137,17 @@ func (vw *videoWindow) coinSheetView(c *ui.Context) {
 				}
 				ui.Spacer(c)
 				label := fmt.Sprintf("投 %d 枚（回车）", cs.n)
-				ok := ui.ButtonBase(c.Key("coin-give")).Size(44, 44).Radius(22).Shrink(0).Cursor(ui.CursorPointer).
+				ok := playerButton(c.Key("coin-give")).Size(44, 44).Radius(22).Shrink(0).Cursor(ui.CursorPointer).
 					Label(label).Tooltip(label).Disabled(cs.busy || !usable(cs.n)).Transition(hoverFade)
-				bg := colBiliPink
+				pink := accentFill(themeFor("bilibili"))
+				bg := pink.rest
 				switch {
 				case cs.busy || !usable(cs.n):
-					bg = colBiliPink.Alpha(0.35)
+					bg = pink.rest.Alpha(0.35)
 				case ok.Pressed():
-					bg = colBiliPinkPressed
+					bg = pink.pressed
 				case ok.Hovered():
-					bg = colBiliPinkHover
+					bg = pink.hover
 				}
 				ok.Background(bg).TextColor(colOnMedia).Center().Children(func() {
 					if cs.busy {
@@ -169,8 +170,8 @@ func (vw *videoWindow) coinSheetView(c *ui.Context) {
 func coinCard(c *ui.Context, n int, chosen bool, why string) bool {
 	t := c.Theme()
 	off := why != ""
-	b := ui.ButtonBase(c.Key(fmt.Sprint("coin-card-", n))).Grow(1).Basis(0).Height(132).Radius(12).Column().
-		Gap(12).Center().Cursor(ui.CursorPointer).FocusRing(false).Label(fmt.Sprintf("%d 枚硬币（%d）", n, n)).Disabled(off)
+	b := playerButton(c.Key(fmt.Sprint("coin-card-", n))).Grow(1).Basis(0).Height(132).Radius(12).Column().
+		Gap(12).Center().Cursor(ui.CursorPointer).Label(fmt.Sprintf("%d 枚硬币（%d）", n, n)).Disabled(off)
 	bg, ring := t.Surface, veil(c, 0)
 	switch {
 	case off:

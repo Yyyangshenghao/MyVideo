@@ -108,7 +108,7 @@ func captionBody(c *ui.Context, author, when, words string, open bool, hovered *
 	return col.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			if author != "" {
-				b := ui.ButtonBase(c.Key("cap-author")).FocusRing(false).Shrink(1).MinWidth(0).Label(author).Tooltip("作者主页")
+				b := playerButton(c.Key("cap-author")).Shrink(1).MinWidth(0).Label(author).Tooltip("作者主页")
 				if onAuthor == nil {
 					b.IgnoreInput(true)
 				}
@@ -131,7 +131,7 @@ func captionBody(c *ui.Context, author, when, words string, open bool, hovered *
 		if words == "" {
 			return
 		}
-		w := ui.ButtonBase(c.Key("cap-words")).AlignSelf(ui.Start).FocusRing(false).Label(words)
+		w := playerButton(c.Key("cap-words")).AlignSelf(ui.Start).Label(words)
 		if toggle == nil {
 			w.IgnoreInput(true)
 		} else {

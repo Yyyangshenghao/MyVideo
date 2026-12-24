@@ -516,8 +516,8 @@ func (vw *videoWindow) albumOffset(c *ui.Context, w float32) (off float32, other
 // albumNav is a round arrow at a side of the picture: dark, to be seen
 // over a bright one, showing with the overlays.
 func albumNav(c *ui.Context, key string, icon *ui.SVG, label string, shown bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Absolute().Top(0).Bottom(0).MarginY(ui.Auto).Size(40, 40).Radius(20).Center().
-		FocusRing(false).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+	b := playerButton(c.Key(key)).Absolute().Top(0).Bottom(0).MarginY(ui.Auto).Size(40, 40).Radius(20).Center().
+		Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	bg := ui.RGBA(0, 0, 0, 0.35)
 	if b.Hovered() {
 		bg = ui.RGBA(0, 0, 0, 0.6)

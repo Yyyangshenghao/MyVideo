@@ -31,6 +31,9 @@ func (h *hud) show(c *ui.Context, stage ui.Element, hold bool) bool {
 	if x, y, over := stage.PointerPosition(); over && (x != h.x || y != h.y) {
 		h.x, h.y, h.moved = x, y, now
 	}
+	if c.KeyDown(ui.KeyTab) { // for the control it goes to to show
+		h.moved = now.Add(hudTabbed - hudIdle)
+	}
 	h.shown = hold
 	if left := hudIdle - now.Sub(h.moved); left > 0 {
 		c.After(left)
@@ -38,6 +41,32 @@ func (h *hud) show(c *ui.Context, stage ui.Element, hold bool) bool {
 	}
 	return h.shown
 }
+
+// stageFocus is the picture of a player, in whichever window: where the
+// keyboard focus goes once a click has done with a control.
+var stageFocus ui.Handle
+
+// playerButton is ui.ButtonBase for a player's controls. Clicked, it gives
+// the focus back to the picture, for the space bar to pause what plays
+// rather than press the button again; reached with Tab, it keeps it, and is
+// ringed.
+func playerButton(c *ui.Context) ui.Element { return clickedLetsGo(c, ui.ButtonBase(c)) }
+
+// playerSlider is ui.SliderBase as playerButton is ui.ButtonBase, for ↑ ↓
+// ← → to stay the player's.
+func playerSlider(c *ui.Context, v *float64, lo, hi float64) ui.Element {
+	return clickedLetsGo(c, ui.SliderBase(c, v, lo, hi))
+}
+
+func clickedLetsGo(c *ui.Context, b ui.Element) ui.Element {
+	if b.Focused() && !b.FocusVisible() && c.Resolve(stageFocus) != (ui.Element{}) {
+		stageFocus.Focus(c)
+	}
+	return b
+}
+
+// hudTabbed is how long the overlays stay after Tab last moved the focus.
+const hudTabbed = 8 * time.Second
 
 // poke shows the overlays as a move of the pointer would, for the keys.
 func (h *hud) poke(now time.Time) { h.moved = now }
@@ -163,7 +192,7 @@ func hudPlatform(c *ui.Context, id, name string) ui.Element {
 // large as the flash of a key, its play in the platform's color under the
 // pointer.
 func resumeDisc(c *ui.Context) ui.Element {
-	b := ui.ButtonBase(c).Size(64, 64).Radius(32).Shrink(0).Cursor(ui.CursorPointer).Label("继续播放").Tooltip("继续播放（空格）").
+	b := playerButton(c).Size(64, 64).Radius(32).Shrink(0).Cursor(ui.CursorPointer).Label("继续播放").Tooltip("继续播放（空格）").
 		Transition(hoverFade)
 	bg := colScrim
 	if b.Hovered() {
@@ -209,7 +238,7 @@ var (
 // for its tip and for assistive technology. A toggle (on is not nil) lights
 // up while on and greys out while off.
 func iconButton(c *ui.Context, icon *ui.SVG, label string, on *bool) ui.Element {
-	b := ui.ButtonBase(c).Size(34, 34).Shrink(0).Radius(17).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
+	b := playerButton(c).Size(34, 34).Shrink(0).Radius(17).Cursor(ui.CursorPointer).Label(label).Tooltip(label)
 	fg, bg := colOnMedia, ui.Transparent
 	if on != nil {
 		b.AccessSelected(*on)

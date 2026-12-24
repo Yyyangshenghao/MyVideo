@@ -87,7 +87,7 @@ func windowControls(c *ui.Context, w *mygo.Window) {
 // frameButton is one of the window's buttons: a glyph that a soft face
 // lights under the pointer, red for close.
 func frameButton(c *ui.Context, icon *ui.SVG, label string, close bool) ui.Element {
-	b := ui.ButtonBase(c).Size(40, 30).Radius(8).Label(label).Tooltip(label)
+	b := playerButton(c).Size(40, 30).Radius(8).Label(label).Tooltip(label)
 	fg, bg := veil(c, 0.72), ui.Transparent
 	switch {
 	case b.Hovered() && close:

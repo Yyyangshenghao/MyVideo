@@ -99,8 +99,8 @@ func (k danmakuKnob) control(c *ui.Context, prefix string, d *danmakuPrefs, widt
 func dmSlider(c *ui.Context, key, label string, v *float64, lo, hi, step float64) ui.Element {
 	t := c.Theme()
 	const knob, track = 14, 4
-	sl := ui.SliderBase(c.Key(key), v, lo, hi).Step(step).Height(knob + 10).MinWidth(80).PaddingX(knob / 2).
-		FocusRing(false).Label(label).Cursor(ui.CursorPointer)
+	sl := playerSlider(c.Key(key), v, lo, hi).Step(step).Height(knob + 10).MinWidth(80).PaddingX(knob / 2).
+		Label(label).Cursor(ui.CursorPointer)
 	f := float32((*v - lo) / (hi - lo))
 	sl.Draw(func(p *ui.Painter, r ui.Rect) {
 		left, right := r.X+knob/2, r.X+r.W-knob/2
@@ -168,8 +168,8 @@ func segments(c *ui.Context, key string, labels []string, on func(i int) bool, t
 		Background(inksOf(c).well).Role(ui.RoleTabList).Children(func() {
 		for i, l := range labels {
 			lit := on(i)
-			b := ui.ButtonBase(c.Key(key + "-" + l)).Grow(1).Basis(0).AlignSelf(ui.Stretch).Center().Radius(pillRadius).
-				Cursor(ui.CursorPointer).FocusRing(false).Label(l).Role(ui.RoleTab).AccessSelected(lit).Transition(hoverFade)
+			b := playerButton(c.Key(key + "-" + l)).Grow(1).Basis(0).AlignSelf(ui.Stretch).Center().Radius(pillRadius).
+				Cursor(ui.CursorPointer).Label(l).Role(ui.RoleTab).AccessSelected(lit).Transition(hoverFade)
 			if tip != nil {
 				b.Tooltip(tip(i))
 			}
@@ -286,8 +286,8 @@ func dmMainPage(c *ui.Context, a *App, b *barState) {
 		dmSwitchRow("dm-merge", "合并重复弹幕", d.Merge, func(v bool) { d.Merge = v })
 	})
 	dmMenuRule(c)
-	more := ui.ButtonBase(c.Key("dm-more")).Row().Height(32).Padding(0, 8, 0, 10).Gap(6).Radius(8).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).FocusRing(false).Label("更多弹幕设置").Role(ui.RoleMenuItem).Transition(hoverFade)
+	more := playerButton(c.Key("dm-more")).Row().Height(32).Padding(0, 8, 0, 10).Gap(6).Radius(8).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Label("更多弹幕设置").Role(ui.RoleMenuItem).Transition(hoverFade)
 	if more.Hovered() || more.FocusVisible() {
 		more.Background(t.SurfaceHover)
 	}
@@ -308,7 +308,7 @@ func dmMorePage(c *ui.Context, a *App, b *barState) {
 	t := c.Theme()
 	d := &a.danmaku
 	ui.Row(c).Height(32).Gap(4).AlignItems(ui.Center).Padding(0, 2).Children(func() {
-		back := ui.ButtonBase(c.Key("dm-back")).Size(28, 28).Radius(14).Center().Cursor(ui.CursorPointer).
+		back := playerButton(c.Key("dm-back")).Size(28, 28).Radius(14).Center().Cursor(ui.CursorPointer).
 			Label("返回").Tooltip("返回").Transition(hoverFade)
 		bg, fg := t.SurfaceHover.Alpha(0), t.TextMuted
 		if back.Hovered() {
@@ -356,7 +356,7 @@ func dmMorePage(c *ui.Context, a *App, b *barState) {
 			ui.Scroll(c.Key("dm-block-scroll")).MaxHeight(132).Children(func() {
 				ui.Row(c.Key("dm-block-list")).Wrap().Gap(6).Children(func() {
 					for _, w := range d.Block {
-						x := ui.ButtonBase(c.Key("dm-block:" + w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
+						x := playerButton(c.Key("dm-block:" + w)).Row().Height(26).PaddingX(10).Gap(6).Radius(13).AlignItems(ui.Center).
 							Cursor(ui.CursorPointer).Label("移除屏蔽词 " + w).Tooltip("移除").Transition(hoverFade)
 						bg := t.SurfacePressed
 						if x.Hovered() {

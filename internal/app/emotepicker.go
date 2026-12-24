@@ -184,8 +184,8 @@ func emotePicker(c *ui.Context, key string, btn ui.Element, open *bool, p *emote
 // emoteCellView is one emoji of the panel, its code its name.
 func emoteCellView(c *ui.Context, e emoteItem) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key("emote-"+e.code)).Size(emoteCell, emoteCell).Radius(8).Center().Cursor(ui.CursorPointer).
-		FocusRing(false).Label(e.code).Tooltip(e.code)
+	b := playerButton(c.Key("emote-"+e.code)).Size(emoteCell, emoteCell).Radius(8).Center().Cursor(ui.CursorPointer).
+		Label(e.code).Tooltip(e.code)
 	if b.Hovered() || b.FocusVisible() {
 		b.Background(t.SurfaceHover)
 	}

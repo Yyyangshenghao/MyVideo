@@ -284,8 +284,8 @@ func (vw *videoWindow) speedMenu(c *ui.Context) {
 // when there is no step that way.
 func speedStep(c *ui.Context, key string, icon *ui.SVG, label string, off bool) ui.Element {
 	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Size(28, 28).Shrink(0).Radius(14).Center().Cursor(ui.CursorPointer).
-		Label(label).Tooltip(label).FocusRing(false).Disabled(off).Transition(hoverFade)
+	b := playerButton(c.Key(key)).Size(28, 28).Shrink(0).Radius(14).Center().Cursor(ui.CursorPointer).
+		Label(label).Tooltip(label).Disabled(off).Transition(hoverFade)
 	fg := t.Text
 	switch {
 	case off:

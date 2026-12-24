@@ -102,8 +102,8 @@ func (a *App) openNew(open func()) {
 
 // playCard is playOnClick for what plays a room or a video, with a menu of
 // the same ways to open it on the right button, and the copying of its
-// page's link ("" for none).
-func (a *App) playCard(el ui.Element, link string, open func()) ui.Element {
+// page's link ("" for none), then what more adds.
+func (a *App) playCard(el ui.Element, link string, open func(), more ...func(m *ui.Menu)) ui.Element {
 	a.playOnClick(el, open)
 	return el.ContextMenu(func(m *ui.Menu) {
 		if m.Item("播放").Chosen() {
@@ -112,12 +112,15 @@ func (a *App) playCard(el ui.Element, link string, open func()) ui.Element {
 		if !a.multiWindow && m.Item("在新窗口播放").Chosen() {
 			a.openNew(open)
 		}
-		if link == "" {
-			return
+		if link != "" {
+			m.Separator()
+			if m.Item("复制链接").Chosen() {
+				copyText(link)
+			}
 		}
-		m.Separator()
-		if m.Item("复制链接").Chosen() {
-			copyText(link)
+		for _, f := range more {
+			m.Separator()
+			f(m)
 		}
 	})
 }

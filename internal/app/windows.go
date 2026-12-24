@@ -244,7 +244,7 @@ func (a *App) windowsButton(c *ui.Context) {
 		}
 		if n > 0 {
 			ui.Box(c).Absolute().Top(-3).Right(-3).Height(16).MinWidth(16).Padding(0, 4).Radius(8).
-				Background(t.Accent).Center().Children(func() {
+				Background(accentFill(t).rest).Center().Children(func() {
 				ui.Text(c, strconv.Itoa(n)).FontSize(10).FontWeight(700).FontFeatures("tnum").TextColor(t.AccentText).SingleLine()
 			})
 		}
@@ -270,7 +270,7 @@ func panelButton(c *ui.Context, icon *ui.SVG, label string, on bool) ui.Element 
 	bg, fg := t.SurfacePressed.Alpha(0), t.TextMuted
 	switch {
 	case on:
-		bg, fg = t.Accent, t.AccentText
+		bg, fg = accentFill(t).rest, t.AccentText
 	case b.Hovered():
 		bg, fg = t.SurfacePressed, t.Text
 	}

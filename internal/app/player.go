@@ -416,7 +416,7 @@ func (pw *playerWindow) view(c *ui.Context) {
 
 // stage is the picture with the title and the controls over it.
 func (pw *playerWindow) stage(c *ui.Context) {
-	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).MinWidth(0).Center().Clip()
+	stage := ui.Box(c.Key("stage")).Bind(&stageFocus).Grow(1).Shrink(1).MinWidth(0).Center().Clip().TabStop(false)
 	shown := pw.hud.show(c, stage, pw.player == nil || pw.hudHeld)
 	trafficLights(pw.win, shown)
 	if !shown {

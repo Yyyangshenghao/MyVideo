@@ -210,6 +210,9 @@ func (a *App) topBar(c *ui.Context, p *platform, left, right float32) {
 				a.pageTabs(c, p)
 			}
 			ui.Spacer(c)
+			if !grouped && a.canRefresh(p) { // with no row of chips to stand in
+				a.refreshButton(c)
+			}
 			a.updateButton(c)
 			a.followsButton(c)
 			a.historyButton(c)
@@ -298,15 +301,13 @@ func (a *App) groupBar(c *ui.Context, p *platform, gs []pageGroup) {
 // subBar is the row under the title row: the pages of the group showing
 // as chips, fading in over those of the group before. It keeps its height
 // with nothing in it, for a group of one page. At its right end is the
-// refresh of a page that lists videos (refreshable).
+// page's refresh (canRefresh).
 func (a *App) subBar(c *ui.Context, p *platform, gs []pageGroup) {
 	cur, sub := curGroup(p, gs)
 	ui.Box(c.Key("sub-bar")).Height(subBarH).Shrink(0).Clip().Children(func() {
-		if a.refreshable(p) != nil {
+		if a.canRefresh(p) {
 			ui.Row(c.Key("sub-bar-end")).Absolute().Right(24).Top(4).Height(32).AlignItems(ui.Center).ZIndex(1).Children(func() {
-				if quietIcon(c, "feed-refresh", iconReload, "刷新（"+cmdName("R")+"）", 32, 17).Clicked() {
-					a.refreshPage() // and back to the top
-				}
+				a.refreshButton(c)
 			})
 		}
 		if cur < 0 || len(gs[cur].pages) < 2 {
@@ -368,6 +369,30 @@ func (a *App) refreshable(p *platform) *videoList {
 		}
 	}
 	return p.vod.list(f)
+}
+
+// canRefresh is whether the page of p lists what a refresh can read anew:
+// a feed's videos, or rooms, not those of an account that is signed out.
+func (a *App) canRefresh(p *platform) bool {
+	switch {
+	case p.page < p.feeds():
+		return a.refreshable(p) != nil
+	case p.live == nil || p.onSearch():
+		return false
+	case p.page == p.followPage() || p.page == p.historyPage():
+		if auth := p.auth(); auth != nil {
+			_, ok := auth.Account()
+			return ok
+		}
+	}
+	return true
+}
+
+// refreshButton reads the page showing anew, from its top.
+func (a *App) refreshButton(c *ui.Context) {
+	if quietIcon(c, "feed-refresh", iconReload, "刷新（"+cmdName("R")+"）", 32, 17).Clicked() {
+		a.refreshPage()
+	}
 }
 
 // pageView is the page of p that shows.

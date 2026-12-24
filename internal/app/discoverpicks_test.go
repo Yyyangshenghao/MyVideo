@@ -196,7 +196,7 @@ func TestDiscoverPageLayout(t *testing.T) {
 	var bg, accent ui.Color
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(appTheme)
-		bg, accent = c.Theme().Background, themeFor(bl.id).Accent // the browser takes the platform's accent
+		bg, accent = c.Theme().Background, accentFill(themeFor(bl.id)).rest // the browser takes the platform's accent
 		a.view(c)
 	}, 1280, 800)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})

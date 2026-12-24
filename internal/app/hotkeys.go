@@ -37,9 +37,14 @@ func defaultHotkeys(saved map[string]string) map[string]string {
 	return keys
 }
 
-// dropHotkeys gives every key back to the system; tests, without a main
-// loop for it, replace it.
-var dropHotkeys = func() { mygo.GlobalShortcut.UnregisterAll() }
+// dropHotkeys gives every key back to the system, and takeHotkey takes k
+// for run; tests, without a main loop for them, replace both.
+var (
+	dropHotkeys = func() { mygo.GlobalShortcut.UnregisterAll() }
+	takeHotkey  = func(k, name string, run func()) error {
+		return mygo.GlobalShortcut.RegisterWith(k, mygo.GlobalShortcutOptions{Description: name}, run)
+	}
+)
 
 // registerHotkeys gives the system the shortcuts anew, noting those it
 // would not take, as keys another app holds.
@@ -55,7 +60,7 @@ func (a *App) registerHotkeys() {
 			continue
 		}
 		run := h.run
-		if err := mygo.GlobalShortcut.RegisterWith(k, mygo.GlobalShortcutOptions{Description: h.name}, func() { run(a) }); err != nil {
+		if err := takeHotkey(k, h.name, func() { run(a) }); err != nil {
 			log.Printf("hotkey %s %s: %v", h.id, k, err)
 			a.hotkeyErrs[h.id] = "无法注册，可能被其他应用占用"
 		}

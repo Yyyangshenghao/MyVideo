@@ -320,12 +320,12 @@ func (a *App) updateDialog(c *ui.Context) {
 				label := "下载新版本（回车）"
 				ok := ui.ButtonBase(c.Key("update-download")).Size(44, 44).Radius(22).Shrink(0).Cursor(ui.CursorPointer).
 					Label(label).Tooltip(label).Transition(hoverFade)
-				bg := t.Accent
+				bg := accentFill(t).rest
 				switch {
 				case ok.Pressed():
-					bg = t.AccentPressed
+					bg = accentFill(t).pressed
 				case ok.Hovered():
-					bg = t.AccentHover
+					bg = accentFill(t).hover
 				}
 				ok.Background(bg).TextColor(t.AccentText).Center().Children(func() {
 					pressedIcon(c, ok, iconUpdate, 20)
