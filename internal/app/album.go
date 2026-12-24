@@ -192,7 +192,11 @@ func (vw *videoWindow) startAlbum(al *vod.Album) {
 	}
 	vw.album, vw.status, vw.err = s, "", nil
 	vw.nextAt, vw.nextCanceled = time.Time{}, false
+	early := vw.swipe.takeAlbum(vw.video.ID)
 	if al.Music == "" {
+		if early != nil {
+			early.close()
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -202,7 +206,14 @@ func (vw *videoWindow) startAlbum(al *vod.Album) {
 		gain = 1
 	}
 	go func() {
-		m, err := openMusic(ctx, al.Music, al.MusicOptions, al.MusicStart, al.MusicEnd)
+		var m albumMusic
+		if early != nil {
+			m = early.wait(ctx)
+		}
+		var err error
+		if m == nil {
+			m, err = openMusic(ctx, al.Music, al.MusicOptions, al.MusicStart, al.MusicEnd)
+		}
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("%s music: %v", vw.key, err)
@@ -213,7 +224,7 @@ func (vw *videoWindow) startAlbum(al *vod.Album) {
 			m.Close() // closed meanwhile
 			return
 		}
-		vw.win.Update(func() {
+		vw.update(func() {
 			m := s.take()
 			if m == nil {
 				return // closed meanwhile: close let go of it

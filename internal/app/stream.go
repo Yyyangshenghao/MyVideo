@@ -169,16 +169,21 @@ func openPlayer(ctx context.Context, vod, native bool, open func() (*media.Live,
 
 // pictureShown is whether p shows a picture of its own yet: its layer
 // ready to display one and in sight long enough to have, or its first
-// frame in pixels. Media Foundation's engine draws its own and is taken to.
+// frame in pixels. An engine of the system's (Windows, Linux) has one only
+// once it was built into a window, which takes its pictures.
 func (p *streamPlayer) pictureShown() bool {
 	switch {
 	case p.engine != nil:
-		return true
+		return engineReady(p.engine)
 	case p.native:
 		return p.layer != nil && layerReady(p.layer) && layerSettled(p.placedAt, time.Now())
 	}
 	return p.bitmap != nil
 }
+
+// engineReady is whether an engine's video has a picture (a var for tests,
+// which can make none without).
+var engineReady = (*ui.VideoPlayer).Ready
 
 // layerReady is whether l has a picture to display (a var for tests: a
 // layer is only made in a window).

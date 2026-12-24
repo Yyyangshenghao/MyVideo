@@ -186,7 +186,7 @@ func (a *App) sightSoon() {
 		return
 	}
 	a.vis.tick = time.AfterFunc(sightEvery, func() {
-		if a.win.IsDestroyed() {
+		if a.win == nil || a.win.IsDestroyed() {
 			return
 		}
 		// On the main thread without drawing the browser anew.
@@ -363,7 +363,7 @@ func (a *App) mainSight(seen bool) {
 			continue
 		}
 		sw.hide(true)
-		sw.vw.swipe.closeWarm()
+		sw.vw.closeAhead()
 		sw.releaseLater()
 		a.vis.mainHid = true
 	}

@@ -24,6 +24,7 @@ var platformSettings = []platformSetting{
 	{group: "直播", has: func(p *platform) bool { return p.live != nil }, row: (*App).liveQualityRow},
 	{group: "视频", has: func(p *platform) bool { return p.vod != nil }, row: (*App).vodQualityRow},
 	{group: "视频", has: (*platform).levels, row: (*App).levelRow},
+	{group: "推荐", has: (*platform).swipes, row: (*App).smoothRow},
 	{group: "推荐", has: (*platform).feedFilterable, row: (*App).feedFilterRow},
 }
 

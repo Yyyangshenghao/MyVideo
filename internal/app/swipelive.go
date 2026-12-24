@@ -40,6 +40,51 @@ type swipeRoom struct {
 	drops      int       // the stream's drops since it last played a while
 	playedAt   time.Time // when the stream last started to play
 	pausedAt   time.Time // when it was paused: paused a while, it plays on at the live edge
+
+	watched   time.Duration // how long it has been watched, up to roomDwell
+	watchedAt time.Time     // the last frame counted into watched; zero while it does not play
+}
+
+// roomDwell is how long a room plays before the swipe page goes on to the
+// next: a stream does not end, as a video does, to go on by itself.
+const roomDwell = 15 * time.Second
+
+// watch counts the time to now into watched, playing or not, and returns
+// what is left of roomDwell. Frames further apart than a moment were not
+// watched through: the page was hidden, or the computer slept.
+func (rm *swipeRoom) watch(now time.Time, playing bool) time.Duration {
+	if !playing {
+		rm.watchedAt = time.Time{}
+		return roomDwell - rm.watched
+	}
+	if !rm.watchedAt.IsZero() {
+		rm.watched += min(max(now.Sub(rm.watchedAt), 0), 2*time.Second)
+	}
+	rm.watchedAt = now
+	return roomDwell - rm.watched
+}
+
+// roomDone goes on to the next of the list once the room was watched for
+// roomDwell, and reports whether it did. With none read yet it waits for
+// one; while the page is dragged or a menu of the bar is open, for that.
+func (vw *videoWindow) roomDone(c *ui.Context, rm *swipeRoom, playing bool) bool {
+	q := vw.swipe
+	if q == nil {
+		return false
+	}
+	left := rm.watch(c.Now(), playing)
+	if !playing {
+		return false
+	}
+	busy := vw.bar.held() || vw.drag.on || vw.embed != nil && vw.embed.dragging
+	if left <= 0 && !busy {
+		if q.idx+1 < len(q.list.items) {
+			return vw.step(1)
+		}
+		vw.app.readAhead(q)
+	}
+	c.After(min(max(left, 250*time.Millisecond), time.Second))
+	return false
 }
 
 // swipeLineTimeout is how long a line of a room in the swipe page may take
@@ -560,13 +605,17 @@ func (vw *videoWindow) roomPicture(c *ui.Context) {
 		return
 	}
 	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
-	if !pl.pictureShown() {
-		stagePoster(c, vw.video) // the layer has no picture yet: the cover, not its black
-		c.After(16 * time.Millisecond)
+	vw.coverUntilShown(c, pl)
+	if vw.starved(pl) {
+		return
 	}
 	if err := pl.Err(); err != nil {
 		log.Printf("%s room line %d: %v", vw.key, rm.line+1, err)
 		vw.roomDropped(rm)
+		return
+	}
+	shown := pl.pictureShown() || pl.engine != nil && pl.Position() > 0 // a radio room has sound alone
+	if vw.roomDone(c, rm, !pl.Paused() && shown) {
 		return
 	}
 	vw.preloadNext()

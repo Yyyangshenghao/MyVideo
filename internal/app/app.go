@@ -71,6 +71,8 @@ type App struct {
 	returnMain      bool              // 关闭播放窗口后打开主窗口: the last player closing brings the browser back
 	feedFilter      vod.FeedFilter    // 推荐过滤: what a swipe feed skips
 	level           bool              // 音量均衡 (vod.Leveler)
+	smooth          bool              // 视频预加载 (swipesmooth.go)
+	fewer           bool              // too few decoders for all it opens ahead (starved), in this run
 	trayOn          bool              // 菜单栏图标: the icon shows, and closing the browser keeps the app
 	tray            *mygo.Tray
 	quitting        bool               // a quit is under way: the browser closes for good

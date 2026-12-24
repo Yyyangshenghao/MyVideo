@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"image"
 	"strings"
 	"sync"
 	"testing"
@@ -247,6 +248,26 @@ func TestStaleRoomsDropped(t *testing.T) {
 	}
 	if !l.seen["live:3"] {
 		t.Fatal("a room let go of may come again")
+	}
+}
+
+// Going on as the pages build drops the stale rooms after: the list being
+// walked must stay as it was, else a video moved up in it is built twice.
+func TestStaleRoomsDroppedUnderWalk(t *testing.T) {
+	now := time.Now()
+	l := fixedList([]vod.Video{{ID: "a"}, {ID: "b"}, {ID: "live:1"}, {ID: "c"}, {ID: "d"}})
+	l.roomsAt = map[string]time.Time{"live:1": now.Add(-2 * roomStale)}
+	seen := map[string]int{}
+	for i, v := range l.items {
+		if seen[v.ID]++; seen[v.ID] > 1 {
+			t.Errorf("%s walked over twice", v.ID)
+		}
+		if i == 1 {
+			l.dropStaleRooms(1, now)
+		}
+	}
+	if len(l.items) != 4 || l.items[2].ID != "c" {
+		t.Errorf("list after: %v", l.items)
 	}
 }
 
@@ -576,5 +597,55 @@ func TestLeftRoomSaysNoLine(t *testing.T) {
 	}
 	if strings.Contains(vw.status, "线路") {
 		t.Fatalf("the video says %q", vw.status)
+	}
+}
+
+// movingLive is a stream with a new picture each frame: with none, it is
+// taken to have stalled.
+type movingLive struct{ fakeLive }
+
+func (*movingLive) Frame() (ui.VideoFrame, error) {
+	return ui.VideoFrame{Image: image.NewRGBA(image.Rect(0, 0, 16, 9))}, nil
+}
+
+// A room in the swipe page goes on to the next once watched for roomDwell;
+// the time it is paused does not count, and at the list's end it plays on.
+func TestRoomGoesOnAfterDwell(t *testing.T) {
+	vw, _ := roomWindow()
+	n, f := 0, vod.FeedFilter{}
+	vw.st.p = detailCounter{fakeVOD{id: "douyin"}, &n, &f}
+	vw.post = func(func()) {}
+	vw.player.live = &movingLive{}
+	room := vw.video
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(appTheme)
+		ui.Row(c).Fill().Children(func() { vw.roomPicture(c) })
+	}, hudTestW, 720)
+	play := tt.Advance
+	tt.Frame()
+	vw.room.watched = roomDwell - time.Second // as if played till now
+	play(3 * time.Second)
+	if vw.swipe.idx != 1 || vw.player == nil || vw.ix.notice != "" {
+		t.Fatalf("at the list's end: at %d, notice %q", vw.swipe.idx, vw.ix.notice)
+	}
+
+	vw.room.watched = roomDwell - 4*time.Second
+	vw.swipe.list.items = append(vw.swipe.list.items, vod.Video{ID: "live:8", LiveRoom: "8"})
+	play(2 * time.Second)
+	vw.pausePlayer()
+	tt.Frame()
+	play(5 * time.Second)
+	if vw.video.ID != room.ID {
+		t.Fatal("went on while paused")
+	}
+	vw.player.Play()
+	tt.Frame() // as the click that plays it redraws
+	play(time.Second)
+	if vw.video.ID != room.ID {
+		t.Fatal("went on before roomDwell")
+	}
+	play(2 * time.Second)
+	if vw.video.ID != "live:8" {
+		t.Fatalf("watched for roomDwell, still at %s", vw.video.ID)
 	}
 }

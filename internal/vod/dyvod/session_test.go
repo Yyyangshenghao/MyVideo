@@ -20,7 +20,7 @@ func (c *lostClient) Logout() error               { c.logouts++; return nil }
 
 func signedProvider(check loginCheck) (*Provider, *lostClient, chan struct{}) {
 	c := &lostClient{fake: &fake{signedOut: signedOut{liked: map[string]bool{}}}}
-	p := &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{},
+	p := &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}, shown: loadShown(""),
 		signed: true, self: &dy.User{ID: "1", Name: "me", Avatar: "https://a/me.jpg"}}
 	p.check = func(time.Duration) loginCheck { return check }
 	lost := make(chan struct{}, 1)

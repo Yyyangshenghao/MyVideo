@@ -56,3 +56,31 @@ func TestSwipeNextByButton(t *testing.T) {
 		t.Errorf("back at %d, want 1", q.idx)
 	}
 }
+
+// The swipe page playing has the browser looked at for going out of sight:
+// no event of a window comes as another app covers it.
+func TestSwipePageWatchesSight(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		a := &App{autoPause: on}
+		st := &vodState{p: openingVOD{playedVOD{hudVOD{id: "douyin"}}}}
+		l := fixedList([]vod.Video{{ID: "v1"}, {ID: "v2"}})
+		sw := &swipePane{a: a, st: st, list: l, gen: l.gen}
+		pl := fakePlayer(true)
+		pl.Play()
+		vw := &videoWindow{app: a, st: st, key: "k", video: l.items[0], embed: sw, volume: 1, speed: 1, swipe: &swipeQueue{list: l},
+			detail: &vod.Detail{Video: l.items[0]}, player: pl, ctx: context.Background()}
+		sw.vw = vw
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(appTheme)
+			ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() { sw.body(c) })
+		}, hudTestW, 720)
+		settled(tt)
+		if got := a.vis.tick != nil; got != on {
+			t.Errorf("后台自动暂停 %v: looked at %v", on, got)
+		}
+		if a.vis.tick != nil {
+			a.vis.tick.Stop()
+		}
+		vw.stop()
+	}
+}

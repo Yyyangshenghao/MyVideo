@@ -92,7 +92,13 @@ func (a *App) devExpected() map[string]int {
 	m := map[string]int{}
 	for _, st := range a.vods {
 		sw := st.swipe
-		if sw == nil || sw.vw == nil {
+		if sw == nil {
+			continue
+		}
+		if sw.first != nil { // opened before its page shows (openFirsts)
+			sw.first.devCount(m)
+		}
+		if sw.vw == nil {
 			continue
 		}
 		if p := sw.vw.player; p != nil && !p.closed {
@@ -102,17 +108,22 @@ func (a *App) devExpected() map[string]int {
 			}
 		}
 		if q := sw.vw.swipe; q != nil {
-			for _, r := range q.ready {
-				if r.pl != nil && !r.pl.closed {
-					m[devPlayers]++
-					if r.pl.layer != nil { // made ahead (readyVideo.opened)
-						m[devLayers]++
-					}
-				}
-			}
+			q.devCount(m)
 		}
 	}
 	return m
+}
+
+// devCount adds the players q opened ahead to m.
+func (q *swipeQueue) devCount(m map[string]int) {
+	for _, r := range q.ready {
+		if r.pl != nil && !r.pl.closed {
+			m[devPlayers]++
+			if r.pl.layer != nil { // made ahead (readyVideo.opened)
+				m[devLayers]++
+			}
+		}
+	}
 }
 
 // devToast shows a severe alert at the bottom of the browser, now and then.

@@ -40,7 +40,9 @@ func (l *videoList) dropStaleRooms(i int, now time.Time) {
 	if i < 0 || i >= len(l.items) {
 		return
 	}
-	kept := l.items[:i+1]
+	// A list of its own, not over the old one's: gone on from as the pages
+	// build (a button, 直播 15 s on), they are still being walked.
+	kept := slices.Clone(l.items[:i+1])
 	for _, v := range l.items[i+1:] {
 		if at, ok := l.roomsAt[v.ID]; ok && now.Sub(at) > roomStale {
 			delete(l.roomsAt, v.ID) // stays in seen: the feed bringing it again does not add it

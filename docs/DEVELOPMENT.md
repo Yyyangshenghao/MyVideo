@@ -16,7 +16,7 @@ go run .                       # 不经 MyGo CLI 直接跑
 go run . <链接>                # 启动后直接打开直播间 / 视频链接
 ```
 
-数据文件夹是 `os.UserConfigDir()/MyVideo/`（macOS 为 `~/Library/Application Support/MyVideo/`），里面有各平台的登录、`settings.json`、日志 `logs/`（`app.log`、崩溃时的 `crash.log`，开发监控的报告在 `logs/dev/`）。开启「直播回看」后，直播录制写在 `os.UserCacheDir()/MyVideo/timeshift/`（每个直播间一个子文件夹；最多回看 30 分钟，所有直播间合计上限 7 GB，磁盘至少留 2 GB 空闲，不够时删最旧的、再不够就停录；等待写盘的内存上限 64 MB）。关窗、退出、下次启动都会删，且只删 `room-*` 文件夹里的 `*.seg` 和删空的文件夹，别的文件一律不动；Windows 卸载器按同样规则删（`packaging/installer.nsh`，由 `mygo.json` 的 `windows.installerInclude` 引入）。
+数据文件夹是 `os.UserConfigDir()/MyVideo/`（macOS 为 `~/Library/Application Support/MyVideo/`），里面有各平台的登录、`settings.json`、抖音推荐刷到过的视频（`douyin/shown.json`，最近 3000 条，推荐不再放出）、日志 `logs/`（`app.log`、崩溃时的 `crash.log`，开发监控的报告在 `logs/dev/`）。开启「直播回看」后，直播录制写在 `os.UserCacheDir()/MyVideo/timeshift/`（每个直播间一个子文件夹；最多回看 30 分钟，所有直播间合计上限 7 GB，磁盘至少留 2 GB 空闲，不够时删最旧的、再不够就停录；等待写盘的内存上限 64 MB）。关窗、退出、下次启动都会删，且只删 `room-*` 文件夹里的 `*.seg` 和删空的文件夹，别的文件一律不动；Windows 卸载器按同样规则删（`packaging/installer.nsh`，由 `mygo.json` 的 `windows.installerInclude` 引入）。
 
 ## 目录与分层
 
@@ -48,7 +48,7 @@ scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 | 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go`、直播回看 `timeshift.go`（录制与回放在 `internal/media/timeshift.go`） |
 | 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`（播放器状态在后台读取、操作在后台排队执行 `liveclock.go`，主线程不等 AVPlayer）、macOS 弹幕图层 `dmfly.go`（每条弹幕只画一次成图片，由系统移动，窗口不用逐帧重画；每 100ms 校准一次；其他平台和像素模式照旧由窗口画）、后台自动暂停 `frontplay.go`（macOS 遮挡判断 `occlusion_*.go`）、红绿灯 `lights_*.go` |
 | 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、评论 `comments.go`（回复串的排布与连线在 `commentthreads.go`，评论点赞在 `commentlike.go`）、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
-| 抖音刷视频 | `swipe.go`、右侧按钮列 `actionrail.go`、左下文案 `caption.go` |
+| 抖音刷视频 | `swipe.go`、视频预加载（设置 › 抖音，默认关；预开几条、留住上一条，数量见 `swipeReach`）`swipesmooth.go`、右侧按钮列 `actionrail.go`、左下文案 `caption.go` |
 | 登录 / 验证 | `login.go`、`verify.go` |
 | 设置 | `settings.go`、`about.go`、`dmsettings.go`，偏好的读写在 `platforms.go`（`prefs`） |
 | 更新检查 | `update.go` |

@@ -563,6 +563,12 @@ type FeedFilterer interface {
 	SetFeedFilter(f FeedFilter)
 }
 
+// ShownNoter is a platform whose swipe feed brings back videos already
+// shown, as Douyin's 推荐: told of each one gone to, it leaves them out.
+type ShownNoter interface {
+	Shown(videoID string)
+}
+
 // Leveler is a platform whose streams can level their loudness (音量均衡),
 // off until told: on macOS AVPlayer rebuilds a video's sound once the
 // leveling goes on, some 0.4 s more before each video moves (measured on

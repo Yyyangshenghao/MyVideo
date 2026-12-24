@@ -124,6 +124,7 @@ func (a *App) view(c *ui.Context) {
 	centerLights(c, a.win, titleBarH)
 	a.frame++
 	defer a.swipesOutOfSight()
+	defer a.openFirsts()
 	// The root is clear for the swipe page's picture layer (native.go), the
 	// window's background painted around it; what it holds takes themeFor's.
 	c.SetTheme(playerTheme)

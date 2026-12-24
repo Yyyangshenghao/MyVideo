@@ -98,6 +98,7 @@ type Provider struct {
 	onLost     func()                         // told when Douyin let the session signed in go
 	check      func(time.Duration) loginCheck // pageCheck; a test's stand-in
 	filter     vod.FeedFilter                 // what 推荐 skips
+	shown      *shownVideos                   // what 推荐 leaves out, as shown before
 }
 
 var (
@@ -118,11 +119,13 @@ func New(dir string) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newProvider(c), nil
+	p := newProvider(c)
+	p.shown = loadShown(shownPath(dir))
+	return p, nil
 }
 
 func newProvider(c client) *Provider {
-	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}, filter: vod.DefaultFeedFilter}
+	return &Provider{c: c, videos: map[string]dy.Video{}, pagers: map[string]any{}, watched: map[string]bool{}, shown: loadShown(""), filter: vod.DefaultFeedFilter}
 }
 
 func (*Provider) ID() string   { return "douyin" }
@@ -182,7 +185,7 @@ func (p *Provider) Feed(ctx context.Context, feedID, cursor string) (vod.Page, e
 		p.mu.Lock()
 		f := p.filter
 		p.mu.Unlock()
-		out := p.keepFiltered(vs, f)
+		out := p.notShown(p.keepFiltered(vs, f))
 		next := ""
 		if len(vs) > 0 {
 			next = "more"

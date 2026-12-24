@@ -215,6 +215,9 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 	}
 	vw.closeRoom()
 	p, videoID, detail, stream := vw.st.p, vw.video.ID, vw.detail, vw.stream
+	if n, ok := p.(vod.ShownNoter); ok {
+		n.Shown(videoID) // now, not once it plays: swiped past while it loads, it was shown too
+	}
 	auto, pref := quality == 0, vw.app.qualityFor(vw.st.p.ID())
 	if !auto {
 		pref = "" // chosen in the bar: that one
@@ -255,7 +258,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 				vw.fail(ctx, errors.New("视频没有可播放的分P"))
 				return
 			}
-			vw.win.Update(func() {
+			vw.update(func() {
 				if ctx.Err() != nil {
 					return // the window went on to another video
 				}
@@ -264,7 +267,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 			})
 		}
 		if detail.Album != nil { // a 图文 post: its pictures, no stream
-			vw.win.Update(func() {
+			vw.update(func() {
 				if ctx.Err() == nil {
 					vw.startAlbum(detail.Album)
 				}
@@ -288,7 +291,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 				return
 			}
 		}
-		vw.win.Update(func() {
+		vw.update(func() {
 			if ctx.Err() == nil {
 				vw.useStream(part, partID, stream)
 			}
@@ -319,7 +322,7 @@ func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, 
 				log.Printf("%s candidate %d: %v", vw.key, i+1, err)
 				continue
 			}
-			vw.win.Update(func() {
+			vw.update(func() {
 				if ctx.Err() != nil {
 					pl.Close()
 					return
@@ -344,7 +347,7 @@ func (vw *videoWindow) adopt(r *readyVideo) {
 func (vw *videoWindow) useStream(part int, partID string, stream vod.Stream) {
 	if vw.danmaku == nil || vw.danmaku.partID != partID {
 		on := vw.danmaku == nil && vw.embed == nil && !vw.app.danmaku.Hide || vw.danmaku != nil && vw.danmaku.on // Douyin's own page shows none
-		vw.danmaku = newDanmakuLayer(vw.context(), vw.st.p, partID, &vw.app.danmaku, vw.win.Update)
+		vw.danmaku = newDanmakuLayer(vw.context(), vw.st.p, partID, &vw.app.danmaku, vw.update)
 		vw.danmaku.on = on
 	}
 	vw.part, vw.stream, vw.quality = part, stream, stream.Quality.Name
@@ -405,7 +408,7 @@ func (vw *videoWindow) setTitle(s string) {
 	}
 }
 
-func (vw *videoWindow) setStatus(s string) { vw.win.Update(func() { vw.status = s }) }
+func (vw *videoWindow) setStatus(s string) { vw.update(func() { vw.status = s }) }
 
 func (vw *videoWindow) fail(ctx context.Context, err error) {
 	if ctx.Err() != nil {
@@ -414,7 +417,7 @@ func (vw *videoWindow) fail(ctx context.Context, err error) {
 	if errors.Is(err, vod.ErrLoginRequired) {
 		err = errors.New("需要登录才能观看")
 	}
-	vw.win.Update(func() { vw.err, vw.status = err, "" })
+	vw.update(func() { vw.err, vw.status = err, "" })
 }
 
 // report tells the platform where the account left the part, at most
@@ -681,11 +684,11 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		return
 	}
 	vw.stagePicture(vw.surf().picture(c, pl, !vw.hud.shown))
-	if still && !pl.pictureShown() {
-		// The layer has no picture to show yet: the cover stays over it,
-		// as MyDouyin's playbackCover, rather than its black.
-		stagePoster(c, vw.video)
-		c.After(16 * time.Millisecond)
+	if still {
+		vw.coverUntilShown(c, pl)
+	}
+	if vw.starved(pl) {
+		return
 	}
 	if err := pl.Err(); err != nil {
 		// This line failed: go on from the next at the same place.
@@ -700,6 +703,9 @@ func (vw *videoWindow) picture(c *ui.Context) {
 	}
 	if vw.swipe != nil {
 		vw.preloadNext()
+		if vw.app.smooth && pl.stalling() {
+			c.After(500 * time.Millisecond) // to open more once it moves on
+		}
 	}
 	if pl.Ended() {
 		if vw.detail != nil && vw.part+1 < len(vw.detail.Parts) {
@@ -733,6 +739,9 @@ const spinnerAfter = 600 * time.Millisecond
 // scrolling in, and a spinner once it takes long.
 func (vw *videoWindow) stillView(c *ui.Context) {
 	stagePoster(c, vw.video)
+	if vw.app.smooth {
+		vw.preloadNext() // those after it need not wait for it
+	}
 	if vw.loadAt.IsZero() {
 		vw.loadAt = c.Now()
 	}

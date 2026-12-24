@@ -28,6 +28,10 @@ type swipeQueue struct {
 	// opened again (a paused room's stream still comes in): what they
 	// read, for going to them to open from.
 	cold map[string]*swipeRoom
+	// With 视频预加载 (swipesmooth.go): the 图文 posts got ready ahead, by ID,
+	// and the item up to which covers were asked for.
+	albums   map[string]*albumAhead
+	posterTo int
 }
 
 // readyVideo is a video of the list opened ahead of being gone to, as
@@ -48,6 +52,10 @@ type readyVideo struct {
 	then   func() // what the window gone to it meanwhile does once it opened, or failed
 }
 
+// drawnAhead is whether r's page is built though out of view: an engine of
+// the system's gives its first picture only to a window that builds it.
+func (r *readyVideo) drawnAhead() bool { return r != nil && r.pl != nil && r.pl.engine != nil }
+
 func (r *readyVideo) close() {
 	if r.cancel != nil {
 		r.cancel()
@@ -62,7 +70,8 @@ func (r *readyVideo) close() {
 // Each holds a player, its decoder and AVFoundation's cache of what it
 // read, some 20 to 30 MB at 1080p: a second ahead cost that for a swiper
 // going on twice, and the one before, kept to go back to, cost it for
-// every swipe on to save a reload on the rarer one back.
+// every swipe on to save a reload on the rarer one back. 视频预加载 keeps
+// more (swipeReach).
 const (
 	readyAhead  = 1
 	readyBehind = 0
@@ -78,6 +87,34 @@ func (q *swipeQueue) closeWarm() {
 		delete(q.ready, id)
 	}
 	q.cold = nil
+	for id, r := range q.albums {
+		r.close()
+		delete(q.albums, id)
+	}
+}
+
+// closeAhead lets go of what was opened ahead, but for the video showing
+// while it waits for that: let go of, it would never come.
+func (vw *videoWindow) closeAhead() {
+	q := vw.swipe
+	if q == nil {
+		return
+	}
+	id := vw.video.ID
+	r, al := q.ready[id], q.albums[id]
+	if vw.loading() {
+		delete(q.ready, id)
+		delete(q.albums, id)
+	} else {
+		r, al = nil, nil
+	}
+	q.closeWarm()
+	if r != nil {
+		q.ready[id] = r
+	}
+	if al != nil {
+		q.albums[id] = al
+	}
 }
 
 // takeWarm hands over the opened video id, if it is ready.
@@ -99,14 +136,15 @@ func (q *swipeQueue) opening(id string) *readyVideo {
 }
 
 // keep holds what played, paused where it is, as the window goes on to
-// video to of the list, if readyAhead and readyBehind keep it from there:
+// video to of the list, if swipeReach keeps it from there:
 // going back one, it is the next.
 func (vw *videoWindow) keep(to int) {
 	q, pl := vw.swipe, vw.player
 	if q == nil || pl == nil || vw.detail == nil || pl.Err() != nil || vw.part != 0 {
 		return
 	}
-	if d := q.idx - to; d > readyAhead || -d > readyBehind {
+	ahead, behind, _ := vw.app.swipeReach()
+	if d := q.idx - to; d > ahead || -d > behind {
 		return // load lets go of it
 	}
 	if q.ready == nil {
@@ -123,36 +161,64 @@ func (vw *videoWindow) keep(to int) {
 	vw.player = nil
 }
 
-// preloadNext opens the videos about the one playing, one at a time and
-// nearest first, once that one plays, and lets go of those further off.
+// preloadNext opens the videos about the one playing, nearest first, once
+// that one plays, and lets go of those further off: one at a time, or, with
+// 视频预加载, several and as the one showing still opens.
 func (vw *videoWindow) preloadNext() {
 	q := vw.swipe
 	// Paused (by the user, or as another video or room plays), it opens
 	// none: each holds a hardware decoder, which on Windows the other
 	// player may need (Douyin's swipe page left open, Bilibili's would not play).
 	playing := vw.player != nil && !vw.player.Paused() || vw.album != nil && !vw.album.paused
-	if q == nil || !playing {
+	smooth, loading := vw.app.smooth, vw.loading()
+	if q == nil || !playing && !(smooth && loading) {
 		return
 	}
+	ahead, behind, atOnce := vw.app.swipeReach()
 	want := map[string]bool{}
 	var order []vod.Video
 	live := vw.liveSite()
-	for _, d := range []int{1, 2, -1} { // as many as readyAhead and readyBehind say
-		if i := q.idx + d; i >= 0 && i < len(q.list.items) && d <= readyAhead && -d <= readyBehind && q.list.items[i].Pictures == 0 &&
-			(q.list.items[i].LiveRoom == "" || live != nil) {
-			v := q.list.items[i]
-			want[v.ID] = true
-			order = append(order, v)
-		}
+	opening := 0
+	if loading { // it may be waiting for what was opened of it ahead
+		want[vw.video.ID] = true
+		opening++
 	}
-	opening := false
+	for d := 1; d <= ahead+behind; d++ {
+		i := q.idx + d
+		if d > ahead {
+			i = q.idx - (d - ahead) // those before come last
+		}
+		if i < 0 || i >= len(q.list.items) {
+			continue
+		}
+		v := q.list.items[i]
+		if r := q.ready[v.ID]; i < q.idx && loading && (r == nil || r.pl == nil) {
+			continue // gone past before it opened: what comes is first
+		}
+		switch {
+		case v.Pictures > 0:
+			if !smooth {
+				continue
+			}
+		case v.LiveRoom != "":
+			if live == nil || i != q.idx+1 { // its stream comes in paused all the same, and goes stale
+				continue
+			}
+		}
+		want[v.ID] = true
+		order = append(order, v)
+	}
 	for id, r := range q.ready {
 		switch {
 		case !want[id]:
 			r.close()
 			delete(q.ready, id)
+		case id == vw.video.ID: // counted as loading
 		case r.pl == nil && !r.failed:
-			opening = true
+			opening++
+		case r.pl != nil && r.pl.Err() != nil: // gone to, it is opened anew
+			r.close()
+			r.failed = true
 		case r.room != nil && r.pl != nil && time.Since(r.at) > liveStale:
 			// A room's picture paused this long is behind its live edge,
 			// and its stream comes in paused all the same: let go of, and
@@ -171,17 +237,34 @@ func (vw *videoWindow) preloadNext() {
 			delete(q.cold, id)
 		}
 	}
-	if opening {
-		return // one at a time: the one playing needs the network too
+	for id, r := range q.albums {
+		if !want[id] {
+			r.close()
+			delete(q.albums, id)
+		}
+	}
+	if smooth {
+		if vw.player != nil && vw.player.stalling() {
+			return // it needs the network first
+		}
+		q.postersAhead()
 	}
 	for _, v := range order {
-		if q.ready[v.ID] == nil && q.cold[v.ID] == nil {
-			if v.LiveRoom != "" {
-				vw.openRoomAhead(q, v, live)
-			} else {
-				vw.open(q, v.ID)
+		if opening >= atOnce {
+			return // the one playing needs the network too
+		}
+		switch {
+		case v.Pictures > 0: // no picture's decoder: not one of atOnce
+			if q.albums[v.ID] == nil {
+				vw.openAlbumAhead(q, v.ID)
 			}
-			return
+		case q.ready[v.ID] != nil || q.cold[v.ID] != nil:
+		case v.LiveRoom != "":
+			vw.openRoomAhead(q, v, live)
+			opening++
+		default:
+			vw.open(q, v.ID)
+			opening++
 		}
 	}
 }
@@ -194,10 +277,10 @@ func (vw *videoWindow) open(q *swipeQueue, id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &readyVideo{cancel: cancel}
 	q.ready[id] = r
-	p := vw.st.p
+	p, pref, prepare := vw.st.p, vw.app.qualityFor(vw.st.p.ID()), prepareVideo
 	go func() {
-		d, s, pl, cand := prepare(ctx, p, id, vw.app.qualityFor(p.ID()))
-		vw.win.Update(func() {
+		d, s, pl, cand := prepare(ctx, p, id, pref)
+		vw.update(func() {
 			if q.ready[id] != r || ctx.Err() != nil {
 				if pl != nil {
 					pl.Close() // let go of meanwhile
@@ -225,6 +308,9 @@ func (r *readyVideo) opened(d *vod.Detail, s vod.Stream, pl *streamPlayer, cand 
 	pl.enableNative()
 	r.detail, r.stream, r.pl, r.cand = d, s, pl, cand
 }
+
+// prepareVideo is prepare; tests stand in for it.
+var prepareVideo = prepare
 
 // prepare opens video id and leaves it paused on its first picture; pl is
 // nil if it would not open.
@@ -313,7 +399,11 @@ func (a *App) swipeKey(id string) string {
 
 // readAhead reads the list's next page when the window nears its end.
 func (a *App) readAhead(q *swipeQueue) {
-	if q.idx >= len(q.list.items)-swipeAhead && q.list.fetch != nil {
+	ahead := swipeAhead
+	if a.smooth {
+		ahead = smoothListAhead
+	}
+	if q.idx >= len(q.list.items)-ahead && q.list.fetch != nil {
 		a.loadVideos(q.list)
 	}
 }
@@ -404,6 +494,8 @@ type swipePane struct {
 	start int           // the list's video it starts at, once it has none playing
 	at    time.Duration // where in that video it starts (0: where the account left it)
 	side  bool          // the side panel open as it starts
+	first *swipeQueue   // the list's first video opened before the page shows (openFirsts), till it does
+	post  func(func())  // a test's stand-in for the window's Update
 
 	// A swipe goes one video on: what more of the same gesture comes is
 	// dropped (wheel).
@@ -452,6 +544,8 @@ func (sw *swipePane) drop() {
 		sw.vw.closeRoom()
 		sw.vw = nil
 	}
+	sw.first.closeWarm()
+	sw.first = nil
 	sw.scroll.Y = 0
 	sw.lastY = 0
 	sw.start, sw.at = 0, 0
@@ -525,8 +619,9 @@ func (a *App) pauseSwipes() {
 			if sw.own != nil {
 				a.handled([]managed{sw}, false)
 			}
+			sw.first.closeWarm()
 			if sw.vw != nil {
-				sw.vw.swipe.closeWarm()
+				sw.vw.closeAhead()
 			}
 		}
 	}
@@ -544,7 +639,7 @@ func (a *App) swipesOutOfSight() {
 		// The page is no longer visible: keep its current player paused so
 		// returning is quick, but release adjacent decoders before another
 		// site's video opens.
-		sw.vw.swipe.closeWarm()
+		sw.vw.closeAhead()
 		sw.releaseLater()
 	}
 }
@@ -642,6 +737,7 @@ func (sw *swipePane) body(c *ui.Context) {
 		vw = &videoWindow{app: a, st: st, key: key, video: l.items[q.idx], win: sw.window(), embed: sw, sidebar: sw.side,
 			volume: a.volume(), muted: a.sound.Muted, speed: a.speed(), boostSpeed: boostDefault, status: "正在读取视频…", swipe: q}
 		sw.vw = vw
+		sw.takeFirst(q)
 		if sw.h > 0 {
 			y := float32(q.idx) * sw.h
 			sw.scroll.Y, sw.lastY = y, y
@@ -667,6 +763,9 @@ func (sw *swipePane) body(c *ui.Context) {
 		if vw.album != nil {
 			vw.album.play(vw.album.now())
 		}
+	}
+	if a.autoPause && sw.own == nil && vw.playing() {
+		a.sightSoon() // no window event comes as another app covers it
 	}
 	q := vw.swipe
 	a.readAhead(q) // and again once a page that came short is in
@@ -736,8 +835,11 @@ func (sw *swipePane) pages(c *ui.Context, inset bool) {
 			switch {
 			case i == idx:
 				page.Children(func() { vw.stage(c) })
-			case i >= idx-1 && i <= idx+1 || i >= top && i <= top+1:
+			case i >= idx-1 && i <= idx+1 || i >= top && i <= top+1 || q.ready[v.ID].drawnAhead():
 				page.Children(func() { swipeCover(c, v, q.ready[v.ID]) })
+				if i == idx+1 {
+					q.decodeAhead(c, v.ID)
+				}
 			}
 		}
 		if q.idx != idx {
@@ -876,6 +978,12 @@ func swipeCover(c *ui.Context, v vod.Video, r *readyVideo) {
 		stagePoster(c, v)
 		if r != nil && r.pl != nil && r.pl.bitmap != nil {
 			ui.Image(c, r.pl.bitmap).Fill().Fit(ui.Contain).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		}
+		if r.drawnAhead() {
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() { r.pl.view(c) })
+			if !r.pl.pictureShown() {
+				stagePoster(c, v)
+			}
 		}
 		if v.LiveRoom != "" {
 			liveBadge(c, v.Reason).Absolute().Top(16).Left(captionLeft)
