@@ -71,6 +71,7 @@ func (q postQueue) until(t *testing.T, what string, ok func() bool) {
 		select {
 		case f := <-q:
 			f()
+		case <-time.After(5 * time.Millisecond): // ok may come of what posts nothing
 		case <-deadline:
 			t.Fatalf("never %s", what)
 		}
