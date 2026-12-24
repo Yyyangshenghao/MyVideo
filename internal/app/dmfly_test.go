@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"image"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -250,6 +251,11 @@ func TestVideoDanmakuFlyWithTheVideo(t *testing.T) {
 
 // A sprite's picture is what the window would paint, on nothing.
 func TestDanmakuPictureAsPainted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Text on a solid ground has ClearType's colored edges there, on
+		// nothing it cannot; sprites fly on macOS alone (they need a layer).
+		t.Skip("text is antialiased otherwise on a solid ground")
+	}
 	var ts dmTexts
 	st := &danmakuPrefs{}
 	ts.begin(st, st.size(), st.opacity())
