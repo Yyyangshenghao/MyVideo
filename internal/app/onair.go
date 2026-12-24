@@ -82,6 +82,12 @@ const (
 	onAirBeat = 1600 * time.Millisecond
 	onAirTurn = 3200 * time.Millisecond
 	onAirBars = 900 * time.Millisecond
+
+	// onAirFrame is how long until the mark is drawn again. Each frame
+	// builds the whole view and draws the whole window, and the mark moves
+	// a few DIPs a second: the display's own rate (165 a second on some)
+	// shows nothing more for several times the work.
+	onAirFrame = time.Second / 30
 )
 
 var (
@@ -92,7 +98,7 @@ var (
 // onAirPhase is how far into its period the clock of c is, 0 to 1, and
 // keeps frames coming.
 func onAirPhase(c *ui.Context, period time.Duration) float64 {
-	c.AnimationFrame()
+	c.After(onAirFrame)
 	return float64(c.Now().UnixMilli()%period.Milliseconds()) / float64(period.Milliseconds())
 }
 

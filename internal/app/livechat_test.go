@@ -176,3 +176,41 @@ func TestChatBubbleSpans(t *testing.T) {
 		t.Errorf("mine: %q", got)
 	}
 }
+
+// In a busy room the lines do not rise in: one comes before the last has
+// risen, and the window would be built at the display's rate without end.
+// In a calm one they do.
+func TestChatRisesOnlyWhenCalm(t *testing.T) {
+	now := time.Now()
+	l := &chatList{shownAt: now}
+	let := func(gap time.Duration) chatLine {
+		now = now.Add(gap)
+		l.shownAt = now
+		l.note(site.Danmaku{Text: "x"}, false, now)
+		l.pace(now)
+		return l.lines[len(l.lines)-1]
+	}
+	if !let(2 * time.Second).rises {
+		t.Error("a line in a calm chat does not rise in")
+	}
+	for range 5 {
+		if let(300 * time.Millisecond).rises {
+			t.Fatal("a line rises in 300ms after the one before it")
+		}
+	}
+	if !let(2 * time.Second).rises {
+		t.Error("calm again, a line does not rise in")
+	}
+
+	// And one that does not rise has no frames drawn for it.
+	for _, rises := range []bool{false, true} {
+		l := &chatList{lines: []chatLine{{text: "一", id: 1}}}
+		tt := ui.NewTester(func(c *ui.Context) { l.view(c, chatStyleOf("huya")) }, 300, 300)
+		tt.Advance(time.Second)
+		l.lines = append(l.lines, chatLine{text: "二", id: 2, rises: rises})
+		tt.Frame()
+		if tt.FramePending() != rises {
+			t.Errorf("rises %v: another frame asked for: %v", rises, tt.FramePending())
+		}
+	}
+}

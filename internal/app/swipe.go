@@ -545,22 +545,37 @@ func (a *App) swipesOutOfSight() {
 		// returning is quick, but release adjacent decoders before another
 		// site's video opens.
 		sw.vw.swipe.closeWarm()
-		var t *time.Timer
-		t = time.AfterFunc(swipeRelease, func() {
-			a.win.Update(func() {
-				if sw.release != t || sw.vw == nil {
-					return
-				}
-				sw.release = nil
-				sw.vw.swipe.closeWarm()
-				sw.vw.report(true)
-				sw.vw.stop()
-				sw.vw.closeRoom()
-				sw.released = true
-			})
-		})
-		sw.release = t
+		sw.releaseLater()
 	}
+}
+
+// releaseLater lets the page's player go after swipeRelease, unless it
+// shows again before.
+func (sw *swipePane) releaseLater() {
+	if sw.release != nil || sw.released {
+		return
+	}
+	var t *time.Timer
+	t = time.AfterFunc(swipeRelease, func() {
+		sw.a.update(func() {
+			if sw.release == t {
+				sw.letGo()
+			}
+		})
+	})
+	sw.release = t
+}
+
+// letGo lets the page's player go, noting where it was for its return,
+// and the pictures over what the picture cache keeps.
+func (sw *swipePane) letGo() {
+	sw.release = nil
+	if sw.vw == nil {
+		return
+	}
+	sw.vw.park()
+	sw.released = true
+	netimage.Shrink()
 }
 
 // fullSwipe is the swipe page filling the browser, if one does.
@@ -592,7 +607,7 @@ func (a *App) swipeView(c *ui.Context, st *vodState, l *videoList) {
 	}
 	sw := a.swipePane(st, l)
 	sw.shown = a.frame
-	if sw.release != nil {
+	if sw.release != nil && !a.vis.mainHid { // built out of sight, it still goes
 		sw.release.Stop()
 		sw.release = nil
 	}
@@ -640,9 +655,12 @@ func (sw *swipePane) body(c *ui.Context) {
 		a.readAhead(q)
 	}
 	switch {
+	case sw.released && a.vis.mainHid && sw.own == nil: // built out of sight: it stays let go of
 	case sw.released:
 		sw.released, sw.resume = false, false
-		vw.load(vw.part, 0, -1)
+		if !vw.unpark() {
+			vw.load(vw.part, 0, -1)
+		}
 	case sw.playsOn():
 		sw.resume = false
 		vw.playOn()

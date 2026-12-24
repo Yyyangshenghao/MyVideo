@@ -89,6 +89,7 @@ func (a *App) untrack(m managed) {
 		a.lastPlayer = nil
 	}
 	delete(a.windowStates, m)
+	a.trimSoon()
 	if a.win != nil && !a.win.IsDestroyed() {
 		a.win.Update(func() { // once m is gone from a.players: one room left plays as chosen
 			a.economize()
@@ -540,7 +541,9 @@ func (pw *playerWindow) setMute(m bool) {
 func (vw *videoWindow) window() *mygo.Window { return vw.win }
 func (vw *videoWindow) platformID() string   { return vw.st.p.ID() }
 func (vw *videoWindow) opened() int          { return vw.seq }
-func (vw *videoWindow) pausable() bool       { return vw.player != nil || vw.album != nil }
+func (vw *videoWindow) pausable() bool {
+	return vw.player != nil || vw.album != nil || vw.parked != nil
+}
 func (vw *videoWindow) playing() bool {
 	if vw.album != nil {
 		return !vw.album.paused
@@ -575,7 +578,7 @@ func (vw *videoWindow) state() string {
 		s = "播放中"
 	case pl != nil && pl.Ended():
 		s = "播放结束"
-	case pl != nil && pl.Paused():
+	case pl != nil && pl.Paused(), vw.parked != nil:
 		s = "已暂停"
 	case pl != nil:
 		s = "播放中"
@@ -600,6 +603,9 @@ func (vw *videoWindow) setPlaying(on bool) {
 	}
 	pl := vw.player
 	if pl == nil {
+		if on && vw.unpark() {
+			vw.win.Invalidate()
+		}
 		return
 	}
 	switch {

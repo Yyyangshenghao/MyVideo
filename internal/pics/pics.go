@@ -117,6 +117,13 @@ func Clear() {
 	shared.clear()
 }
 
+// Shrink lets go of the pictures past what memory keeps, shown longest ago
+// first, those on screen a moment ago too: for a window out of sight,
+// which brings no new picture that would push them out.
+func Shrink() {
+	shared.shrink(shared.limit)
+}
+
 // SetClient sets what downloads pictures, as one that signs requests in.
 func SetClient(c *http.Client) {
 	shared.mu.Lock()
@@ -504,8 +511,15 @@ func (m *cache) heldOldestFirstLocked() []*entry {
 // to go: a window that hasn't built lately still shows it, and would flicker.
 func (m *cache) dropMemory() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	target := m.held / 4
+	m.mu.Unlock()
+	m.shrink(target)
+}
+
+// shrink lets go of the pictures shown longest ago, down to target bytes.
+func (m *cache) shrink(target int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, e := range m.heldOldestFirstLocked() {
 		if m.held <= target {
 			return

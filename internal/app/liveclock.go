@@ -22,7 +22,12 @@ import (
 // Only a player whose layer shows its picture is wrapped: Frame then only
 // services the clock and seeks. Once it falls back to pixels (UsePixels),
 // Frame hands out pictures, and goes straight to the source on the caller's
-// thread again. What changes the player (Play, Seek, …) goes straight to it.
+// thread again.
+//
+// What changes the player (Play, Seek, SetVolume, …, and Close) waits on the
+// same lock, for as long as a look or AVPlayer holds it: it is queued for
+// the goroutine, which does it before its next look, in the order asked,
+// while what the main thread reads tells at once what was asked for.
 type clockedLive struct {
 	liveSource
 
@@ -36,6 +41,10 @@ type clockedLive struct {
 
 	mu sync.Mutex // guards what follows; never held while asking the source
 	s  liveSample
+	// todo are the changes asked for and not yet done, in order.
+	todo []liveChange
+	// closed is that Close was asked for: nothing is queued after it.
+	closed bool
 	// gen counts the changes that make a look under way out of date (a
 	// seek, play, pause): its answer is dropped.
 	gen int
@@ -52,6 +61,14 @@ type clockedLive struct {
 	wanted  time.Time
 	readGap time.Duration
 	looks   int
+}
+
+// liveChange is something to do to the source. One of a kind asked for
+// while the last asked for is of the same kind takes its place: of a drag
+// along the seek bar or the volume, only where it got to matters.
+type liveChange struct {
+	kind string
+	do   func(liveSource)
 }
 
 // liveSample is one look at the source.
@@ -98,6 +115,7 @@ func (l *clockedLive) run() {
 	for {
 		select {
 		case <-l.stop:
+			l.catchUp() // Close, all that is left
 			return
 		case <-t.C:
 		case <-l.kick:
@@ -118,7 +136,43 @@ func (l *clockedLive) run() {
 	}
 }
 
-// look asks the source what the main thread reads.
+// queueLocked has the goroutine do c soon; the caller holds mu.
+func (l *clockedLive) queueLocked(kind string, do func(liveSource)) {
+	if l.closed {
+		return
+	}
+	if n := len(l.todo); n > 0 && l.todo[n-1].kind == kind {
+		l.todo[n-1].do = do
+	} else {
+		l.todo = append(l.todo, liveChange{kind, do})
+	}
+	l.kickLook()
+}
+
+func (l *clockedLive) queue(kind string, do func(liveSource)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.queueLocked(kind, do)
+}
+
+// catchUp does what is queued; the caller holds sampling, or is the last to
+// use the source.
+func (l *clockedLive) catchUp() {
+	for {
+		l.mu.Lock()
+		if len(l.todo) == 0 {
+			l.mu.Unlock()
+			return
+		}
+		c := l.todo[0]
+		l.todo = l.todo[1:]
+		l.mu.Unlock()
+		c.do(l.liveSource)
+	}
+}
+
+// look does what is queued, then asks the source what the main thread
+// reads.
 func (l *clockedLive) look() {
 	l.sampling.Lock()
 	defer l.sampling.Unlock()
@@ -127,7 +181,13 @@ func (l *clockedLive) look() {
 		return
 	default:
 	}
+	l.catchUp()
 	l.mu.Lock()
+	if len(l.todo) > 0 { // asked for since: done before the next look
+		l.mu.Unlock()
+		l.kickLook()
+		return
+	}
 	gen, pixels, prev := l.gen, l.pixels, l.s
 	l.looks++
 	askMax := !prev.hasMaxSpeed || l.looks%clockMaxSpeedEvery == 0
@@ -264,9 +324,10 @@ func (l *clockedLive) changedLocked() {
 }
 
 func (l *clockedLive) Seek(at time.Duration) {
-	l.liveSource.Seek(at)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	to := at
+	l.queueLocked("seek", func(src liveSource) { src.Seek(to) })
 	l.changedLocked()
 	// AVPlayer's clock stands at the target while it seeks.
 	if l.s.dur > 0 {
@@ -281,18 +342,18 @@ func (l *clockedLive) Seek(at time.Duration) {
 }
 
 func (l *clockedLive) Play() {
-	l.liveSource.Play()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.queueLocked("play", liveSource.Play)
 	l.changedLocked()
 	l.paused = false
 	l.kickLook()
 }
 
 func (l *clockedLive) Pause() {
-	l.liveSource.Pause()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.queueLocked("pause", liveSource.Pause)
 	// Stops where the clock stands; the next look tells where it is.
 	now := time.Now()
 	l.s.pos, l.s.at = l.positionLocked(now), now
@@ -301,15 +362,23 @@ func (l *clockedLive) Pause() {
 }
 
 func (l *clockedLive) SetSpeed(speed float64) {
-	l.liveSource.SetSpeed(speed)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.queueLocked("speed", func(src liveSource) { src.SetSpeed(speed) })
 	if speed > 0 {
 		// The clock runs on from where it stands, at the new speed.
 		now := time.Now()
 		l.s.pos, l.s.at = l.positionLocked(now), now
 		l.speed = speed
 	}
+}
+
+func (l *clockedLive) SetMuted(muted bool) {
+	l.queue("muted", func(src liveSource) { src.SetMuted(muted) })
+}
+
+func (l *clockedLive) SetVolume(volume float64) {
+	l.queue("volume", func(src liveSource) { src.SetVolume(volume) })
 }
 
 // UsePixels has Frame go to the source again, once the look under way is
@@ -328,8 +397,16 @@ func (l *clockedLive) Snapshot() (*image.RGBA, error) { return l.liveSource.Snap
 
 func (l *clockedLive) NewLayer() (*media.Layer, error) { return l.liveSource.NewLayer() }
 
-// Close stops the looks, and closes the source.
+// Close stops the looks, and has the source closed once the look under way
+// and what was asked of it before are done.
 func (l *clockedLive) Close() error {
-	l.stopOnce.Do(func() { close(l.stop) })
-	return l.liveSource.Close()
+	l.stopOnce.Do(func() {
+		l.mu.Lock()
+		l.todo = nil // it goes silent and away: no use doing them first
+		l.queueLocked("close", func(src liveSource) { src.Close() })
+		l.closed = true
+		l.mu.Unlock()
+		close(l.stop)
+	})
+	return nil
 }

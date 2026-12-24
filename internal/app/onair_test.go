@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -126,5 +127,22 @@ func TestAuthorRowOnAir(t *testing.T) {
 	}
 	if !vw.sidebar {
 		t.Error("the row did not open their page")
+	}
+}
+
+// The on-air mark moves, but does not have the view built at each of the
+// display's refreshes.
+func TestOnAirMarkFrameRate(t *testing.T) {
+	builds := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		builds++
+		onAirFace(c, 40, func() { ui.Box(c).Size(40, 40) })
+	}, 100, 100)
+	builds = 0
+	for range 100 {
+		tt.Advance(10 * time.Millisecond)
+	}
+	if builds < 20 || builds > 35 {
+		t.Fatalf("built %d times in a second, want about 30", builds)
 	}
 }

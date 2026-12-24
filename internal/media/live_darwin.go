@@ -86,6 +86,11 @@ type Live struct {
 
 	mu       sync.Mutex // Close against a Next on the player's goroutine
 	closed   bool
+	// life guards player's lifetime alone, held only for a moment, for
+	// NewLayer not to wait on mu, which is held while AVPlayer makes its
+	// asker wait. gone is that player is let go of.
+	life sync.Mutex
+	gone bool
 	last     float64 // the host time of the last picture handed out
 	vod      bool
 	tuned    bool // the buffer suits the length and size, known once the item is ready
@@ -746,7 +751,10 @@ func (l *Live) Close() error {
 	l.item.Send(sel("asset")).Send(sel("cancelLoading"))
 	l.item.Send(sel("removeOutput:"), l.out)
 	l.player.Send(sel("replaceCurrentItemWithPlayerItem:"), objc.ID(0))
+	l.life.Lock()
+	l.gone = true
 	l.player.Send(sel("release"))
+	l.life.Unlock()
 	l.out.Send(sel("release"))
 	l.item.Send(sel("release"))
 	l.frame = nil

@@ -425,7 +425,7 @@ func (pw *playerWindow) stage(c *ui.Context) {
 	stage.Children(func() {
 		pw.picture(c)
 		if pw.player != nil {
-			pw.chat.view(c, dmHost{pw.app, pw.say})
+			pw.chat.view(c, dmHost{pw.app, pw.say, &pw.surface})
 		}
 		// With the side panel open, the window's buttons are at its top.
 		var win *mygo.Window

@@ -3,6 +3,7 @@ package app
 import (
 	"runtime/debug"
 	"testing"
+	"time"
 )
 
 // The heap collects at half again what it keeps, not twice: the system
@@ -19,5 +20,26 @@ func TestTuneGC(t *testing.T) {
 	tuneGC()
 	if got := debug.SetGCPercent(100); got != 100 {
 		t.Errorf("GOGC set, tuneGC changed it to %d", got)
+	}
+}
+
+// A player window closing gives its memory back a while after, once for
+// several closing together.
+func TestClosingGivesMemoryBack(t *testing.T) {
+	freed := make(chan struct{}, 4)
+	oldFree, oldAfter := freeMemory, trimAfter
+	freeMemory, trimAfter = func() { freed <- struct{}{} }, 30*time.Millisecond
+	a := &App{}
+	a.untrack(&fakeManaged{id: "a"})
+	a.untrack(&fakeManaged{id: "b"})
+	select {
+	case <-freed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closed, its memory was not given back")
+	}
+	a.trim.Stop()
+	freeMemory, trimAfter = oldFree, oldAfter
+	if len(freed) != 0 {
+		t.Fatal("collected once for each")
 	}
 }

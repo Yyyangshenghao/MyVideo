@@ -84,6 +84,9 @@ type videoWindow struct {
 	cancel context.CancelFunc // the video's load in flight
 	done   context.CancelFunc // ends ctx, as the window closes
 
+	parked      *parkedVideo // its player was let go of out of sight (park); nil otherwise
+	startPaused bool         // what is opening is to stay paused (unparkPaused)
+
 	nextAt       time.Time // when the next video plays, the video having ended (autoplay.go)
 	nextCanceled bool      // 取消连播 was clicked: it stays ended
 }
@@ -198,6 +201,7 @@ func (vw *videoWindow) load(part, quality int, pos time.Duration) {
 func (vw *videoWindow) loadFrom(part, quality int, pos time.Duration, cand int, sameStream bool) {
 	vw.report(false)
 	vw.stop()
+	vw.parked, vw.startPaused = nil, false
 	ctx, cancel := context.WithCancel(context.Background())
 	vw.cancel = cancel
 	vw.err = nil
@@ -358,6 +362,10 @@ func (vw *videoWindow) play(pl *streamPlayer, cand int, pos time.Duration) {
 		sw.resume = true // the browser went to another page meanwhile: play on its return
 	} else {
 		pl.Play()
+	}
+	if vw.startPaused {
+		pl.Pause()
+		vw.startPaused = false
 	}
 	vw.player, vw.cand, vw.status = pl, cand, ""
 	vw.nextAt, vw.nextCanceled = time.Time{}, false
@@ -705,7 +713,7 @@ func (vw *videoWindow) picture(c *ui.Context) {
 		return
 	}
 	if vw.danmaku != nil {
-		vw.danmaku.view(c, pl.Position, func() bool { return !pl.Paused() }, dmHost{vw.app, vw.say})
+		vw.danmaku.view(c, pl.Position, func() bool { return !pl.Paused() }, dmHost{vw.app, vw.say, vw.surf()})
 	}
 	if pl.Seeking() {
 		ui.Spinner(c).Absolute()
@@ -764,6 +772,7 @@ func (vw *videoWindow) togglePlay() {
 	}
 	pl := vw.player
 	if pl == nil {
+		vw.unpark()
 		return
 	}
 	switch {

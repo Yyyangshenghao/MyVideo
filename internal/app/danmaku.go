@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -119,7 +120,9 @@ type danmakuLayer struct {
 	late    time.Duration           // the most any flying set off after it came, held a while maybe
 	mine    map[vod.Danmaku]bool    // those sent from here, framed and never left out
 	hov     dmHover
-	paused  bool // as last painted: the video stood still, and so do its danmaku, on whole pixels
+	fly     dmFly   // shows them over a player's layer
+	clock   dmClock // how fast the video runs, for those
+	paused  bool    // as last painted: the video stood still, and so do its danmaku, on whole pixels
 
 	texts dmTexts         // the text of those showing, shaped
 	filt  dmFilter        // what shown was worked out for
@@ -167,6 +170,42 @@ func (d *danmakuLayer) want(i int) {
 	}()
 }
 
+// dmClock is how fast a video's clock runs against the real one, as its
+// danmaku see it: 0 while it waits, as when it loads, and as measured
+// otherwise, the speed asked for not always being the one it plays at.
+type dmClock struct {
+	pos  time.Duration
+	at   time.Time
+	rate float32
+}
+
+// note tells the video stood at pos at now, playing or not.
+func (k *dmClock) note(pos time.Duration, now time.Time, playing bool) {
+	gap := now.Sub(k.at)
+	if gap < flyEvery/2 && playing && k.rate > 0 {
+		return // too close to the last to tell
+	}
+	moved := pos - k.pos
+	last := k.rate
+	k.pos, k.at = pos, now
+	switch {
+	case !playing:
+		k.rate = 0
+	case gap <= 0 || gap > 2*time.Second || moved < 0 || moved > 6*gap: // the first, or a seek
+		k.rate = max(last, 0)
+		if last == 0 && gap > 2*time.Second {
+			k.rate = 1
+		}
+	default:
+		r := float32(moved) / float32(gap)
+		// The speeds there are, 0 among them, a look's jitter taken off.
+		if near := float32(math.Round(float64(r)*4) / 4); r-near < 0.1 && near-r < 0.1 {
+			r = near
+		}
+		k.rate = r
+	}
+}
+
 // frameAsker is what asks for the next frame of a drawing that moves: a
 // *ui.Painter.
 type frameAsker interface {
@@ -201,6 +240,7 @@ func askDanmakuFrame(p frameAsker) {
 func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing func() bool, host dmHost) {
 	if !d.on {
 		d.hov.release()
+		d.fly.stop()
 		return
 	}
 	st := d.style
@@ -213,9 +253,36 @@ func (d *danmakuLayer) view(c *ui.Context, pos func() time.Duration, playing fun
 			d.scrolls[key] = sl
 		}
 	}
-	layer.Draw(func(p *ui.Painter, r ui.Rect) {
+	look := func(p *ui.Painter, r ui.Rect) time.Duration {
 		d.paused = !playing()
-		wait := d.paint(p, r, pos())
+		at := pos()
+		d.clock.note(at, time.Now(), !d.paused)
+		return d.paint(p, r, at)
+	}
+	// Over a player's layer they fly by themselves, looked at between
+	// frames; else each frame paints them.
+	var tick func()
+	tick = func() {
+		if d.fly.box.W <= 0 {
+			return // not laid out yet: the frame that is looks
+		}
+		wait := look(nil, d.fly.box)
+		switch {
+		case d.paused:
+		case wait < 100*time.Millisecond:
+			d.fly.wake(flyEvery)
+		default:
+			d.fly.wake(min(wait/4, time.Second)) // as below
+		}
+	}
+	d.fly.over(host.surf, c.Zoom(), tick)
+	layer.Draw(func(p *ui.Painter, r ui.Rect) {
+		if d.fly.flying() {
+			d.fly.box = r
+			tick()
+			return
+		}
+		wait := look(p, r)
 		switch {
 		case !playing():
 		case wait < 100*time.Millisecond:
@@ -408,8 +475,19 @@ func (d *danmakuLayer) paint(p *ui.Painter, r ui.Rect, pos time.Duration) time.D
 			y = st.laneY(r, sl.lane, lanes)
 		}
 		moving := !isStill(dm) && !held(key) && !d.paused
-		drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key), moving)
-		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, key, dm.Text, "")
+		var speed float32
+		if d.fly.flying() {
+			if moving {
+				speed = (r.W + w) / float32(scroll.Seconds()) * d.clock.rate
+			}
+			d.fly.items = append(d.fly.items, dmDrawn{key: key, t: t, x: x - r.X, y: y - r.Y, speed: speed, alpha: alpha, mine: dueMine[n], held: held(key)})
+		} else {
+			drawDanmaku(p, x, y, t, alpha, dueMine[n], held(key), moving)
+		}
+		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, speed, key, dm.Text, "")
+	}
+	if d.fly.flying() {
+		d.fly.show(time.Now())
 	}
 	if len(due) > 0 {
 		return 0

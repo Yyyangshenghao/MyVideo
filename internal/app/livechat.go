@@ -43,6 +43,7 @@ const (
 	chatMaxBurst  = 3                       // lines a turn lets in, far behind
 	chatGapWindow = 3 * time.Second         // how far back the gaps between bursts are kept
 	chatAtEnd     = 4                       // DIPs from the end that are the end
+	chatCalm      = 700 * time.Millisecond  // since the line before it, for one to rise in (chatRise)
 	chatSettle    = 400 * time.Millisecond  // how long after the last scroll by hand it may be taken as back at the end
 )
 
@@ -54,6 +55,7 @@ type chatLine struct {
 	sticker    string            // the picture of a big emoji alone, said in place of text
 	id         int               // its place among all noted, for its key
 	mine       bool              // sent from here
+	rises      bool              // comes in with chatRise
 }
 
 // chatList is what a room said, for the side panel.
@@ -70,6 +72,7 @@ type chatList struct {
 	lastIn  time.Time       // when the last came
 	nextOut time.Time       // when the next turn is
 	shownAt time.Time       // when the panel last showed it
+	letAt   time.Time       // when a turn last let lines in
 }
 
 // note queues dm, which came at now; with the panel not showing, it goes
@@ -151,7 +154,13 @@ func (l *chatList) pace(now time.Time) time.Duration {
 	if len(l.queue) > turns {
 		n = min((len(l.queue)+turns-1)/turns, chatMaxBurst)
 	}
+	// A line rises in only while the chat is calm. In a busy room one comes
+	// before the last has risen, and the window would be built and drawn at
+	// the display's rate without end.
+	calm := n == 1 && now.Sub(l.letAt) >= chatCalm
+	l.letAt = now
 	for _, ln := range l.queue[:n] {
+		ln.rises = calm
 		l.push(ln)
 	}
 	l.queue = dropFront(l.queue, n)
@@ -279,7 +288,10 @@ func (l *chatList) view(c *ui.Context, style chatStyle) {
 // is ringed.
 func chatRow(c *ui.Context, ln chatLine, style chatStyle) {
 	t := c.Theme()
-	row := ui.Box(c.Key(fmt.Sprint("chat-", ln.id))).Padding(6, 12).Radius(15).Background(chatBubble(c)).Shrink(0).Transition(chatRise)
+	row := ui.Box(c.Key(fmt.Sprint("chat-", ln.id))).Padding(6, 12).Radius(15).Background(chatBubble(c)).Shrink(0)
+	if ln.rises {
+		row.Transition(chatRise)
+	}
 	if ln.mine {
 		row.Border(1, veil(c, 0.22))
 	}

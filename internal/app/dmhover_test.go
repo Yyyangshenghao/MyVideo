@@ -16,7 +16,7 @@ func TestDanmakuHover(t *testing.T) {
 	a := &App{}
 	d := newLiveDanmaku(&a.danmaku)
 	said := ""
-	host := dmHost{a, func(s string) { said = s }}
+	host := dmHost{app: a, say: func(s string) { said = s }}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(appTheme)
 		ui.Box(c).Fill().Background(ui.RGB(40, 60, 80)).Children(func() {
@@ -159,7 +159,7 @@ func TestDanmakuNoSelect(t *testing.T) {
 	d := newLiveDanmaku(&a.danmaku)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(appTheme)
-		ui.Box(c).Fill().Children(func() { d.view(c, dmHost{a, func(string) {}}) })
+		ui.Box(c).Fill().Children(func() { d.view(c, dmHost{app: a, say: func(string) {}}) })
 	}, 640, 360)
 	d.add(site.Danmaku{User: "路人甲", Text: "这波操作太秀了"}, time.Now().Add(-3*time.Second))
 	tt.Frame()
@@ -181,7 +181,7 @@ func TestDanmakuUnderHUD(t *testing.T) {
 	d := newLiveDanmaku(&a.danmaku)
 	said, pressed, copied := "", false, ""
 	var bar ui.Rect
-	host := dmHost{a, func(s string) { said = s }}
+	host := dmHost{app: a, say: func(s string) { said = s }}
 	defer func(f func(string)) { copyText = f }(copyText)
 	copyText = func(s string) { copied = s }
 	tt := ui.NewTester(func(c *ui.Context) {

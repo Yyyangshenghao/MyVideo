@@ -509,9 +509,9 @@ func (vw *videoWindow) startRoomChat(rm *swipeRoom) {
 	ctx, cancel := context.WithCancel(context.Background())
 	rm.chatCancel = cancel
 	readChat(ctx, r, rm.detail, vw.key, func(dm site.Danmaku) {
-		vw.win.Update(func() {
-			if ctx.Err() == nil {
-				rm.chat.add(dm, time.Now())
+		onMain(func() {
+			if ctx.Err() == nil && !rm.chat.come(dm, vw.sidebar) {
+				vw.win.Invalidate()
 			}
 		})
 	})
@@ -570,7 +570,7 @@ func (vw *videoWindow) roomPicture(c *ui.Context) {
 		return
 	}
 	vw.preloadNext()
-	rm.chat.view(c, dmHost{vw.app, vw.say})
+	rm.chat.view(c, dmHost{vw.app, vw.say, vw.surf()})
 }
 
 // liveCard is the room's card on the stage when its stream does not play:

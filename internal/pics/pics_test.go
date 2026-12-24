@@ -407,6 +407,26 @@ func TestOnScreenStays(t *testing.T) {
 	}
 }
 
+// Out of sight, what is past the limit goes though it showed a moment ago,
+// the oldest first.
+func TestShrink(t *testing.T) {
+	data := picture(t, 100, 100)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }))
+	defer s.Close()
+	m, clock := testCache(t)
+	m.limit = 100 * 100 * 4 // one
+	for i := range 3 {
+		get(t, m, fmt.Sprintf("%s/%d", s.URL, i), 100)
+		*clock = clock.Add(time.Millisecond)
+	}
+	m.shrink(m.limit)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.held != m.limit || m.entries[key{s.URL + "/2", 100}] == nil {
+		t.Errorf("holds %d of %d, the last kept %v", m.held, m.limit, m.entries[key{s.URL + "/2", 100}] != nil)
+	}
+}
+
 // What's let go of as it downloads, as on logging out, stays off the disk.
 func TestForgetWhileDownloading(t *testing.T) {
 	data := picture(t, 8, 8)

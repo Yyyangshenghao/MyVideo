@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"runtime/debug"
+	"time"
 )
 
 // gcPercent is the GOGC the app runs at, unless GOGC says otherwise. At
@@ -17,4 +18,24 @@ func tuneGC() {
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(gcPercent)
 	}
+}
+
+// trimAfter is how long after a player went its memory is given back: once
+// what it used is let go of on other goroutines, and no other opened in
+// its place at once.
+var trimAfter = 5 * time.Second
+
+// freeMemory collects and gives what is free back to the system (a var
+// for tests).
+var freeMemory = debug.FreeOSMemory
+
+// trimSoon gives back what a player just closed or let go of leaves free.
+// Go keeps it otherwise, and collects only once the heap grows or two
+// minutes went by. Called on the main thread, it collects on another.
+func (a *App) trimSoon() {
+	if a.trim != nil {
+		a.trim.Reset(trimAfter)
+		return
+	}
+	a.trim = time.AfterFunc(trimAfter, func() { freeMemory() })
 }

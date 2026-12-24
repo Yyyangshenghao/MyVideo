@@ -3,6 +3,7 @@ package app
 import (
 	"io"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -181,6 +182,8 @@ func TestClockedLiveSeek(t *testing.T) {
 	if _, err := l.Frame(); err != io.EOF {
 		t.Fatalf("Frame err = %v, want the end the look found", err)
 	}
+	release := src.hold() // still seeking, as it is asked below
+	defer release()
 	l.Seek(2 * time.Minute)
 	if pos := l.Position(); pos != 2*time.Minute {
 		t.Fatalf("Position after seek = %v, want 2m0s", pos)
@@ -290,5 +293,92 @@ func TestClockedLivePlayLooksAtOnce(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("clock still at %v", at)
 		}
+	}
+}
+
+// busyLive is a source whose changes, too, wait while held, as a
+// *media.Live's do for the lock a look at AVPlayer holds, noting them.
+type busyLive struct {
+	*slowLive
+	did []string
+}
+
+func (l *busyLive) do(what string, f func()) {
+	l.mu.Lock()
+	ch := l.held
+	l.mu.Unlock()
+	<-ch
+	if f != nil {
+		f()
+	}
+	l.mu.Lock()
+	l.did = append(l.did, what)
+	l.mu.Unlock()
+}
+
+func (l *busyLive) Play()                 { l.do("play", l.slowLive.Play) }
+func (l *busyLive) Pause()                { l.do("pause", l.slowLive.Pause) }
+func (l *busyLive) Seek(at time.Duration) { l.do("seek "+at.String(), func() { l.slowLive.Seek(at) }) }
+func (l *busyLive) SetSpeed(float64)      { l.do("speed", nil) }
+func (l *busyLive) SetMuted(bool)         { l.do("muted", nil) }
+func (l *busyLive) SetVolume(float64)     { l.do("volume", nil) }
+func (l *busyLive) Close() error          { l.do("close", nil); return nil }
+
+func (l *busyLive) done() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.did)
+}
+
+// What the viewer does to a player that makes its askers wait — playing,
+// seeking, the volume, closing the window — returns at once, tells at once
+// where it stands, and is done in the order asked once the player answers;
+// of a drag, only where it got to.
+func TestClockedLiveChangesDoNotWaitOnPlayer(t *testing.T) {
+	src := &busyLive{slowLive: newSlowLive(5 * time.Minute)}
+	l := newClockedLive(src)
+	release := src.hold()
+	time.Sleep(2 * clockIdleEvery) // a look is under way, waiting
+	within(t, 200*time.Millisecond, "the player's controls", func() {
+		l.Play()
+		for i := range 10 {
+			l.Seek(time.Duration(i+1) * time.Second)
+		}
+		l.SetSpeed(2)
+		l.SetVolume(0.2)
+		l.SetVolume(0.4)
+		l.SetMuted(true)
+		l.Pause()
+	})
+	if at := l.Position(); at != 10*time.Second {
+		t.Errorf("stands at %v right after the seek, want 10s", at)
+	}
+	if did := src.done(); len(did) > 0 {
+		t.Fatalf("done while the player was held: %v", did)
+	}
+	release()
+	want := []string{"play", "seek 10s", "speed", "volume", "muted", "pause"}
+	for end := time.Now().Add(3 * time.Second); len(src.done()) < len(want) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if did := src.done(); !slices.Equal(did, want) {
+		t.Fatalf("did %v, want %v", did, want)
+	}
+
+	release = src.hold()
+	time.Sleep(2 * clockIdleEvery)
+	within(t, 200*time.Millisecond, "closing", func() {
+		l.Play()
+		l.Close()
+		l.Play() // too late
+	})
+	release()
+	want = append(want, "close")
+	for end := time.Now().Add(3 * time.Second); len(src.done()) < len(want) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if did := src.done(); !slices.Equal(did, want) {
+		t.Fatalf("did %v, want %v", did, want)
 	}
 }

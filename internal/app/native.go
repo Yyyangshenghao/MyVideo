@@ -62,10 +62,14 @@ type nativeSurface struct {
 	// watching counts the frames that left the picture to watch; a watch
 	// another frame came after lets go.
 	watching int
+	// fly is the danmaku flying over the picture this frame, prevFly those
+	// the frame before had (dmFly.over).
+	fly, prevFly *dmFly
 }
 
 func (s *nativeSurface) begin(w *mygo.Window) {
 	s.win, s.prev, s.player = w, s.player, nil
+	s.prevFly, s.fly = s.fly, nil
 	s.box, s.viewport, s.radius, s.off = ui.Rect{}, ui.Rect{}, 0, false
 }
 
@@ -77,6 +81,10 @@ func (s *nativeSurface) end() {
 		}
 	}
 	s.prev = nil
+	if f := s.prevFly; f != nil && f != s.fly {
+		f.stop() // built no more: a layer shows on what it was last given
+	}
+	s.prevFly = nil
 }
 
 // picture is p's picture in a box filling what it is given: the layer

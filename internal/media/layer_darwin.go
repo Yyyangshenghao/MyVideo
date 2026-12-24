@@ -3,6 +3,7 @@ package media
 import (
 	"errors"
 	"structs"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -20,6 +21,8 @@ type Layer struct {
 	radius                     float32
 	turns                      int
 	gravities                  [2]objc.ID
+	stage                      objc.ID // the sprites' box (sprite_darwin.go), 0 until the first
+	sprites                    map[int]*sprite
 }
 
 type layerRect struct {
@@ -43,31 +46,21 @@ func (l *Live) NewLayer() (*Layer, error) {
 	if !objc.Send[bool](objc.ID(objc.GetClass("NSThread")), sel("isMainThread")) {
 		return nil, errors.New("media: create the video layer on the main thread")
 	}
-	handle, err := purego.Dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	gravities, err := videoGravities()
 	if err != nil {
 		return nil, err
 	}
-	defer purego.Dlclose(handle)
-	var gravities [2]objc.ID
-	var copyPointer func(*objc.ID, uintptr, uintptr) uintptr
-	purego.RegisterLibFunc(&copyPointer, purego.RTLD_DEFAULT, "memcpy")
-	for i, name := range []string{"AVLayerVideoGravityResizeAspect", "AVLayerVideoGravityResizeAspectFill"} {
-		address, err := purego.Dlsym(handle, name)
-		if err != nil {
-			return nil, err
-		}
-		copyPointer(&gravities[i], address, unsafe.Sizeof(gravities[i]))
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
+	l.life.Lock()
+	if l.gone {
+		l.life.Unlock()
 		return nil, errors.New("media: stream already closed")
 	}
 	layer := objc.ID(objc.GetClass("AVPlayerLayer")).Send(sel("playerLayerWithPlayer:"), l.player)
+	layer.Send(sel("retain"))
+	l.life.Unlock()
 	if layer == 0 {
 		return nil, errors.New("media: cannot create AVPlayerLayer")
 	}
-	layer.Send(sel("retain"))
 	layer.Send(sel("setZPosition:"), float64(-1))
 	layer.Send(sel("setMasksToBounds:"), true)
 	// PlaceIn attaches the mask only while a viewport crops the picture: a
@@ -79,6 +72,28 @@ func (l *Live) NewLayer() (*Layer, error) {
 	if high := dynamicRangeHigh(); high != 0 && objc.Send[bool](layer, sel("respondsToSelector:"), sel("setPreferredDynamicRange:")) {
 		layer.Send(sel("setPreferredDynamicRange:"), high) // macOS 14: show HDR video with the display's headroom
 	}
+	// The main thread does not wait for the rest: whoever holds mu may be
+	// kept waiting by AVPlayer.
+	if l.mu.TryLock() {
+		l.layeredLocked()
+		l.mu.Unlock()
+	} else {
+		go func() {
+			defer autorelease()()
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.layeredLocked()
+		}()
+	}
+	return &Layer{layer: layer, mask: mask, gravities: gravities}, nil
+}
+
+// layeredLocked is what the stream does once a layer shows it: it makes no
+// more pixels, and plays past the rate it keeps to with nothing to show it.
+func (l *Live) layeredLocked() {
+	if l.closed {
+		return
+	}
 	if l.out != 0 {
 		l.item.Send(sel("removeOutput:"), l.out)
 		l.out.Send(sel("release"))
@@ -89,8 +104,24 @@ func (l *Live) NewLayer() (*Layer, error) {
 	if l.capped && !l.paused && l.seekDone == nil {
 		l.setRateLocked()
 	}
-	return &Layer{layer: layer, mask: mask, gravities: gravities}, nil
 }
+
+// videoGravities are AVFoundation's AVLayerVideoGravityResizeAspect and
+// AVLayerVideoGravityResizeAspectFill, looked up once.
+var videoGravities = sync.OnceValues(func() (g [2]objc.ID, err error) {
+	handle, err := purego.Dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return g, err
+	}
+	for i, name := range []string{"AVLayerVideoGravityResizeAspect", "AVLayerVideoGravityResizeAspectFill"} {
+		address, err := purego.Dlsym(handle, name)
+		if err != nil {
+			return g, err
+		}
+		g[i] = **(**objc.ID)(unsafe.Pointer(&address))
+	}
+	return g, nil
+})
 
 // Place uses the content view's DIPs, as MyGo's Element.Draw does.
 func (v *Layer) Place(window uintptr, x, y, w, h float64, cover bool) error {
@@ -145,6 +176,10 @@ func (v *Layer) PlaceIn(window uintptr, picture, clip ui.Rect, cover bool, radiu
 		v.view = host
 		parent.Send(sel("addSubview:positioned:relativeTo:"), host, int(-1), surface)
 		host.Send(sel("layer")).Send(sel("addSublayer:"), v.layer)
+		if v.stage != 0 {
+			v.stage.Send(sel("removeFromSuperlayer"))
+			host.Send(sel("layer")).Send(sel("addSublayer:"), v.stage)
+		}
 		v.window = window
 	}
 	if err := v.orderAbovePages(); err != nil {
@@ -162,6 +197,7 @@ func (v *Layer) PlaceIn(window uintptr, picture, clip ui.Rect, cover bool, radiu
 		transaction.Send(sel("begin"))
 		transaction.Send(sel("setDisableActions:"), true)
 		v.layer.Send(sel("setHidden:"), false)
+		v.stage.Send(sel("setHidden:"), false)
 		transaction.Send(sel("commit"))
 		v.hidden = false
 	}
@@ -175,6 +211,7 @@ func (v *Layer) PlaceIn(window uintptr, picture, clip ui.Rect, cover bool, radiu
 	transaction.Send(sel("setDisableActions:"), true)
 	v.layer.Send(sel("setBounds:"), layerRect{W: bw, H: bh})
 	v.layer.Send(sel("setPosition:"), layerPoint{X: x + w/2, Y: y + h/2})
+	v.placeSprites(x, y, w, h, float64(clip.X-picture.X), float64(clip.Y-picture.Y), float64(clip.W), float64(clip.H))
 	if moved || v.turns != turns {
 		cos := [4]float64{1, 0, -1, 0}[turns]
 		sin := [4]float64{0, -1, 0, 1}[turns]
@@ -204,7 +241,7 @@ func (v *Layer) PlaceIn(window uintptr, picture, clip ui.Rect, cover bool, radiu
 }
 
 // dynamicRangeHigh is QuartzCore's CADynamicRangeHigh, or 0 before macOS 14.
-func dynamicRangeHigh() objc.ID {
+var dynamicRangeHigh = sync.OnceValue(func() objc.ID {
 	handle, err := purego.Dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return 0
@@ -215,7 +252,7 @@ func dynamicRangeHigh() objc.ID {
 		return 0
 	}
 	return **(**objc.ID)(unsafe.Pointer(&address))
-}
+})
 
 // Keep video above a lazily-created WebKit view but below the native UI.
 func (v *Layer) orderAbovePages() error {
@@ -285,6 +322,7 @@ func (v *Layer) Hide(window uintptr) {
 		transaction.Send(sel("begin"))
 		transaction.Send(sel("setDisableActions:"), true)
 		v.layer.Send(sel("setHidden:"), true)
+		v.stage.Send(sel("setHidden:"), true)
 		transaction.Send(sel("commit"))
 		v.hidden = true
 	}
@@ -295,6 +333,7 @@ func (v *Layer) Close() {
 	if v.layer == 0 {
 		return
 	}
+	v.closeSprites()
 	v.layer.Send(sel("setPlayer:"), objc.ID(0))
 	v.layer.Send(sel("removeFromSuperlayer"))
 	v.layer.Send(sel("setMask:"), objc.ID(0))

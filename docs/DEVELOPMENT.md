@@ -46,7 +46,7 @@ scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 | 主窗口各页 | 我的 `mine.go`、`minepages.go`，关注 `follows.go`，观看记录 `history.go`、`watchlog.go`，搜索记录 `searches.go`、热搜与联想 `searchaids.go` |
 | 图片 | 封面与头像加载 `covers.go`、`pictures.go`（经 `internal/pics`，别再 import MyGo 的 `ui/netimage`），平台 logo `logos.go` |
 | 直播窗口 | `player.go`、画面 `stream.go`、弹幕 `livedanmaku.go`、后台省流 `saver.go`、直播回看 `timeshift.go`（录制与回放在 `internal/media/timeshift.go`） |
-| 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`（播放器状态在后台读取 `liveclock.go`）、后台自动暂停 `frontplay.go`（macOS 遮挡判断 `occlusion_*.go`）、红绿灯 `lights_*.go` |
+| 播放窗口通用 | 窗口管理 `windows.go`、画面上的控件 `hud.go`、控制条 `controlbar.go`、清晰度 `quality.go`、倍速 `speed.go`、音量记忆 `sound.go`、弹幕屏蔽 `dmfilter.go`、小窗 `pip.go`、macOS 原生画面 `native.go`（播放器状态在后台读取、操作在后台排队执行 `liveclock.go`，主线程不等 AVPlayer）、macOS 弹幕图层 `dmfly.go`（每条弹幕只画一次成图片，由系统移动，窗口不用逐帧重画；每 100ms 校准一次；其他平台和像素模式照旧由窗口画）、后台自动暂停 `frontplay.go`（macOS 遮挡判断 `occlusion_*.go`）、红绿灯 `lights_*.go` |
 | 视频窗口 | `videoplayer.go`、侧栏 `videoside.go`、作者页 `authorside.go`、评论 `comments.go`（回复串的排布与连线在 `commentthreads.go`，评论点赞在 `commentlike.go`）、`danmaku.go`、`autoplay.go`、点赞收藏等 `interact.go`、投币 `coin.go`、图片查看 `picviewer.go` |
 | 抖音刷视频 | `swipe.go`、右侧按钮列 `actionrail.go`、左下文案 `caption.go` |
 | 登录 / 验证 | `login.go`、`verify.go` |
@@ -54,7 +54,7 @@ scripts/appimage.sh     把一个 Linux 架构打成 AppImage
 | 更新检查 | `update.go` |
 | 主题与通用控件 | `theme.go`（颜色 token、`iconPill` 等）、窗口框 `chrome.go` |
 | 开发监控接入 | `devhooks.go`、`devtools_on.go` / `devtools_off.go` |
-| 内存 | Go 的 GC 力度 `gc.go`（GOGC 默认 50，环境变量 `GOGC` 可覆盖） |
+| 内存 | `gc.go`：Go 的 GC 力度（GOGC 默认 50，环境变量 `GOGC` 可覆盖），播放窗口关闭或播放器释放 5 秒后把空闲堆还给系统（`trimSoon`）；看不见的播放器暂停满 3 分钟后释放，露出来时按原位置重开（`frontplay.go` 的 `park` / `unpark`，主窗口刷视频页是 `swipe.go` 的 `releaseLater`） |
 | 便携版 | `portable.go`（Windows 版 exe 旁有 `portable.txt` 时，数据都存到旁边的 `data`） |
 | 其他 | 链接解析 `links.go`、托盘 `tray.go`、快捷键 `hotkeys.go`、日志 `applog.go`、错误文案 `errors.go` |
 
@@ -99,6 +99,7 @@ go run ./cmd/sitecheck huya room 10188
 |---|---|
 | `MYVIDEO_OPEN=<链接>` | 启动后打开这个链接（和命令行参数一样） |
 | `MYVIDEO_PIXELS=1` | macOS 不用原生 AVPlayerLayer，改回像素拷贝 |
+| `MYVIDEO_DANMAKU_PAINT=1` | macOS 不用弹幕图层，改回窗口逐帧画弹幕（对比用） |
 | `MYVIDEO_WINDOW_CONTROLS=own` | macOS 上也画自己的窗口按钮 |
 | `MYVIDEO_DEVTOOLS=off` / `open` | 关掉开发监控 / 启动即打开 |
 | `MYVIDEO_SHOTS=<目录>` | 界面测试把截图存到这里 |
@@ -113,7 +114,7 @@ scripts/sync-mydouyin.sh ~/github/MyDouyin
 go build ./... && go test -short ./...
 ```
 
-脚本只改 import 路径；编译或测试出问题，就在适配器（`internal/vod/bilivod`、`dyvod`、`internal/site/douyin`）里修，不改 vendored 包本身。
+脚本只改 import 路径；编译或测试出问题，就在适配器（`internal/vod/bilivod`、`dyvod`、`internal/site/douyin`）里修，不改 vendored 包本身。`internal/media` 已归 MyVideo 自己维护，不在同步之列（见 `VENDORED.md`）。
 
 ## CI
 

@@ -117,6 +117,8 @@ type App struct {
 
 	upd updates // checking for new versions and installing them (update.go)
 
+	trim *time.Timer // trimSoon's
+
 	// replayOpener opens a 直播回看 replay in tests; nil opens it for real.
 	replayOpener func(ctx context.Context, u string) (*streamPlayer, error)
 }

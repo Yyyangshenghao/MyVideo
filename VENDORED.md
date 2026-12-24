@@ -2,12 +2,14 @@
 
 以下包是从 [MyDouyin](https://github.com/margbug01/MyDouyin)（Apache-2.0）原样复制过来的，**只改了 import 路径**（`douyin/internal/` → `myvideo/internal/`）。不要在这些包里直接改 MyVideo 的需求，需要的改动都放在适配层。
 
+`internal/media` 例外：它也来自 MyDouyin，但已经按 MyVideo 的需要改过（直播回看 `timeshift.go`、弹幕图层 `sprite_darwin.go`、建画面图层不等播放器的锁），归 MyVideo 自己维护，可以直接改，同步脚本不再覆盖它。
+
 | 包 | 来源 | 谁可以 import |
 | --- | --- | --- |
 | `internal/bili` | `internal/bili` | 只有 `internal/vod/bilivod` |
 | `internal/dy` | `internal/dy` | 只有 `internal/vod/dyvod` |
 | `internal/sign` | `internal/sign` | 只有 `internal/dy` 和 `internal/site/douyin` |
-| `internal/media` | `internal/media` | 任意（播放层） |
+| `internal/media` | `internal/media`（已自行维护，不再同步） | 任意（播放层） |
 | `internal/netproxy` | `internal/netproxy` | 任意 |
 
 `layers_test.go` 会检查上表的 import 规则。

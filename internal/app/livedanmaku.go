@@ -28,6 +28,7 @@ type liveDanmaku struct {
 	echo   map[string]time.Time // texts sent from here, flown at once, whose echo is left out
 	nextID int
 	hov    dmHover
+	fly    dmFly // shows them over a player's layer
 
 	texts dmTexts                   // the text of those flying, shaped
 	pics  map[string]ui.ImageSource // the pictures of the emoji of those flying, by url, as loaded by view
@@ -124,7 +125,19 @@ func (d *liveDanmaku) push(f flyingDanmaku) {
 // built again for them.
 func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	d.prune(time.Now())
-	if !d.on || len(d.flying) == 0 {
+	if !d.on {
+		d.hov.release()
+		d.fly.stop()
+		return
+	}
+	// Over a player's layer they fly by themselves, looked at between
+	// frames; else each frame paints them.
+	d.fly.over(host.surf, c.Zoom(), func() {
+		if d.fly.box.W > 0 && d.paint(nil, d.fly.box, time.Now()) {
+			d.fly.wake(flyEvery)
+		}
+	})
+	if len(d.flying) == 0 && !d.fly.flying() {
 		d.hov.release()
 		return
 	}
@@ -142,7 +155,10 @@ func (d *liveDanmaku) view(c *ui.Context, host dmHost) {
 	}
 	d.loadPics(c)
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
-		if d.paint(p, r, p.Now()) {
+		if d.fly.flying() {
+			d.fly.box = r
+			d.fly.tick()
+		} else if d.paint(p, r, p.Now()) {
 			askDanmakuFrame(p)
 		}
 	})
@@ -203,9 +219,20 @@ func (d *liveDanmaku) paint(p *ui.Painter, r ui.Rect, now time.Time) bool {
 			x = r.X + r.W - f*(r.W+t.w)
 		}
 		y := st.laneY(r, dm.lane, lanes)
-		drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id), !held(dm.id))
-		drawEmotes(p, x, y, t, d.pics)
-		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, stillKey{-1, dm.id}, dm.Text, dm.User)
+		var speed float32
+		if d.fly.flying() {
+			if !held(dm.id) {
+				speed = (r.W + t.w) / float32(scroll.Seconds())
+			}
+			d.fly.items = append(d.fly.items, dmDrawn{key: stillKey{-1, dm.id}, t: t, x: x - r.X, y: y - r.Y, speed: speed, alpha: alpha, mine: dm.mine, held: held(dm.id), pics: d.pics})
+		} else {
+			drawDanmaku(p, x, y, t, alpha, dm.mine, held(dm.id), !held(dm.id))
+			drawEmotes(p, x, y, t, d.pics)
+		}
+		d.hov.draw(r, ui.Rect{X: x, Y: y, W: t.w, H: t.h}, speed, stillKey{-1, dm.id}, dm.Text, dm.User)
+	}
+	if d.fly.flying() {
+		d.fly.show(now)
 	}
 	return len(d.flying) > 0
 }
@@ -290,6 +317,19 @@ func (pw *playerWindow) chatSender() (site.DanmakuSender, vod.Auth) {
 	return nil, nil
 }
 
+// come takes in dm, which the room just said. While danmaku fly over the
+// player's layer and no list of them shows, there is nothing to draw the
+// window for; its emoji's pictures are asked for by a frame (loadPics).
+func (d *liveDanmaku) come(dm site.Danmaku, listed bool) (drawn bool) {
+	now := time.Now()
+	d.add(dm, now)
+	if listed || !d.fly.flying() || len(dm.Emotes) > 0 || dm.Sticker != "" {
+		return false
+	}
+	d.fly.wake(0)
+	return true
+}
+
 // startChat reads the room's chat into pw.chat until the window closes,
 // connecting again when it drops. It runs once, for a site that has a chat.
 func (pw *playerWindow) startChat(d *site.Detail) {
@@ -300,7 +340,11 @@ func (pw *playerWindow) startChat(d *site.Detail) {
 	ctx, cancel := context.WithCancel(context.Background())
 	pw.chatCancel = cancel
 	readChat(ctx, r, d, pw.key, func(dm site.Danmaku) {
-		pw.win.Update(func() { pw.chat.add(dm, time.Now()) })
+		onMain(func() {
+			if !pw.closed && !pw.chat.come(dm, pw.side) {
+				pw.win.Invalidate()
+			}
+		})
 	})
 }
 

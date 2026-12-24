@@ -6,6 +6,8 @@ package app
 // layers, each keeping one dmHover.
 
 import (
+	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -13,15 +15,27 @@ import (
 // dmHost is what the bar by a danmaku acts through: the App, whose 弹幕
 // it changes, and the window's notice.
 type dmHost struct {
-	app *App
-	say func(string)
+	app  *App
+	say  func(string)
+	surf *nativeSurface // what presents the picture under them, if a layer does
 }
 
 // dmHit is a danmaku as last drawn, in its layer's own coordinates.
 type dmHit struct {
 	r          ui.Rect
+	speed      float32 // how fast it moves left from there, DIPs a second, when frames do not draw it anew (dmFly)
+	at         time.Time
 	key        stillKey
 	text, user string
+}
+
+// now is where it is by now.
+func (h *dmHit) now() ui.Rect {
+	r := h.r
+	if h.speed > 0 {
+		r.X -= h.speed * float32(time.Since(h.at).Seconds())
+	}
+	return r
 }
 
 type dmHover struct {
@@ -39,10 +53,10 @@ type dmHover struct {
 }
 
 // draw notes a danmaku drawn at r, in Draw's coordinates of the layer in
-// box, for the pointer to find next frame.
-func (h *dmHover) draw(box, r ui.Rect, key stillKey, text, user string) {
+// box, moving left from there at speed, for the pointer to find next frame.
+func (h *dmHover) draw(box, r ui.Rect, speed float32, key stillKey, text, user string) {
 	r.X, r.Y = r.X-box.X, r.Y-box.Y
-	h.hits = append(h.hits, dmHit{r, key, text, user})
+	h.hits = append(h.hits, dmHit{r: r, speed: speed, at: time.Now(), key: key, text: text, user: user})
 }
 
 func inRect(r ui.Rect, x, y, pad float32) bool {
@@ -70,7 +84,7 @@ func (h *dmHover) keeps(x, y float32) bool {
 
 func (h *dmHover) at(x, y float32) *dmHit {
 	for i := len(h.hits) - 1; i >= 0; i-- { // the last drawn is on top
-		if inRect(h.hits[i].r, x, y, 2) {
+		if inRect(h.hits[i].now(), x, y, 2) {
 			return &h.hits[i]
 		}
 	}
@@ -149,7 +163,7 @@ func (h *dmHover) track(layer ui.Element) (released bool, key stillKey, at ui.Re
 		h.release()
 	}
 	if next != nil && !h.on {
-		h.on, h.held, h.r, h.text, h.user, h.bar = true, next.key, next.r, next.text, next.user, ui.Rect{}
+		h.on, h.held, h.r, h.text, h.user, h.bar = true, next.key, next.now(), next.text, next.user, ui.Rect{}
 	}
 	return released, key, at
 }

@@ -31,6 +31,7 @@ const sightEvery = time.Second
 // sightState is what 后台自动暂停 keeps.
 type sightState struct {
 	auto     map[managed]bool      // paused by it, to play again in sight
+	autoAt   map[managed]time.Time // since when, till its player is let go of (parker)
 	byHand   map[managed]bool      // played by hand out of sight: left playing until seen
 	hidden   map[managed]time.Time // since when each playing live room is out of sight
 	mainHid  bool                  // it paused the browser's swipe pages
@@ -48,6 +49,83 @@ type sight struct {
 // backgroundPauser is a player that pauses for being out of sight other
 // than by hand: a live room lets go of its recording too.
 type backgroundPauser interface{ pauseInBackground() }
+
+// parker is a player that can let its player go while out of sight, to
+// open again where it was as it plays on.
+type parker interface {
+	park()
+	// unparkPaused opens one let go of and paused by hand since (全部暂停),
+	// in sight again: paused where it was.
+	unparkPaused()
+}
+
+// parkAfter is how long what 后台自动暂停 paused keeps its player, to play
+// on at once: after it the player goes. Paused, one holds its decoder's
+// pictures and what it read ahead, some 75 MB at 1080p.
+const parkAfter = swipeRelease
+
+// park lets go of the video's player and those opened ahead, noting where
+// it was and at which definition for unpark.
+func (vw *videoWindow) park() {
+	if vw.swipe != nil {
+		vw.swipe.closeWarm()
+	}
+	if pl := vw.player; pl != nil {
+		at := pl.Position()
+		if pl.Ended() {
+			at = 0
+		}
+		vw.report(true)
+		vw.parked = &parkedVideo{quality: vw.qualityID(), at: at}
+	}
+	vw.stop()
+	vw.closeRoom()
+	vw.app.trimSoon()
+}
+
+// parkedVideo is what a video let go of out of sight plays on from.
+type parkedVideo struct {
+	quality int
+	at      time.Duration
+}
+
+// unpark opens a video park let go of where it was, and says whether it
+// was let go of.
+func (vw *videoWindow) unpark() bool {
+	p := vw.parked
+	if p == nil {
+		return false
+	}
+	vw.load(vw.part, p.quality, p.at)
+	return true
+}
+
+func (vw *videoWindow) unparkPaused() {
+	if vw.unpark() {
+		vw.startPaused = true
+	}
+}
+
+// qualityID is the definition showing, as load takes it.
+func (vw *videoWindow) qualityID() int {
+	if id := vw.stream.Quality.ID; id != 0 {
+		return id
+	}
+	return pinnedAuto
+}
+
+// park lets go of the swipe window's player.
+func (sw *swipePane) park() {
+	if sw.vw != nil {
+		sw.vw.park()
+	}
+}
+
+func (sw *swipePane) unparkPaused() {
+	if sw.vw != nil {
+		sw.vw.unparkPaused()
+	}
+}
 
 // pauseInBackground pauses the room, loading and recording nothing more:
 // in sight again it plays the room as it is.
@@ -185,6 +263,7 @@ func (a *App) applySight(ss []sight, now time.Time) {
 	st := &a.vis
 	if st.auto == nil {
 		st.auto, st.byHand, st.hidden = map[managed]bool{}, map[managed]bool{}, map[managed]time.Time{}
+		st.autoAt = map[managed]time.Time{}
 	}
 	open := make(map[managed]bool, len(ss))
 	for _, s := range ss {
@@ -198,6 +277,8 @@ func (a *App) applySight(ss []sight, now time.Time) {
 				if !m.playing() {
 					m.setPlaying(true)
 				}
+			} else if p, ok := m.(parker); ok {
+				p.unparkPaused()
 			}
 			continue
 		}
@@ -207,6 +288,11 @@ func (a *App) applySight(ss []sight, now time.Time) {
 			if m.playing() { // played by hand where it cannot be seen
 				delete(st.auto, m)
 				st.byHand[m] = true
+			} else if since, ok := st.autoAt[m]; ok && now.Sub(since) >= parkAfter {
+				delete(st.autoAt, m) // once
+				if p, ok := m.(parker); ok {
+					p.park()
+				}
 			}
 		case !m.playing() || !m.pausable():
 			delete(st.hidden, m)
@@ -227,7 +313,7 @@ func (a *App) applySight(ss []sight, now time.Time) {
 			} else {
 				m.setPlaying(false)
 			}
-			st.auto[m] = true
+			st.auto[m], st.autoAt[m] = true, now
 		}
 	}
 	for _, mp := range []map[managed]bool{st.auto, st.byHand} {
@@ -235,6 +321,11 @@ func (a *App) applySight(ss []sight, now time.Time) {
 			if !open[m] {
 				delete(mp, m)
 			}
+		}
+	}
+	for m := range st.autoAt {
+		if !st.auto[m] {
+			delete(st.autoAt, m)
 		}
 	}
 	for m := range st.hidden {
@@ -273,6 +364,7 @@ func (a *App) mainSight(seen bool) {
 		}
 		sw.hide(true)
 		sw.vw.swipe.closeWarm()
+		sw.releaseLater()
 		a.vis.mainHid = true
 	}
 }
